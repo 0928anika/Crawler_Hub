@@ -1,0 +1,156 @@
+{
+  "id": "12679161534",
+  "name": "[슈페리어] 여성 중량 롱 다운점퍼 보르도 (IW0FOJO40587)",
+  "channel": {
+    "channelNo": "100204463",
+    "channelUid": "2sWDx01CAZO86uxTVfa3C",
+    "channelName": "슈페리어몰",
+    "channelSiteUrl": "thesuperiormall"
+  },
+  "category": {
+    "categoryId": "50002798",
+    "categoryName": "점퍼",
+    "category1Id": "50000007",
+    "category2Id": "50000029",
+    "category3Id": "50001104",
+    "category4Id": "50002798",
+    "category1Name": "스포츠/레저",
+    "category2Name": "골프",
+    "category3Name": "골프의류",
+    "category4Name": "점퍼",
+    "wholeCategoryId": "50000007>50000029>50001104>50002798",
+    "wholeCategoryName": "스포츠/레저>골프>골프의류>점퍼",
+    "categoryLevel": 4,
+    "lastLevel": true,
+    "sortOrder": 3,
+    "validCategory": true,
+    "receiptIssue": true,
+    "exceptionalCategoryTypes": [
+      "FREE_RETURN_INSURANCE",
+      "GROUP_PRODUCT_MAX",
+      "MANUFACTURE_DEFINE_NO",
+      "REGULAR_SUBSCRIPTION"
+    ],
+    "pointAccumulationYn": false
+  },
+  "naverShoppingSearchInfo": {
+    "manufacturerName": "㈜슈페리어",
+    "brandName": "슈페리어",
+    "modelName": "IW0FOJO40587"
+  },
+  "options": [
+    {
+      "id": 10993915904,
+      "optionType": "COMBINATION",
+      "groupName": "사이즈"
+    }
+  ],
+  "optionCombinations": [
+    {
+      "id": 53533398517,
+      "optionName1": "090",
+      "stockQuantity": 1,
+      "price": 0,
+      "regOrder": 0,
+      "registerDate": "2025-11-13T06:33:21.482+00:00"
+    },
+    {
+      "id": 53533398518,
+      "optionName1": "095",
+      "stockQuantity": 2,
+      "price": 0,
+      "regOrder": 1,
+      "registerDate": "2025-11-13T06:33:21.483+00:00"
+    },
+    {
+      "id": 53533398519,
+      "optionName1": "100",
+      "stockQuantity": 0,
+      "price": 0,
+      "regOrder": 2,
+      "registerDate": "2025-11-13T06:33:21.484+00:00"
+    },
+    {
+      "id": 53533398520,
+      "optionName1": "105",
+      "stockQuantity": 0,
+      "price": 0,
+      "regOrder": 3,
+      "registerDate": "2025-11-13T06:33:21.485+00:00"
+    }
+  ],
+  "optionStandards": [],
+  "productImages": [
+    {
+      "order": 1,
+      "url": "https://shop-phinf.pstatic.net/20251117_222/17633401468887nDx5_JPEG/80346640673127617_2013722168.jpg",
+      "width": 1500,
+      "height": 1500,
+      "imageType": "REPRESENTATIVE"
+    },
+    {
+      "order": 1,
+      "url": "https://shop-phinf.pstatic.net/20251113_96/1763015600619fCXum_JPEG/15941662150633211_1200562694.jpg",
+      "width": 1500,
+      "height": 1500,
+      "imageType": "OPTIONAL"
+    }
+  ],
+  "salePrice": 1118000,
+  "discountedSalePrice": 196000,
+  "benefitsView": {
+    "discountedSalePrice": 196000,
+    "dispDiscountedSalePrice": 196000,
+    "sellerImmediateDiscountAmount": 922000,
+    "managerImmediateDiscountAmount": 0,
+    "specialDiscountAmount": {},
+    "discountedRatio": 82,
+    "dispDiscountedRatio": 82,
+    "sellerPurchasePoint": 0,
+    "sellerCustomerManagementPoint": 0,
+    "managerPurchasePoint": 1960,
+    "managerPurchaseExtraPoint": 0,
+    "managerPaymoneyAccumulatePoint": 2940,
+    "managerBankbookAccumulatePoint": 980,
+    "managerArrivalGuaranteePoint": 0,
+    "managerMembershipArrivalGuaranteePoint": 0,
+    "generalPurchaseReviewPoint": 0,
+    "premiumPurchaseReviewPoint": 0,
+    "managerGeneralPurchaseReviewPoint": 50,
+    "managerPremiumPurchaseReviewPoint": 150,
+    "textReviewPoint": 0,
+    "photoVideoReviewPoint": 0,
+    "afterUseTextReviewPoint": 0,
+    "afterUsePhotoVideoReviewPoint": 0,
+    "storeMemberReviewPoint": 0,
+    "managerTextReviewPoint": 50,
+    "managerPhotoVideoReviewPoint": 150,
+    "managerAfterUseTextReviewPoint": 0,
+    "managerAfterUsePhotoVideoReviewPoint": 0,
+    "givePresent": true
+  },
+  "productInfoProvidedNoticeView": {
+    "basic": {
+      "제품소재": "제품구분: 솜털(오리), 폴리에스터 100%, 충전재: 오리솜털 80%, 오리깃털 20%, 부속감: 천연모피(FOX)",
+      "색상": "보르도.IW0FOJO40587",
+      "치수": "090,095,100,105",
+      "제조자(사)": "㈜슈페리어",
+      "제조국": "베트남",
+      "세탁방법 및 취급시 주의사항": "세탁 표기법에 따라 세탁하십시오. 표백제 및 강력효소세제는 절대로 사용하지 마십시오. 소재의 특성상 마찰이 생길 우려가 있으므로 뒤집어서 세탁하십시오. 진한색상과 연한색상이 배색되는 옷은 탈색의 우려가 있으므로 물에 담궈 놓지 마시고 바로 세탁하십시오. 착용후 땀이나 물에 의해 탈색의 우려가 있으므로 바로 세탁하십시오. 세탁시 부주의로 인한 탈색 및 오염된 제품은 교환할수 없으니 세탁시 주의 하십시오. 세탁시 지퍼와 단추는 잠그고 뒤집어 세탁하십시오 젖은 상태에서 색상이 겹치지 않도록 건조하여주십시오. 드럼세탁기로 열건조하면 제품의 손상이나 변형이 올수 있으므로 반드시 자연건조하시기 바랍니다.",
+      "제조연월": "202510",
+      "품질보증기준": "관련법 및 소비자 분쟁 해결 기준에 따름",
+      "A/S 책임자와 전화번호": "********"
+    }
+  },
+  "productBasicInfo": {
+    "상품번호": "12679161534",
+    "제조사": "㈜슈페리어",
+    "브랜드": "슈페리어",
+    "모델명": "IW0FOJO40587",
+    "원산지": "베트남",
+    "제조일자": "2025.10.01."
+  },
+  "sellerCodeInfo": {
+    "sellerManagementCode": "IW0FOJO40587"
+  }
+}
