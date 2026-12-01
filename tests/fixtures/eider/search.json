@@ -1,0 +1,161 @@
+{
+  "code": "000",
+  "message": "성공하였습니다.",
+  "response": {
+    "searchResult": [
+      {
+        "goodsCd": "DUU26511E1",
+        "goodsNm": "GRATINUM (그래티넘) UNI 라이트 다운 자켓",
+        "brandNm": "EIDER",
+        "colrList": [
+          {
+            "colrCd": "DUU26511E1"
+          },
+          {
+            "colrCd": "DUU265111E"
+          },
+          {
+            "colrCd": "DUU265111K"
+          },
+          {
+            "colrCd": "DUU26511C2"
+          },
+          {
+            "colrCd": "DUU26511V6"
+          },
+          {
+            "colrCd": "DUU26511Z1"
+          }
+        ]
+      },
+      {
+        "goodsCd": "DUU26511Z1",
+        "goodsNm": "GRATINUM (그래티넘) UNI 라이트 다운 자켓",
+        "brandNm": "EIDER",
+        "colrList": [
+          {
+            "colrCd": "DUU26511E1"
+          },
+          {
+            "colrCd": "DUU265111E"
+          },
+          {
+            "colrCd": "DUU265111K"
+          },
+          {
+            "colrCd": "DUU26511C2"
+          },
+          {
+            "colrCd": "DUU26511V6"
+          },
+          {
+            "colrCd": "DUU26511Z1"
+          }
+        ]
+      },
+      {
+        "goodsCd": "DUU265111K",
+        "goodsNm": "GRATINUM (그래티넘) UNI 라이트 다운 자켓",
+        "brandNm": "EIDER",
+        "colrList": [
+          {
+            "colrCd": "DUU26511E1"
+          },
+          {
+            "colrCd": "DUU265111E"
+          },
+          {
+            "colrCd": "DUU265111K"
+          },
+          {
+            "colrCd": "DUU26511C2"
+          },
+          {
+            "colrCd": "DUU26511V6"
+          },
+          {
+            "colrCd": "DUU26511Z1"
+          }
+        ]
+      },
+      {
+        "goodsCd": "DUU265111E",
+        "goodsNm": "GRATINUM (그래티넘) UNI 라이트 다운 자켓",
+        "brandNm": "EIDER",
+        "colrList": [
+          {
+            "colrCd": "DUU26511E1"
+          },
+          {
+            "colrCd": "DUU265111E"
+          },
+          {
+            "colrCd": "DUU265111K"
+          },
+          {
+            "colrCd": "DUU26511C2"
+          },
+          {
+            "colrCd": "DUU26511V6"
+          },
+          {
+            "colrCd": "DUU26511Z1"
+          }
+        ]
+      },
+      {
+        "goodsCd": "DUU26511C2",
+        "goodsNm": "GRATINUM (그래티넘) UNI 라이트 다운 자켓",
+        "brandNm": "EIDER",
+        "colrList": [
+          {
+            "colrCd": "DUU26511E1"
+          },
+          {
+            "colrCd": "DUU265111E"
+          },
+          {
+            "colrCd": "DUU265111K"
+          },
+          {
+            "colrCd": "DUU26511C2"
+          },
+          {
+            "colrCd": "DUU26511V6"
+          },
+          {
+            "colrCd": "DUU26511Z1"
+          }
+        ]
+      },
+      {
+        "goodsCd": "DUU26511V6",
+        "goodsNm": "GRATINUM (그래티넘) UNI 라이트 다운 자켓",
+        "brandNm": "EIDER",
+        "colrList": [
+          {
+            "colrCd": "DUU26511E1"
+          },
+          {
+            "colrCd": "DUU265111E"
+          },
+          {
+            "colrCd": "DUU265111K"
+          },
+          {
+            "colrCd": "DUU26511C2"
+          },
+          {
+            "colrCd": "DUU26511V6"
+          },
+          {
+            "colrCd": "DUU26511Z1"
+          }
+        ]
+      }
+    ],
+    "totalSize": 6
+  },
+  "count": 0,
+  "device": null
+}

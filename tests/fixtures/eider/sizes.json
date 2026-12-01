@@ -1,0 +1,80 @@
+{
+  "code": "000",
+  "message": "성공하였습니다.",
+  "response": [
+    {
+      "regUserNo": null,
+      "regDtm": null,
+      "modUserNo": null,
+      "modDtm": null,
+      "goodsCd": "DUU26511C2",
+      "sizeCd": "02",
+      "sizeNm": "XS",
+      "usflnInvntQnty": 0,
+      "o2oInvntQnty": 0,
+      "sellTypeCd": "10"
+    },
+    {
+      "regUserNo": null,
+      "regDtm": null,
+      "modUserNo": null,
+      "modDtm": null,
+      "goodsCd": "DUU26511C2",
+      "sizeCd": "03",
+      "sizeNm": "S",
+      "usflnInvntQnty": 0,
+      "o2oInvntQnty": 0,
+      "sellTypeCd": "10"
+    },
+    {
+      "regUserNo": null,
+      "regDtm": null,
+      "modUserNo": null,
+      "modDtm": null,
+      "goodsCd": "DUU26511C2",
+      "sizeCd": "04",
+      "sizeNm": "M",
+      "usflnInvntQnty": 0,
+      "o2oInvntQnty": 9,
+      "sellTypeCd": "10"
+    },
+    {
+      "regUserNo": null,
+      "regDtm": null,
+      "modUserNo": null,
+      "modDtm": null,
+      "goodsCd": "DUU26511C2",
+      "sizeCd": "05",
+      "sizeNm": "L",
+      "usflnInvntQnty": 1,
+      "o2oInvntQnty": 15,
+      "sellTypeCd": "10"
+    },
+    {
+      "regUserNo": null,
+      "regDtm": null,
+      "modUserNo": null,
+      "modDtm": null,
+      "goodsCd": "DUU26511C2",
+      "sizeCd": "06",
+      "sizeNm": "XL",
+      "usflnInvntQnty": 1,
+      "o2oInvntQnty": 34,
+      "sellTypeCd": "10"
+    },
+    {
+      "regUserNo": null,
+      "regDtm": null,
+      "modUserNo": null,
+      "modDtm": null,
+      "goodsCd": "DUU26511C2",
+      "sizeCd": "07",
+      "sizeNm": "XXL",
+      "usflnInvntQnty": 1,
+      "o2oInvntQnty": 13,
+      "sellTypeCd": "10"
+    }
+  ],
+  "count": 1,
+  "device": null
+}

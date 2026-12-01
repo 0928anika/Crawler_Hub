@@ -1,0 +1,119 @@
+{
+  "code": "000",
+  "message": "성공하였습니다.",
+  "response": {
+    "washs": [
+      {
+        "goodsCd": "DUU26511C2",
+        "washCd": "008",
+        "imgUrl": "https://contents.k-emall.com/VSL_con/wash/008.bmp"
+      },
+      {
+        "goodsCd": "DUU26511C2",
+        "washCd": "035",
+        "imgUrl": "https://contents.k-emall.com/VSL_con/wash/035.bmp"
+      },
+      {
+        "goodsCd": "DUU26511C2",
+        "washCd": "048",
+        "imgUrl": "https://contents.k-emall.com/VSL_con/wash/048.bmp"
+      },
+      {
+        "goodsCd": "DUU26511C2",
+        "washCd": "067",
+        "imgUrl": "https://contents.k-emall.com/VSL_con/wash/067.bmp"
+      },
+      {
+        "goodsCd": "DUU26511C2",
+        "washCd": "075",
+        "imgUrl": "https://contents.k-emall.com/VSL_con/wash/075.bmp"
+      },
+      {
+        "goodsCd": "DUU26511C2",
+        "washCd": "080",
+        "imgUrl": "https://contents.k-emall.com/VSL_con/wash/080.bmp"
+      },
+      {
+        "goodsCd": "DUU26511C2",
+        "washCd": "185",
+        "imgUrl": "https://contents.k-emall.com/VSL_con/wash/185.bmp"
+      }
+    ],
+    "governments": [
+      {
+        "goodsCd": "DUU26511C2",
+        "gvntItmNo": 8,
+        "gvntItmCd": "01",
+        "gvntClsfcCd": "1950",
+        "goodsGvntValue": "겉감:나일론 100% / 안감1:나일론 100% / 안감2:폴리에스터 100% / 충전재:솜털 90% 깃털 10%",
+        "commCdNm": "제품소재"
+      },
+      {
+        "goodsCd": "DUU26511C2",
+        "gvntItmNo": 3,
+        "gvntItmCd": "01",
+        "gvntClsfcCd": "1350",
+        "goodsGvntValue": "Light Grey",
+        "commCdNm": "색상"
+      },
+      {
+        "goodsCd": "DUU26511C2",
+        "gvntItmNo": 2,
+        "gvntItmCd": "01",
+        "gvntClsfcCd": "1280",
+        "goodsGvntValue": "XS[02],S[03],M[04],L[05],XL[06],XXL[07]",
+        "commCdNm": "사이즈"
+      },
+      {
+        "goodsCd": "DUU26511C2",
+        "gvntItmNo": 6,
+        "gvntItmCd": "01",
+        "gvntClsfcCd": "1830",
+        "goodsGvntValue": "(주)아이더",
+        "commCdNm": "제조사"
+      },
+      {
+        "goodsCd": "DUU26511C2",
+        "gvntItmNo": 5,
+        "gvntItmCd": "01",
+        "gvntClsfcCd": "1810",
+        "goodsGvntValue": "베트남",
+        "commCdNm": "제조국"
+      },
+      {
+        "goodsCd": "DUU26511C2",
+        "gvntItmNo": 4,
+        "gvntItmCd": "01",
+        "gvntClsfcCd": "1410",
+        "goodsGvntValue": "- 단시간(10분미만) 단독으로 손(물) 세탁만 가능합니다. (일부상품 제외)\r\n- 뜨거운 물에 세탁하지 마세요. (소재 및 부자재 손산 가능)\r\n- 표백제 및 섬유유연제 사용불가능 하며 비벼 빨지 마세요.\r\n- 건조기 사용이 불가능하며, 그늘에서 건조하세요.\r\n- 땀이나 물에 탈색이 될 수 있으니 바로 세탁해 주세요.\r\n- 해당 용도 외에는 절대 사용하지 마세요.\r\n- 화학제품이므로 알러지 등 이상현상이 발생할 수 있습니다.\r\n- 열이나 불꽃에 가까이 가면 녹거나 화재의 위험이 있습니다.\r\n",
+        "commCdNm": "세탁방법 및 취급시 주의사항"
+      },
+      {
+        "goodsCd": "DUU26511C2",
+        "gvntItmNo": 7,
+        "gvntItmCd": "01",
+        "gvntClsfcCd": "1850",
+        "goodsGvntValue": "2026년 07월",
+        "commCdNm": "제조연월(수입연월)"
+      },
+      {
+        "goodsCd": "DUU26511C2",
+        "gvntItmNo": 9,
+        "gvntItmCd": "01",
+        "gvntClsfcCd": "2330",
+        "goodsGvntValue": "관련법 및 소비자 분쟁 해결 규정에 따름",
+        "commCdNm": "품질보증기준"
+      },
+      {
+        "goodsCd": "DUU26511C2",
+        "gvntItmNo": 1,
+        "gvntItmCd": "01",
+        "gvntClsfcCd": "1010",
+        "goodsGvntValue": "본사 고객상담실 / 1533-1631",
+        "commCdNm": "A/S 책임자와 전화번호"
+      }
+    ]
+  },
+  "count": 0,
+  "device": null
+}
