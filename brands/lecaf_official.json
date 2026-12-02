@@ -1,0 +1,174 @@
+{
+  "id": "lecaf_official",
+  "name": "르까프",
+  "category": "스포츠",
+  "crawl_source": "공식 홈페이지",
+  "script": "lecaf_official.py",
+  "execution_level": 1,
+  "interface": "portal_v1",
+  "mapping_mode": "manual",
+  "image_mode": "url",
+  "output_headers": [
+    "품번",
+    "상품명",
+    "색상",
+    "상품 링크",
+    "색상명",
+    "색상코드",
+    "사이즈",
+    "판매가",
+    "정상가",
+    "카테고리",
+    "대표이미지",
+    "추가이미지",
+    "상세페이지 HTML",
+    "원본 상품명"
+  ],
+  "extensions": [],
+  "official_color_codes": false,
+  "image_color_mapping": "hybrid",
+  "capabilities": {
+    "size": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 option_stock_data의 색상별 사이즈 조합을 보존합니다."
+    },
+    "price": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 옵션별 option_price의 판매가입니다."
+    },
+    "regular_price": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 소비자가를 독립적으로 수집합니다."
+    },
+    "category": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 상품 페이지 원문 수집"
+    },
+    "main_image": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 갤러리의 실제 크기를 검증합니다. 단일 색상/공식 연결은 자동, 미연결 사진은 수동 매핑합니다."
+    },
+    "additional_images": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 상품 갤러리에서 대표 이후 사진을 사용합니다."
+    },
+    "detail_page": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "상품 본문 이미지와 실제 표를 보존합니다. 별도 고시·실측표를 중복 생성하지 않으며 할인·리뷰·배송 배너를 제외합니다."
+    }
+  },
+  "guide": {
+    "pattern": "^(?:[A-Za-z0-9_-]+|https?://\\S+)$",
+    "example": "LCF-044",
+    "examples": [
+      "LCF-044",
+      "LCF044",
+      "https://lecafmall.com/product/detail.html?product_no=52"
+    ],
+    "format": "품번 또는 공식 상품번호/상품 링크",
+    "notes": "공식 품번 또는 상품 링크를 입력합니다. 하이픈 없는 LCF044도 지원합니다. 링크 입력 시 공식 상품명·모델명의 품번을 우선 사용하고, 품번이 없는 상품만 공식 상품번호를 사용합니다. 단일 색상 및 공식 연결 사진은 자동 연결하며, 연결 없는 여러 색상 사진은 수동 매핑합니다. 남/여 구분은 옵션 원문과 해당 사이즈 조합을 보존합니다. 할인·회원·리뷰·배송 배너를 제외하고 본문 이미지 안의 고시·사이즈 정보를 보존합니다.",
+    "method": "공식 품번 검색 및 상품명/모델명 정확 일치를 확인합니다. 관련 다른 품번은 제외합니다. 상품번호/공식 링크는 해당 상품으로 직접 접근합니다. 공개 HTML 및 option_stock_data만 사용하며 로그인·Chrome에 의존하지 않습니다.",
+    "required_columns": [
+      "품번"
+    ],
+    "invalid_examples": [
+      "공백"
+    ],
+    "validation_note": "실제 상품 존재는 공식몰 조회 시 확인"
+  },
+  "notes": "공식 품번 또는 상품 링크를 입력합니다. 하이픈 없는 LCF044도 지원합니다. 링크 입력 시 공식 상품명·모델명의 품번을 우선 사용하고, 품번이 없는 상품만 공식 상품번호를 사용합니다. 단일 색상 및 공식 연결 사진은 자동 연결하며, 연결 없는 여러 색상 사진은 수동 매핑합니다. 남/여 구분은 옵션 원문과 해당 사이즈 조합을 보존합니다. 할인·회원·리뷰·배송 배너를 제외하고 본문 이미지 안의 고시·사이즈 정보를 보존합니다.",
+  "fields": {
+    "product_code": {
+      "label": "품번",
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 상품 페이지 원문 수집"
+    },
+    "product_name": {
+      "label": "상품명",
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 상품 페이지 원문 수집"
+    },
+    "color": {
+      "label": "색상",
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 상품 페이지 원문 수집"
+    },
+    "product_url": {
+      "label": "상품 링크",
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 상품 페이지 원문 수집"
+    },
+    "size": {
+      "label": "사이즈",
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 option_stock_data의 색상별 사이즈 조합을 보존합니다."
+    },
+    "price": {
+      "label": "판매가",
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 옵션별 option_price의 판매가입니다."
+    },
+    "regular_price": {
+      "label": "정상가",
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 소비자가를 독립적으로 수집합니다."
+    },
+    "category": {
+      "label": "카테고리",
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 상품 페이지 원문 수집"
+    },
+    "main_image": {
+      "label": "대표이미지",
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 갤러리의 실제 크기를 검증합니다. 단일 색상/공식 연결은 자동, 미연결 사진은 수동 매핑합니다."
+    },
+    "additional_images": {
+      "label": "추가이미지",
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 상품 갤러리에서 대표 이후 사진을 사용합니다."
+    },
+    "detail_page": {
+      "label": "상세페이지",
+      "supported": true,
+      "status": "conditional",
+      "reason": "상품 본문 이미지와 실제 표를 보존합니다. 별도 고시·실측표를 중복 생성하지 않으며 할인·리뷰·배송 배너를 제외합니다."
+    }
+  },
+  "column_fields": {
+    "품번": "product_code",
+    "상품명": "product_name",
+    "색상": "color",
+    "상품 링크": "product_url",
+    "색상명": "color",
+    "색상코드": "color",
+    "사이즈": "size",
+    "판매가": "price",
+    "정상가": "regular_price",
+    "카테고리": "category",
+    "대표이미지": "main_image",
+    "추가이미지": "additional_images",
+    "상세페이지 HTML": "detail_page",
+    "원본 상품명": null
+  },
+  "code_hash": "51df3827b47fa47d291ef007f70e3ad79eb1337516920fe5123c3aa4c187fb2f",
+  "hybrid_mapping": true,
+  "additional_image_count": 9
+}
