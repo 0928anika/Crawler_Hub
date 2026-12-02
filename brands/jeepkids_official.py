@@ -18,7 +18,7 @@ from crawler_rules import check_public_image, validate_gallery_image, gallery_sl
 SITE='https://jeepwear.co.kr'
 HOSTS=('jeepwear.co.kr','www.jeepwear.co.kr')
 DETAIL_MAX_BYTES=64*1024*1024
-REVISION='2026-12-02-jeepkids-declared-gallery-fallback'
+REVISION='2026-12-02-jeepkids-legacy-model-evidence'
 # Official exact searches for both component codes lead to this same set-up
 # product, whose official photos include both top and trousers. Keep set name
 # and set price; do not present the shared page as a separately sold component.
@@ -48,20 +48,32 @@ def categories(doc):
     return [a.get_text(' ',strip=True) for a in doc.select('.xans-product-headcategory ol li a') if a.get_text(' ',strip=True) not in ('','홈','현재 위치')]
 
 
+def legacy_images(doc):
+    """Read only model/color filenames actually declared in the product body."""
+    pairs=set();models=set();is_set=False;images=[]
+    for node in doc.select('#prdDetail .cont img'):
+        url=urlsplit(node.get('ec-data-src') or node.get('data-src') or node.get('src') or '')
+        if url.hostname!='hollhaus.speedgabia.com' or not re.match(r'^/jeep(?:kids)?/detail/',url.path):continue
+        filename=url.path.rsplit('/',1)[-1]
+        match=re.fullmatch(r'(?:\d+[_-])?([A-Z0-9]{9})[_-](?:([A-Z]{2})(?:[_-](SET))?|SET[_-]([A-Z]{2}))(?:[_-]\d+)?\.(?:jpe?g|png|webp)',filename,re.I)
+        if match:
+            pairs.add((match[1].upper(),(match[2] or match[4]).upper()))
+            models.add(match[1].upper());is_set=is_set or bool(match[3] or match[4]);images.append((url,match[1].upper(),(match[2] or match[4]).upper()))
+        plain=re.fullmatch(r'([A-Z0-9]{9})\.(?:jpe?g|png|webp)',filename,re.I)
+        if plain:models.add(plain[1].upper())
+    return pairs,models,is_set,images
+
+
 def product_sku(doc):
     raw=field(doc,'상품명')
     match=re.search(r'\(([A-Z0-9]{9})([A-Z0-9]{2})\)\s*$',raw,re.I)
     if match:return match[1].upper(),match[2].upper(),raw[:match.start()].strip()
     suffix=re.search(r'_([A-Z]{2})\s*$',raw,re.I)
-    if suffix:
-        pairs=set()
-        for node in doc.select('#prdDetail .cont img'):
-            url=urlsplit(node.get('ec-data-src') or node.get('data-src') or node.get('src') or '')
-            if url.hostname!='hollhaus.speedgabia.com' or not re.match(r'^/jeep(?:kids)?/detail/',url.path):continue
-            photo=re.fullmatch(r'(?:\d+[_-])?([A-Z0-9]{9})[_-]([A-Z]{2})(?:[_-]\d+)?\.(?:jpe?g|png|webp)',url.path.rsplit('/',1)[-1],re.I)
-            if photo:pairs.add((photo[1].upper(),photo[2].upper()))
-        if len(pairs)==1 and next(iter(pairs))[1]==suffix[1].upper():
-            model,color=next(iter(pairs));return model,color,raw[:suffix.start()].strip()
+    pairs,_,_,_=legacy_images(doc)
+    if len(pairs)==1:
+        model,color=next(iter(pairs))
+        if not suffix:return model,color,raw.strip()
+        if color==suffix[1].upper():return model,color,raw[:suffix.start()].strip()
     raise ValueError('공식 상품명/상품 상세 이미지에서 품번·색상 확인 실패: '+raw)
 
 
@@ -89,7 +101,9 @@ def color_name(doc,code):
 def identity(doc,base):
     raw=field(doc,'상품명')
     model,code,title=product_sku(doc)
-    if model!=base and not ('셋업' in title and SETUP_MODELS.get(base)==model):return None
+    _,models,is_set,_=legacy_images(doc)
+    linked_set=is_set and bool(re.search(r'\bSET\b|셋업|세트',title,re.I)) and base in models
+    if model!=base and not linked_set and not ('셋업' in title and SETUP_MODELS.get(base)==model):return None
     kids_category=any(c.upper()=='KIDS' or '키즈' in c for c in categories(doc))
     kids_title=bool(re.search(r'\bJEEPKIDS\b|\bJEEP\s+KIDS\b|\[KIDS\]|지프\s*키즈',raw,re.I))
     if not (kids_category or kids_title):
@@ -165,6 +179,11 @@ def detail_urls(doc,final):
             model,color,_=product_sku(doc)
             filename=parts.path.rsplit('/',1)[-1]
             external=bool(re.fullmatch(r'(?:\d+[_-])?'+re.escape(model)+r'[_-](?:'+re.escape(color)+r'|size|gosi|spec|detail)(?:[_-]\d+)?\.(?:jpe?g|png|webp)',filename,re.I))
+            pairs,models,is_set,images=legacy_images(doc)
+            if len(pairs)==1 and next(iter(pairs))==(model,color):
+                external=external or any(u.path==parts.path and m==model and c==color for u,m,c in images)
+                allowed=models if is_set and re.search(r'\bSET\b|셋업|세트',field(doc,'상품명'),re.I) else {model}
+                external=external or any(re.fullmatch(re.escape(m)+r'\.(?:jpe?g|png|webp)',filename,re.I) for m in allowed)
             # One official size-chart filename literally has an extra "p".
             # Preserve the source URL; never invent a corrected file path.
             external=external or bool(re.fullmatch(r'p'+re.escape(model)+r'[_-]size\.(?:jpe?g|png|webp)',filename,re.I))
@@ -259,7 +278,10 @@ def sizes(doc):
 
 
 def price(ctx,doc):
-    text=field(doc,'판매가')
+    sale=doc.select_one('#span_product_price_sale')
+    if sale:
+        text=''.join(str(n) for n in sale.contents if isinstance(n,str)).strip()
+    else:text=field(doc,'판매가')
     match=re.fullmatch(r'\s*(?:₩|KRW)?\s*([\d,]+)\s*원?\s*',text)
     if not match:
         ctx.log('공식 KRW 판매가 형식 확인 불가: 빈칸','WARNING');return None
@@ -291,6 +313,9 @@ def search(ctx,page,base):
         if key in seen:continue
         if len(seen)>=30:raise ValueError('검색 페이지 안전 한도 초과')
         seen.add(key);doc,final=visit(ctx,page,url)
+        summary=doc.select_one('.searchResult,.prdCount')
+        if doc.select_one('.xans-search-result') is None and not (summary and re.search(r'총\s*[0-9,]+\s*개',summary.get_text(' ',strip=True))):
+            raise ValueError('공식 검색 화면 접근/구조 확인 실패 (검색 0건 아님)')
         for node in doc.select('.prdList .name a[href]'):
             link=urljoin(final,node['href'])
             if urlsplit(link).hostname in HOSTS and link not in links:links.append(link)
@@ -317,11 +342,15 @@ def crawl(ctx):
             try:
                 browser.route('**/*',lambda r:r.abort() if r.request.resource_type in ('image','media','font') else r.continue_())
                 page=browser.new_page();ctx.stage('지프키즈 공식 검색: '+base)
-                for link in search(ctx,page,base):
+                links=search(ctx,page,base)
+                if not links:raise ValueError('공식 검색 0건: '+base+' / 공홈 검색에서 조회되지 않습니다. (접근 오류 아님)')
+                for link in links:
                     ctx.checkpoint()
                     try:
                         doc,final=visit(ctx,page,link);record=identity(doc,base)
                         if record is None:continue
+                        source_model,_,_=product_sku(doc)
+                        if source_model!=base:ctx.log('입력 품번이 공식 세트 본문에 포함됨: '+base+' / 대표 모델 '+source_model+' / 세트 상품명·가격을 그대로 수집합니다.','WARNING')
                         code=record['color_code']
                         if requested and requested!=code:continue
                         if code in emitted:continue
@@ -345,7 +374,7 @@ def crawl(ctx):
                         ctx.emit_result(record);emitted.add(code)
                     except Exception as exc:
                         msg=link+': '+str(exc);failures.append(msg);ctx.fail_item(msg)
-                if not emitted:raise ValueError('정확한 품번/지정 색상의 KIDS 상품 없음: '+raw)
+                if not emitted:raise ValueError('검색 결과는 있으나 입력 품번/지정 색상의 KIDS 상품이 일치하지 않습니다 (연관 상품 제외): '+raw)
             finally:browser.close()
     except Exception as exc:
         if not failures:ctx.fail_item(str(exc))

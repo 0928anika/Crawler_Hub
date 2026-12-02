@@ -268,3 +268,55 @@ class JeepKidsLegacyGalleryTests(unittest.TestCase):
             first,extras,_=c.gallery(Context(),urls,'MT',{})
         self.assertEqual(first,urls[0])
         self.assertEqual(extras,[urls[2]]*5)
+
+
+class JeepKidsLegacyModelTests(unittest.TestCase):
+    def doc(self,no):return c.parse((FIX/('legacy_'+str(no)+'.html')).read_text(encoding='utf-8'))
+    def test_model_and_color_from_both_legacy_set_filename_orders(self):
+        for no,model,color in [(1594,'KP0GAU006','NA'),(1593,'KP0GAU006','VI'),(1588,'KP0GAF007','VI'),(1598,'KP0GAU099','BK')]:
+            doc=self.doc(no)
+            self.assertEqual(c.product_sku(doc)[:2],(model,color))
+            self.assertEqual(c.sizes(doc),'F')
+            self.assertTrue(c.gallery_urls(doc,c.SITE,c.field(doc,'상품명')))
+    def test_requested_component_is_explicit_and_set_name_price_are_preserved(self):
+        doc=self.doc(1594)
+        row=c.identity(doc,'KP0GAU511')
+        self.assertEqual(row['product_code'],'KP0GAU511')
+        self.assertEqual(row['product_name'],'SG FormHard BackPack SET')
+        self.assertEqual(c.price(Context(),doc),166400)
+        self.assertIsNone(c.identity(doc,'KP0GAU512'))
+        self.assertIsNone(c.identity(doc,'KP0GAU501'))
+    def test_legacy_detail_includes_component_specs_but_excludes_common_banners(self):
+        for no in (1594,1593,1588,1598):
+            urls=c.detail_urls(self.doc(no),c.SITE)
+            self.assertEqual(len(urls),5)
+            self.assertTrue(any('_SET' in u for u in urls))
+            self.assertFalse(any('washing' in u or 'foot.jpg' in u or 'KC_detail' in u for u in urls))
+        self.assertTrue(any(u.endswith('/KP0GAU511.jpg') for u in c.detail_urls(self.doc(1594),c.SITE)))
+    def test_ambiguous_or_mismatching_model_evidence_is_not_accepted(self):
+        doc=self.doc(1594)
+        n=doc.new_tag('img',src='https://hollhaus.speedgabia.com/jeepkids/detail/01_OTHER0000_NA_SET.jpg')
+        doc.select_one('#prdDetail .cont').append(n)
+        with self.assertRaises(ValueError):c.product_sku(doc)
+    def test_zero_search_has_explicit_failure_message(self):
+        with tempfile.TemporaryDirectory() as folder:
+            ctx=Context(folder,'KP0GAU501',())
+            with patch('playwright.sync_api.sync_playwright',return_value=MagicMock()),patch.object(c,'search',return_value=[]):
+                with self.assertRaisesRegex(ValueError,'공식 검색 0건'):c.crawl(ctx)
+            self.assertFalse(ctx.rows)
+            self.assertIn('공식 검색 0건',ctx.failures[0])
+    def test_access_error_is_not_misreported_as_zero_search(self):
+        with patch.object(c,'visit',return_value=(c.parse('<html>Access denied</html>'),c.SITE+'/product/search.html')):
+            with self.assertRaisesRegex(ValueError,'검색 0건 아님'):c.search(Context(),MagicMock(),'KP0GAU501')
+    def test_legacy_cases_complete_without_changing_exact_input_model(self):
+        for code,ids in [('KP0GAU511',[1594,1593]),('KP0GAU512',[1588]),('KP0GAU901',[1598])]:
+            pages={c.SITE+'/product/detail.html?product_no='+str(no):self.doc(no) for no in ids}
+            with tempfile.TemporaryDirectory() as folder:
+                ctx=Context(folder,code,('size','price','detail_page'))
+                with patch('playwright.sync_api.sync_playwright',return_value=MagicMock()),patch.object(c,'search',return_value=list(pages)),patch.object(c,'visit',side_effect=lambda ctx,page,url:(pages[url],url)),patch.object(c,'public_image',return_value={'status':'accessible'}):c.crawl(ctx)
+                self.assertEqual(len(ctx.rows),len(ids));self.assertFalse(ctx.failures)
+                for row in ctx.rows:
+                    self.assertEqual(row['product_code'],code)
+                    self.assertEqual(row['size'],'F')
+                    self.assertIn('SET',row['product_name'])
+                    self.assertEqual(row['detail_page'].count('<img'),5)
