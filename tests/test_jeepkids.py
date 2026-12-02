@@ -48,7 +48,8 @@ class JeepKidsTests(unittest.TestCase):
     def test_big_original_comes_from_matching_product_group(self):
         raw=c.field(self.doc,'상품명')
         urls=c.gallery_urls(self.doc,c.SITE,raw)
-        self.assertEqual(urls,['https://jeepwear.co.kr/web/product/big/202610/f7537006117e0dc5dbfed437f5a2f781.jpg'])
+        self.assertEqual(urls[0],'https://jeepwear.co.kr/web/product/big/202610/f7537006117e0dc5dbfed437f5a2f781.jpg')
+        self.assertTrue(any('/small/' in url for url in urls))
         self.assertNotIn('a5df0bfd',urls[0])
         self.assertFalse(c.gallery_urls(self.doc,c.SITE,'different product'))
 
@@ -60,13 +61,15 @@ class JeepKidsTests(unittest.TestCase):
                 self.assertEqual(c.product_groups(doc,raw)[0]['hasVariant'],[])
                 self.assertEqual(c.identity(doc,base)['color_code'],color)
                 urls=c.gallery_urls(doc,c.SITE,raw)
-                self.assertEqual(urls,[doc.find('meta',property='og:image')['content']])
+                self.assertEqual(urls[0],doc.find('meta',property='og:image')['content'])
+                self.assertTrue(all(c.urlsplit(url).hostname in c.HOSTS for url in urls))
                 sizes=c.sizes(doc)
                 self.assertEqual(len(sizes.split(',')),count)
                 self.assertNotIn('품절',sizes)
                 self.assertFalse(c.gallery_urls(doc,c.SITE,'different product'))
                 doc.find('meta',property='og:image')['content']='https://other.example/web/product/big/wrong.jpg'
-                self.assertFalse(c.gallery_urls(doc,c.SITE,raw))
+                self.assertTrue(c.gallery_urls(doc,c.SITE,raw))
+                self.assertTrue(all(c.urlsplit(url).hostname in c.HOSTS for url in c.gallery_urls(doc,c.SITE,raw)))
 
     def test_explicit_jeepkids_title_in_new_arrivals_category(self):
         doc=c.parse((FIX/'KR4JPU403_0.html').read_text(encoding='utf-8'))
@@ -232,3 +235,36 @@ class JeepKidsLogRegressionTests(unittest.TestCase):
         self.assertIn(node['ec-data-src'],c.detail_urls(doc,c.SITE))
 
 if __name__=='__main__':unittest.main()
+
+
+class JeepKidsLegacyGalleryTests(unittest.TestCase):
+    def doc(self,color):return c.parse((FIX/('KR1TPU959_'+color+'.html')).read_text(encoding='utf-8'))
+    def test_missing_product_group_uses_exact_color_page_metadata_and_gallery(self):
+        doc=self.doc('MT');raw=c.field(doc,'상품명')
+        self.assertFalse(c.product_groups(doc,raw))
+        self.assertEqual(c.identity(doc,'KR1TPU959')['color_code'],'MT')
+        urls=c.gallery_urls(doc,c.SITE,raw)
+        self.assertEqual(urls[0],doc.find('meta',property='og:image')['content'])
+        self.assertTrue(any('/extra/small/' in url for url in urls))
+        self.assertFalse(c.gallery_urls(doc,c.SITE,'different product'))
+        doc.find('meta',property='og:image')['content']='https://other.example/web/product/big/no.jpg'
+        self.assertTrue(c.gallery_urls(doc,c.SITE,raw))
+        self.assertTrue(all(c.urlsplit(url).hostname in c.HOSTS for url in c.gallery_urls(doc,c.SITE,raw)))
+    def test_same_model_other_color_and_unrelated_photos_are_not_mixed(self):
+        ivory=self.doc('IV');mint=self.doc('MT')
+        a=c.gallery_urls(ivory,c.SITE,c.field(ivory,'상품명'))
+        b=c.gallery_urls(mint,c.SITE,c.field(mint,'상품명'))
+        self.assertFalse(set(a)&set(b))
+        self.assertTrue(any('/extra/small/' in url for url in a))
+        node=c.parse('<img src="https://jeepwear.co.kr/web/upload/review/bad.jpg">').find('img')
+        mint.select_one('.imgArea').append(node)
+        self.assertEqual(b,c.gallery_urls(mint,c.SITE,c.field(mint,'상품명')))
+    def test_real_size_small_role_images_are_verified_and_duplicate_bytes_removed(self):
+        d=self.doc('MT');urls=c.gallery_urls(d,c.SITE,c.field(d,'상품명'))[:3]
+        main=io.BytesIO();Image.new('RGB',(1500,1800),'white').save(main,format='JPEG')
+        extra=io.BytesIO();Image.new('RGB',(1500,1800),'black').save(extra,format='JPEG')
+        results=[dict(status='accessible',data=data,width=1500,height=1800,format='JPEG') for data in [main.getvalue(),main.getvalue(),extra.getvalue()]]
+        with patch.object(c,'public_image',side_effect=results):
+            first,extras,_=c.gallery(Context(),urls,'MT',{})
+        self.assertEqual(first,urls[0])
+        self.assertEqual(extras,[urls[2]]*5)

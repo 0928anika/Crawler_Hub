@@ -51,12 +51,12 @@
     "main_image": {
       "supported": true,
       "status": "conditional",
-      "reason": "상품명 전체 품번/색상으로 분리된 ProductGroup.hasVariant.image 또는 동일 상품 페이지 og:image의 실제 big 원본. 품절 hasVariant 빈 배열도 지원. 공개 파일·규격 검사 유지. 품번 없는 셋업은 상품명 색상과 공식 상세 이미지 품번을 대조하여 동일 페이지 사진 연결."
+      "reason": "공식 전체 품번·KIDS가 확인된 동일 색상 페이지의 JSON-LD·og:image·갤러리 실제 링크를 사용합니다. ProductGroup이 없는 상품도 지원하며 small/extra/small 경로는 실제 파일 크기로 검증하고 중복은 해시로 제외합니다."
     },
     "additional_images": {
       "supported": true,
       "status": "conditional",
-      "reason": "같은 색상 big 원본 통과 컷만 5슬롯 구성. 한 장인 경우 해당 컷 반복을 로그에 안내. 품번 없는 셋업은 상품명 색상과 공식 상세 이미지 품번을 대조하여 동일 페이지 사진 연결."
+      "reason": "공식 전체 품번·KIDS가 확인된 동일 색상 페이지의 JSON-LD·og:image·갤러리 실제 링크를 사용합니다. ProductGroup이 없는 상품도 지원하며 small/extra/small 경로는 실제 파일 크기로 검증하고 중복은 해시로 제외합니다."
     },
     "detail_page": {
       "supported": true,
@@ -145,13 +145,13 @@
       "label": "대표이미지",
       "supported": true,
       "status": "conditional",
-      "reason": "상품명 전체 품번/색상으로 분리된 ProductGroup.hasVariant.image 또는 동일 상품 페이지 og:image의 실제 big 원본. 품절 hasVariant 빈 배열도 지원. 공개 파일·규격 검사 유지. 품번 없는 셋업은 상품명 색상과 공식 상세 이미지 품번을 대조하여 동일 페이지 사진 연결."
+      "reason": "공식 전체 품번·KIDS가 확인된 동일 색상 페이지의 JSON-LD·og:image·갤러리 실제 링크를 사용합니다. ProductGroup이 없는 상품도 지원하며 small/extra/small 경로는 실제 파일 크기로 검증하고 중복은 해시로 제외합니다."
     },
     "additional_images": {
       "label": "추가이미지",
       "supported": true,
       "status": "conditional",
-      "reason": "같은 색상 big 원본 통과 컷만 5슬롯 구성. 한 장인 경우 해당 컷 반복을 로그에 안내. 품번 없는 셋업은 상품명 색상과 공식 상세 이미지 품번을 대조하여 동일 페이지 사진 연결."
+      "reason": "공식 전체 품번·KIDS가 확인된 동일 색상 페이지의 JSON-LD·og:image·갤러리 실제 링크를 사용합니다. ProductGroup이 없는 상품도 지원하며 small/extra/small 경로는 실제 파일 크기로 검증하고 중복은 해시로 제외합니다."
     },
     "detail_page": {
       "label": "상세페이지",
@@ -176,5 +176,5 @@
     "상세페이지 HTML": "detail_page",
     "원본 상품명": null
   },
-  "code_hash": "259220e3216cd496d35c2f336116db2445f7a83d26780176e5d69913ad997faa"
+  "code_hash": "65025b2025e0cc5aca4ef0b1479bd2887cf8cb78390c3589a38d3251c12a5357"
 }

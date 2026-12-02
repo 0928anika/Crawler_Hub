@@ -18,7 +18,7 @@ from crawler_rules import check_public_image, validate_gallery_image, gallery_sl
 SITE='https://jeepwear.co.kr'
 HOSTS=('jeepwear.co.kr','www.jeepwear.co.kr')
 DETAIL_MAX_BYTES=64*1024*1024
-REVISION='2026-11-17-jeepkids-setup-color-detail'
+REVISION='2026-12-02-jeepkids-declared-gallery-fallback'
 # Official exact searches for both component codes lead to this same set-up
 # product, whose official photos include both top and trousers. Keep set name
 # and set price; do not present the shared page as a separately sold component.
@@ -125,18 +125,28 @@ def gallery_urls(doc,final,raw):
                 parts=urlsplit(url)
                 if parts.hostname in HOSTS and re.match(r'/web/product/(?:big/|extra/big/)',parts.path) and url not in urls:
                     urls.append(url)
-    # 품절 상품은 hasVariant가 비어도 해당 상품 페이지의 og:image에는
-    # 같은 색상의 실제 big 원본이 남는다. 동일 상품명 ProductGroup이
-    # 확인된 페이지에서만 사용하며 다른 상품/사이트의 메타 이미지는 제외.
-    if groups and field(doc,'상품명')==raw:
+    # JSON-LD can disappear completely on older/sold-out color pages. The
+    # published full SKU + KIDS identity confirms this page independently.
+    confirmed=False
+    if field(doc,'상품명')==raw:
+        try:
+            model,_,_=product_sku(doc)
+            confirmed=identity(doc,model) is not None
+        except ValueError:pass
+    if confirmed:
         for node in doc.find_all('meta',property='og:image'):
             url=urljoin(final,node.get('content',''));parts=urlsplit(url)
             if parts.hostname in HOSTS and re.match(r'/web/product/(?:big/|extra/big/)',parts.path) and url not in urls:
                 urls.append(url)
-    for node in doc.select('.imgArea img'):
-        url=urljoin(final,node.get('ec-data-src') or node.get('data-src') or node.get('src') or '')
-        parts=urlsplit(url)
-        if parts.hostname in HOSTS and re.match(r'/web/product/(?:big/|extra/big/)',parts.path) and url not in urls:urls.append(url)
+    if confirmed:
+        for node in doc.select('.imgArea img'):
+            url=urljoin(final,node.get('ec-data-src') or node.get('data-src') or node.get('src') or '')
+            parts=urlsplit(url)
+            # These are actual URLs from this color's gallery. "small" is a
+            # storage role: KR1TPU959 originals are 1500x1800 even here.
+            # Keep source URLs, verify bytes/dimensions, and deduplicate hashes.
+            if parts.hostname in HOSTS and re.match(r'/web/product/(?:big/|medium/|small/|extra/(?:big|medium|small)/)',parts.path) and url not in urls:
+                urls.append(url)
     return [url for url in urls if not NEGATIVE.search(urlsplit(url).path)]
 
 
@@ -192,9 +202,9 @@ def gallery(ctx,urls,code,cache):
     for url in urls:
         ctx.checkpoint();result=public_image(ctx,url,cache)
         if not result:continue
-        evidence=f'공식 색상별 상품의 ProductGroup/동일 페이지 og:image big 원본; 제외 신호 없음; {result["width"]}x{result["height"]}'
+        evidence=f'공식 전체 품번·KIDS 확인 페이지의 JSON-LD/메타/갤러리 원본; 제외 신호 없음; {result["width"]}x{result["height"]}'
         validation=validate_gallery_image(result['data'],role='product_shot',mapping_verified=True,single_shot_verified=True,
-            mapping_evidence='상품명 전체 품번과 색상 '+code+' / 같은 ProductGroup의 사진',content_evidence=evidence)
+            mapping_evidence='상품명 전체 품번과 색상 '+code+' / 동일 색상 상품 페이지의 공식 갤러리',content_evidence=evidence)
         digest=hashlib.sha256(result['data']).hexdigest()
         if validation['passed'] and digest not in seen:
             seen.add(digest);accepted.append({'url':url,'validation':validation})
@@ -328,6 +338,7 @@ def crawl(ctx):
                         if ctx.enabled('main_image') or ctx.enabled('additional_images'):
                             main,extras,warning=gallery(ctx,photos,code,cache)
                             if warning:ctx.log(warning,'WARNING')
+                            if not main:raise ValueError('대표·추가이미지 미수집: 공식 갤러리 후보가 접근/크기 검증을 통과하지 못했습니다. 이미지 제외 로그를 확인하세요.')
                             if ctx.enabled('main_image'):record['main_image']=main or ''
                             if ctx.enabled('additional_images'):record['additional_images']=','.join(extras)
                         if ctx.enabled('detail_page'):record['detail_page']=detail(ctx,details,cache)
