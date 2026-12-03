@@ -400,5 +400,11 @@
     "profile": "cafe24",
     "supported": true,
     "reason": "공식 소비자가 #span_product_price_custom(예 129,000원, 2026-12-03 LCF-044 확인). 없으면 빈칸, 판매가로 대체하지 않음."
+  },
+  {
+    "id": "ellegolf_official",
+    "profile": "custom",
+    "supported": true,
+    "reason": "공식 정가 .price-box .prd-price-custom del span(예 178,000, 2026-12-03 6M45231 확인). 없으면 빈칸."
   }
 ]
