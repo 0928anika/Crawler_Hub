@@ -60,8 +60,16 @@ def recovery():
                    stock=stock, og=SITE + '/web/product/big/202610/7df9.jpg', gallery=[], detail_area=detail_area())
 
 
-PAGES = {'52': walk, '17': mild, '92': recovery, '134': lambda: walk().replace('LCF-044', 'LCF-0440')}
-SEARCH = {'LCF-044': ['52', '134'], 'BJ-024': ['92']}
+def socks():
+    """90 장목 양말 [여성]: 상품명에 품번 없음, 요약설명 '1C26AS554~6'(실사이트 2026-12-04)."""
+    stock = [(['Color', 'Size'], [c, 'FREE'], 6000, 'T', 'T') for c in ('블랙', '그레이', '화이트')]
+    return fx.page(number=90, name='장목 양말 [여성]', code_label=None, code='', price=6000, options=[('Color', ['블랙', '그레이', '화이트'])],
+                   stock=stock, og=SITE + '/web/product/big/202605/socks.jpg', gallery=['//lecafmall.com/web/product/extra/small/202605/s1.jpg'],
+                   detail_area=detail_area(), description='1C26AS554~6')
+
+
+PAGES = {'90': socks, '52': walk, '17': mild, '92': recovery, '134': lambda: walk().replace('LCF-044', 'LCF-0440')}
+SEARCH = {'LCF-044': ['52', '134'], 'BJ-024': ['92'], '1C26AS554': ['90'], '1C26AS556': ['90'], '1C26AS557': ['90']}
 
 
 def fake_check(url, **kw):
@@ -144,6 +152,20 @@ class LecafTest(unittest.TestCase):
         self.assertFalse(self.searches)
         self.assertEqual(ctx.rows[0]['product_code'], 'P17')
         self.assertEqual(ctx.rows[0]['product_name'], '마일드다이얼 [women]')
+
+    def test_code_only_in_summary_with_range(self):
+        for code in ('1C26AS554', '1C26AS556'):
+            ctx = self.run_crawl(code)
+            self.assertEqual(len(ctx.unmapped), 2)
+            record = ctx.unmapped[0]['record']
+            self.assertEqual((record['product_code'], record['product_name'], record['size']), (code, '장목 양말 [여성]', 'FREE'))
+            self.assertEqual([c['color_name'] for c in ctx.unmapped[0]['colors']], ['블랙', '그레이', '화이트'])
+        with self.assertRaises(Exception):
+            self.run_crawl('1C26AS557')  # 범위 밖
+
+    def test_summary_codes(self):
+        doc = self.m.soup('<meta name="description" content="1B26TZ310~1"><meta property="og:description" content="THERMAL WOOL WALK">')
+        self.assertEqual(self.m.summary_codes(doc), ['1B26TZ310', '1B26TZ311'])
 
     def test_hex_names(self):
         self.assertEqual(self.m.hex_name(ED + DETAIL_FILES[1]), 'copy-1794193153-배너_1.jpg')

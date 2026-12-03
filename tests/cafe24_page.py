@@ -20,7 +20,7 @@ def stock_var(rows):
 
 
 def page(*, number, name, code_label, code, price, custom=None, options=(), stock=(), og='', gallery=(), detail='',
-         category=(), brand=None, detail_area=None):
+         category=(), brand=None, detail_area=None, description=''):
     rows = [('상품명', html.escape(name))]
     if brand:
         rows.append(('브랜드', html.escape(brand)))
@@ -40,6 +40,7 @@ def page(*, number, name, code_label, code, price, custom=None, options=(), stoc
     return ('<!DOCTYPE html><html><head><meta charset="utf-8">'
             '<link rel="canonical" href="https://example/product/x/%d/">' % number +
             '<meta property="og:image" content="%s">' % og +
+            ('<meta name="description" content="%s"><meta property="og:description" content="%s">' % (html.escape(description), html.escape(description)) if description else '') +
             '<meta property="product:price:amount" content="%d"><meta property="product:sale_price:amount" content="%d">' % (price, price) +
             '<title>%s</title><script>\nvar iProductNo = %d;\nvar product_name = \'%s\';\n%s\n</script></head><body>' % (html.escape(name), number, name, stock_var(stock)) +
             '<div class="xans-element- xans-product xans-product-headcategory path"><ol><li><a href="/">홈</a></li>%s</ol></div>' % crumbs +

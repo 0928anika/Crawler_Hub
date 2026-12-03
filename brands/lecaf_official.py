@@ -2,7 +2,8 @@ PORTAL_API_VERSION = 1
 """르까프 (공식몰 lecafmall.com) — Cafe24 수동 색상 매핑(02 프롬프트), 단일 색상 상품은 자동
 
 2026-12-03 앱 브라우저로 실사이트 확인(LCF-044=52, LCF-043=134, LCF-012=183, LCF-034=201, BJ-024=92):
-- 품번: 기본 정보 표에 자체상품코드가 없고 상품명 맨 앞 'LCF-044'가 품번. 검색 /product/search.html?keyword=LCF-044
+- 품번: 기본 정보 표에 자체상품코드가 없고 상품명 맨 앞 'LCF-044'가 품번. 의류·잡화는 상품명에 없고 상품 요약설명
+  (meta description)에 '1C26AS554~6'(끝자리 범위 554~556)처럼 있음 → 둘 다 확인. 검색 /product/search.html?keyword=LCF-044
   (하이픈 없이 'LCF044'로는 검색되지 않아 하이픈을 넣어 조회). 상품명에서 품번 경계 일치로 확인.
 - 색상: 옵션 'Color'(블랙(남)/블랙(여)/아이보리(여)… 공식 색상코드 없음). 갤러리(대표+추가 1000x1000)는 여러 색이 섞여 있고
   link_image·색상별 이미지 연결이 없음(구조화 데이터 hasVariant 이미지도 전 색상 동일) → 다색상은 수동 매핑 후보.
@@ -10,7 +11,7 @@ PORTAL_API_VERSION = 1
   상품정보(무게·굽높이·발볼)·소재정보(겉감·안감·창)·발볼 사이즈(인솔 실측)는 '…_하단정보.jpg' 이미지 안에만 있음 → 그대로 상세에 넣음.
   파일명이 UTF-8 16진 문자열(예 EBB0B0EB8488=배너)이라 풀어서 배너·이벤트·배송 안내·쿠폰 이미지는 제외.
 """
-REVISION = '2026-12-03-lecaf-1'
+REVISION = '2026-12-04-lecaf-2-summary-code'
 CONFIG = {'site': 'https://lecafmall.com',
  'hosts': ('lecafmall.com', 'www.lecafmall.com', 'bsrnd201502.cafe24.com'),
  'brand': '르까프',
@@ -20,7 +21,7 @@ CONFIG = {'site': 'https://lecafmall.com',
  'detail_skip_names': '배너|이벤트|배송|쿠폰|상단이미지|공지',
  'hyphen_code': True,
  'input': '([A-Z0-9][A-Z0-9-]{2,24}?)(?:_([A-Z0-9]{1,4}))?',
- 'format': '상품명 앞 품번(예: LCF-044, 하이픈 없이 LCF044도 가능). 상품명에 품번이 없는 상품은 공식 상품 링크'}
+ 'format': '품번(예: LCF-044 / 의류·잡화 1C26AS554, 하이픈 없이 LCF044도 가능). 품번이 어디에도 없는 상품은 공식 상품 링크'}
 
 # ───────────────────────── 공통 도우미 (브랜드 파일마다 동일하게 포함) ─────────────────────────
 import hashlib
@@ -703,6 +704,38 @@ def identity(doc, text, base, info):
     if bounded(base, raw.upper()):
         match = re.search(r'(?<![A-Z0-9])' + re.escape(base) + r'_([A-Z0-9]{1,4})(?![A-Z0-9])', raw.upper())
         return raw, base, match[1] if match else ''
+    return None
+
+
+def summary_codes(doc):
+    """상품 요약설명(meta description / og:description)의 품번. 의류·잡화는 상품명에 품번이 없고 여기에만 있음
+    (2026-12-03 확인: 장목 양말 = '1C26AS554~6', 액티브 베이직 집업 = '1B26TZ310~1'). '~6'은 끝자리 범위 → 554·555·556."""
+    codes = []
+    for tag in doc.select('meta[name="description"], meta[property="og:description"]'):
+        for token in re.findall(r'(?<![A-Z0-9-])([A-Z0-9][A-Z0-9-]{3,24})(?:~(\d{1,3}))?(?![A-Z0-9-])', (tag.get('content') or '').upper()):
+            code, end = token
+            if not re.search(r'\d', code):
+                continue
+            codes.append(code)
+            tail = re.search(r'(\d+)$', code)
+            if end and tail and len(end) <= len(tail[1]):
+                head, start = code[:-len(end)], int(tail[1][-len(end):])
+                codes.extend(head + str(n).zfill(len(end)) for n in range(start + 1, int(end) + 1) if int(end) - start <= 20)
+    return list(dict.fromkeys(codes))
+
+
+_name_identity = identity
+
+
+def identity(doc, text, base, info):
+    """상품명 앞 품번(LCF-044) → 없으면 요약설명 품번·범위(1C26AS554~6)로 확인."""
+    found = _name_identity(doc, text, base, info)
+    if found:
+        return found
+    if base in summary_codes(doc):
+        raw = js_value(text, 'product_name') or info.get('상품명') or ''
+        if raw:
+            return raw, base, ''
     return None
 
 
