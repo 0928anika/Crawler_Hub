@@ -152,6 +152,23 @@ class RequestListTests(unittest.TestCase):
         self.assertEqual(rl.color_label('BLACK', 'black'), 'BLACK')                    # 코드=이름이면 한 번만
         self.assertEqual(rl.color_label(None, None), '')
 
+    def test_result_and_log_sheets_copied_and_blank_original_sheet(self):
+        files = []
+        for name, data in (('hub.xlsx', hub_file()), ('hub2.xlsx', hub_file())):
+            info = rl.inspect(data, name)
+            files.append(dict(name=name, data=data, sheet=info['sheet'], header_row=info['header_row'], mapping=info['mapping'], brand=''))
+        content, _ = rl.convert(files)
+        wb = load_workbook(io.BytesIO(content))
+        self.assertEqual(wb.sheetnames, ['요청 목록', '결과', '작업처리로그', '결과 (2)', '작업처리로그 (2)', '원본'])
+        self.assertEqual(wb.active.title, '요청 목록')
+        copied = [[c.value for c in r] for r in wb['결과'].iter_rows()]
+        self.assertEqual(copied[0], HUB_HEADERS)
+        self.assertEqual(copied[1][:3], ['ZAD4JP403', 'PUFFER DOWN', 'IVORY (IV)'])
+        self.assertEqual(copied[1][12], '<p>상세</p>')
+        self.assertEqual([[c.value for c in r] for r in wb['작업처리로그'].iter_rows()], [['입력 행', '품번', '상태'], [2, 'ZAD4JP403', 'SUCCESS']])
+        self.assertEqual(wb['원본'].max_row, 1)
+        self.assertIsNone(wb['원본']['A1'].value)
+
     def test_download_filenames(self):
         from datetime import datetime
         at = datetime(2026, 11, 27, 17, 25, 9)

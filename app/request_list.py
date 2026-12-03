@@ -255,10 +255,35 @@ def convert(files, fill_blank_price=True):
             book.close()
     if not rows:
         raise ValueError('요청 목록으로 옮길 행이 없습니다. 품번 열과 시트를 확인하세요.')
-    return write(rows), dict(files=summary, rows=len(rows), brands=brands)
+    return write(rows, files), dict(files=summary, rows=len(rows), brands=brands)
 
 
-def write(rows):
+def unique_title(book, title):
+    """엑셀 시트 이름 규칙(31자, []:*?/\\ 불가)에 맞추고 겹치면 (2), (3)…"""
+    base = re.sub(r'[\[\]:*?/\\]', ' ', str(title or '시트')).strip()[:31] or '시트'
+    name, n = base, 2
+    while name in book.sheetnames:
+        suffix = f' ({n})'
+        name, n = base[:31 - len(suffix)] + suffix, n + 1
+    return name
+
+
+def copy_sheets(book, files):
+    """올린 크롤링 결과 파일의 시트(결과·작업처리로그 등)를 값 그대로 요청 목록 뒤에 붙인다."""
+    for entry in files:
+        source = read_book(entry['data'], entry['name'])
+        try:
+            for ws in source.worksheets:
+                target = book.create_sheet(unique_title(book, ws.title))
+                for row in ws.iter_rows(values_only=True):
+                    target.append(['\'' + v if isinstance(v, str) and v.startswith('=') else v for v in row])
+                if target.max_row > 1:
+                    target.freeze_panes = 'A2'
+        finally:
+            source.close()
+
+
+def write(rows, files=()):
     book = load_workbook(TEMPLATE)
     ws = book['요청 목록']
     styles = [ws.cell(FIRST_DATA_ROW, c) for c in range(1, len(OUTPUT) + 1)]
@@ -273,6 +298,9 @@ def write(rows):
             # '090' 같은 값은 문자열로 저장해서 서식 없이도 앞자리 0이 유지됨.
             cell.alignment, cell.number_format = copy(source.alignment), source.number_format
     ws.auto_filter.ref = f'A4:K{FIRST_DATA_ROW + len(rows) - 1}'
+    copy_sheets(book, files)
+    book.create_sheet(unique_title(book, '원본'))  # 사용자가 원본 데이터를 붙여 넣을 빈 시트
+    book.active = 0
     output = io.BytesIO()
     book.save(output)
     return output.getvalue()
