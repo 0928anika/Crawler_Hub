@@ -1,0 +1,188 @@
+{
+  "id": "esquire_official_crop",
+  "name": "에스콰이아",
+  "category": "잡화",
+  "crawl_source": "공식 홈페이지",
+  "script": "esquire_official_crop.py",
+  "execution_level": 1,
+  "mapping_mode": "manual",
+  "image_mode": "local",
+  "output_headers": [
+    "품번",
+    "상품명",
+    "색상",
+    "상품 링크",
+    "색상명",
+    "색상코드",
+    "사이즈",
+    "판매가",
+    "정상가",
+    "카테고리",
+    "대표이미지",
+    "추가이미지",
+    "상세페이지 HTML",
+    "원본 상품명",
+    "OCR 근거",
+    "크롭 원본 이미지",
+    "크롭 좌표",
+    "흰 여백 보충"
+  ],
+  "extensions": [],
+  "official_color_codes": true,
+  "image_color_mapping": "manual",
+  "capabilities": {
+    "size": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 option_stock_data 사이즈(품절 포함, 숨김 제외). 여러 상품 링크면 사이즈가 같을 때만 공통값."
+    },
+    "price": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 판매가(#span_product_price_text/option_price). 쿠폰 할인가는 쓰지 않음. 여러 링크에서 다르면 빈칸."
+    },
+    "regular_price": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 소비자가 #span_product_price_custom(regular_price cafe24 프로필). 없으면 빈칸."
+    },
+    "category": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 .xans-product-headcategory 경로(없는 상품은 빈칸)."
+    },
+    "main_image": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "갤러리(대표 1장)는 통째로, 공식 상세 이미지({상품코드}_1·_2·_3 등, ai.esmplus.com)는 흰 여백 경계로만 개별 컷을 잘라 로컬 JPEG 저장(고정 좌표·등분·확대 없음). 상품 페이지가 단일 색상이라 갤러리와 글자 없는 상세 이미지의 컷은 그 색상으로 미리 선택, 글자가 섞인 이미지(COLOR 견본·정보·사이즈 그림)의 컷은 미선택."
+    },
+    "additional_images": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "모든 개별 컷을 매핑 후보로 전달. 최종 대표 1 + 추가 5는 Hub가 적용."
+    },
+    "detail_page": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "HTML 고시·사이즈표가 없고 상세 이미지 _3에 PRODUCT INFORMATION(소재·내피·제조국·창소재)과 SIZE GUIDE(측정 그림·발볼/굽/무게/높이)가 있어, 상품코드가 파일명에 있는 상세 이미지를 그대로 넣음. 공용 여백 M1~M10·시즌 배너·fabric 공통 이미지 제외."
+    }
+  },
+  "guide": {
+    "example": "YXBS602CA",
+    "examples": [
+      "YXBS602CA",
+      "EQFWBS884BK",
+      "EQFWBS884"
+    ],
+    "pattern": "^[A-Za-z0-9][A-Za-z0-9-]{2,24}$",
+    "format": "상품코드(예: YXBS602CA) 또는 색상 앞까지(예: EQFWBS884 → 같은 번호의 모든 색상 상품)",
+    "notes": "에스콰이아는 색상마다 별도 상품입니다. 수집 후 색상 매핑하기에서 미리 선택된 컷을 확인하고 매핑 완료하세요.",
+    "method": "공식 검색 후 기본 정보 표의 상품코드와 정확히 대조(색상 앞까지 입력 시 뒤에 영문 1~3자만 붙은 코드).",
+    "required_columns": [
+      "품번"
+    ],
+    "invalid_examples": [
+      "공백",
+      "YXBS602CA_"
+    ],
+    "validation_note": "입력 형식 검사이며 실제 상품 존재 확인은 실행 시 수행"
+  },
+  "notes": "esquire.co.kr Cafe24(이미지 ecimg.cafe24img.com, 상세 ai.esmplus.com). 2026-12-03 실사이트 확인: 상품=단일 색상, 갤러리 1장(600x750), 상세 _1 소개+COLOR 견본, _2 상품 컷 그리드, _3 PRODUCT INFORMATION+SIZE GUIDE(이미지). 쿠폰 할인가 행은 판매가로 쓰지 않음.",
+  "additional_image_count": 5,
+  "interface": "portal_v1",
+  "fields": {
+    "product_code": {
+      "label": "품번",
+      "supported": true,
+      "status": "conditional",
+      "reason": "출력 컬럼 지원 · 상품별 누락 가능"
+    },
+    "product_name": {
+      "label": "상품명",
+      "supported": true,
+      "status": "conditional",
+      "reason": "출력 컬럼 지원 · 상품별 누락 가능"
+    },
+    "color": {
+      "label": "색상",
+      "supported": true,
+      "status": "conditional",
+      "reason": "출력 컬럼 지원 · 상품별 누락 가능"
+    },
+    "product_url": {
+      "label": "상품 링크",
+      "supported": true,
+      "status": "conditional",
+      "reason": "출력 컬럼 지원 · 상품별 누락 가능"
+    },
+    "size": {
+      "label": "사이즈",
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 option_stock_data 사이즈(품절 포함, 숨김 제외). 여러 상품 링크면 사이즈가 같을 때만 공통값."
+    },
+    "barcode": {
+      "label": "바코드",
+      "supported": false,
+      "status": "unsupported",
+      "reason": "독립 결과 컬럼 없음"
+    },
+    "price": {
+      "label": "판매가",
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 판매가(#span_product_price_text/option_price). 쿠폰 할인가는 쓰지 않음. 여러 링크에서 다르면 빈칸."
+    },
+    "regular_price": {
+      "label": "정상가",
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 소비자가 #span_product_price_custom(regular_price cafe24 프로필). 없으면 빈칸."
+    },
+    "category": {
+      "label": "카테고리",
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 .xans-product-headcategory 경로(없는 상품은 빈칸)."
+    },
+    "main_image": {
+      "label": "대표이미지",
+      "supported": true,
+      "status": "conditional",
+      "reason": "갤러리(대표 1장)는 통째로, 공식 상세 이미지({상품코드}_1·_2·_3 등, ai.esmplus.com)는 흰 여백 경계로만 개별 컷을 잘라 로컬 JPEG 저장(고정 좌표·등분·확대 없음). 상품 페이지가 단일 색상이라 갤러리와 글자 없는 상세 이미지의 컷은 그 색상으로 미리 선택, 글자가 섞인 이미지(COLOR 견본·정보·사이즈 그림)의 컷은 미선택."
+    },
+    "additional_images": {
+      "label": "추가이미지",
+      "supported": true,
+      "status": "conditional",
+      "reason": "모든 개별 컷을 매핑 후보로 전달. 최종 대표 1 + 추가 5는 Hub가 적용."
+    },
+    "detail_page": {
+      "label": "상세페이지",
+      "supported": true,
+      "status": "conditional",
+      "reason": "HTML 고시·사이즈표가 없고 상세 이미지 _3에 PRODUCT INFORMATION(소재·내피·제조국·창소재)과 SIZE GUIDE(측정 그림·발볼/굽/무게/높이)가 있어, 상품코드가 파일명에 있는 상세 이미지를 그대로 넣음. 공용 여백 M1~M10·시즌 배너·fabric 공통 이미지 제외."
+    }
+  },
+  "column_fields": {
+    "품번": "product_code",
+    "상품명": "product_name",
+    "색상": "color",
+    "상품 링크": "product_url",
+    "색상명": "color",
+    "색상코드": "color",
+    "사이즈": "size",
+    "판매가": "price",
+    "정상가": "regular_price",
+    "카테고리": "category",
+    "대표이미지": "main_image",
+    "추가이미지": "additional_images",
+    "상세페이지 HTML": "detail_page",
+    "원본 상품명": null,
+    "OCR 근거": null,
+    "크롭 원본 이미지": null,
+    "크롭 좌표": null,
+    "흰 여백 보충": null
+  },
+  "code_hash": "958eb871ccf99b4d5c29999842d206b1440c147bd7ef05d3c5eb3df5ce4b1b30"
+}

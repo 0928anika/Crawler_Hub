@@ -170,6 +170,11 @@ class CrocodileCropTest(unittest.TestCase):
         self.assertLess(cuts[0][1][2], 556)  # 왼쪽 컷이 오른쪽 상품을 침범하지 않음
         self.assertGreater(cuts[1][1][0], 452)
 
+    def test_detail_cuts_used_even_when_detail_page_not_selected(self):
+        ctx = self.run_crawl(selected=('main_image', 'additional_images'))
+        self.assertTrue([r for r in ctx.rows if '/product_images/' in r['record']['크롭 원본 이미지']])
+        self.assertNotIn('detail_page', ctx.rows[0]['record'])
+
     def test_images_required(self):
         with self.assertRaises(c.CrawlError):
             self.run_crawl(selected=('size',))

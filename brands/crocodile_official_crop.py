@@ -9,7 +9,7 @@ PORTAL_API_VERSION = 1
 - 사전 매핑: 색상 옵션 1개 페이지의 갤러리, 공식 link_image, 사진에 붙은 색상명 글자 OCR(Windows 기본 OCR)이
   공식 색상 하나와만 일치할 때. 나머지는 사용자가 색상 매핑하기에서 분류.
 """
-REVISION = '2026-11-27-crocodile-crop-1'
+REVISION = '2026-12-03-crocodile-crop-2'
 CONFIG = {'site': 'https://dawnfieldmall.com',
  'hosts': ('dawnfieldmall.com', 'www.dawnfieldmall.com'),
  'brand': '크로커다일',
@@ -1348,7 +1348,7 @@ def crawl(ctx):
                 page = dict(doc=doc, text=text, final=final, number=number, style=style, colors=colors,
                             name=clean_name(name_raw, CONFIG['aliases'], [base, style + ('_' + page_code if page_code else '')]),
                             raw_name=name_raw, site_brand=tags[0].strip() if tags and CONFIG.get('title_brand') else '')
-                if ctx.enabled('detail_page'):
+                if True:  # 상세 이미지는 컷 재료(이미지 선택 필수)라 상세페이지 미선택이어도 읽음. 상세 HTML은 선택 시에만.
                     images, pairs, blocks = detail_parts(ctx, doc, final, style)
                     details[0].extend(u for u in images if u not in details[0])
                     if pairs and not details[1]:

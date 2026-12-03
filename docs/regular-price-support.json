@@ -382,5 +382,17 @@
     "profile": "cafe24",
     "supported": true,
     "reason": "crocodile_official과 같음: 공식 소비자가 #span_product_price_custom 또는 product_custom(regular_price cafe24 프로필). 미표시·0·형식오류는 빈칸, 판매가로 대체하지 않음."
+  },
+  {
+    "id": "louiscastel_official",
+    "profile": "cafe24",
+    "supported": true,
+    "reason": "공식 소비자가 #span_product_price_custom(예 79,000원, 2026-12-03 7LETS001 확인). regular_price cafe24 프로필. 없으면 빈칸, 판매가로 대체하지 않음."
+  },
+  {
+    "id": "esquire_official_crop",
+    "profile": "cafe24",
+    "supported": true,
+    "reason": "공식 소비자가 #span_product_price_custom(예 150,000원, 2026-12-03 YXBS602CA 확인). 쿠폰 할인가와 구분. 없으면 빈칸."
   }
 ]
