@@ -16,7 +16,7 @@ from crawler_rules import check_public_image,gallery_slots
 SITE='https://brand.naver.com'
 STORE='castelbajac'
 CHANNEL_UID='2sWDwtZKadOpe9nfngD2U'
-REVISION='2026-11-15-castelbajac-6-edge-restore'
+REVISION='2026-12-04-castelbajac-7-api-fallback'
 
 def state_from(source):
     doc = BeautifulSoup(source,'html.parser')
@@ -80,8 +80,8 @@ def navigate(ctx,page,url):
     return with_backoff(ctx,page,lambda:navigate_once(ctx,page,url))
 
 
-def wait_data(ctx,page,captured,key):
-    deadline=time.monotonic()+25
+def wait_data(ctx,page,captured,key,seconds=25):
+    deadline=time.monotonic()+seconds
     while True:
         ctx.checkpoint()
         if captured.get('rate_limit'):raise RateLimited(**captured['rate_limit'])
@@ -89,6 +89,19 @@ def wait_data(ctx,page,captured,key):
         if key in captured:return captured[key]
         if time.monotonic()>deadline:raise ValueError('공식 '+key+' 응답 로딩 시간 초과')
         page.wait_for_timeout(100)
+
+
+FETCH_JS='''async (u)=>{const r=await fetch(u,{credentials:'include',headers:{accept:'application/json, text/plain, */*'}});
+return {status:r.status,retry:r.headers.get('retry-after')||'',text:(await r.text()).slice(0,6000001)}}'''
+
+
+def page_json(ctx,page,path,label):
+    """화면이 공식 API를 스스로 부르지 않을 때(2026-12 네이버 화면 개편 이후 확인) 같은 페이지에서 같은 공식 API를 한 번 직접 조회."""
+    ctx.checkpoint();answer=page.evaluate(FETCH_JS,SITE+path);ctx.checkpoint()
+    if answer['status']==429:raise RateLimited(label,answer.get('retry') or '')
+    if answer['status']!=200:raise ValueError('공식 '+label+' HTTP '+str(answer['status']))
+    if len(answer['text'])>6000000:raise ValueError('공식 응답 크기 한도 초과')
+    return json.loads(answer['text'])
 
 
 def load_product(ctx,page,url,number,wants_detail):
@@ -110,8 +123,20 @@ def load_product(ctx,page,url,number,wants_detail):
         page.on('response',receive)
         try:
             navigate_once(ctx,page,url)
-            product=wait_data(ctx,page,captured,'product')
-            contents=wait_data(ctx,page,captured,'contents') if wants_detail else None
+            try:product=wait_data(ctx,page,captured,'product',15)
+            except ValueError as exc:
+                if '시간 초과' not in str(exc):raise
+                ctx.log('화면이 상품 API를 부르지 않음 → 같은 페이지에서 공식 상품 API 직접 조회: '+number,'INFO')
+                product=page_json(ctx,page,expected+'?withWindow=false','PRODUCT '+number)
+            contents=None
+            if wants_detail:
+                try:contents=wait_data(ctx,page,captured,'contents',8)
+                except ValueError as exc:
+                    if '시간 초과' not in str(exc):raise
+                    origin=str(product.get('productNo') or '')
+                    if not origin.isdecimal():raise ValueError('공식 원상품번호(productNo) 없음: 상세 조회 불가')
+                    ctx.log('상세 본문 API 직접 조회: '+number,'INFO')
+                    contents=page_json(ctx,page,expected+'/contents/'+origin+'/PC?isResponsive=true','CONTENTS '+number)
             return product,contents
         finally:page.remove_listener('response',receive)
     return with_backoff(ctx,page,attempt)
@@ -177,6 +202,12 @@ def discover(ctx,page,code):
     return found
 
 
+NOISE_API=re.compile(r'/ambulance/|/product-logs/|/aitems/|/recommends/|/reviews/|/review-events/|/keeps|/keep-stores|/marketing|'
+                     r'/live/|/talktalk/|/bundle-deliveries/|/vertical-inventory|/naver-membership|/pay/|/search-keyword/|'
+                     r'/target-condition/|/relation-products/|/bs-product-collection/|/simple-products|/lounges/|/browser-cache/|'
+                     r'/ranking-nudge|/grade-benefits|/customer-collects/|/delivery-address|/todayDispatch|/simulator-prediction')
+
+
 def original_image(raw):
     if not isinstance(raw,str):return ''
     p=urlsplit(raw)
@@ -230,7 +261,7 @@ def gallery(ctx,product,cache):
     return accepted
 
 
-def detail_urls(contents,model):
+def detail_urls(contents,model,skipped=None):
     doc=BeautifulSoup(contents.get('renderContent') or '','html.parser');urls=[]
     for node in doc.select('img'):
         anchor=node.find_parent('a',attrs={'data-linkdata':True});raw=''
@@ -243,7 +274,10 @@ def detail_urls(contents,model):
             for candidate in (node.get('data-src'),node.get('src')):
                 url=detail_original(candidate)
                 if url:break
-        if not url:raise ValueError('상세 원본 주소 미확인: '+raw[:180])
+        if not url:
+            # 만료 토큰 프록시 등 공식 원본으로 풀 수 없는 이미지는 그 한 장만 제외(상품 전체 실패로 만들지 않음)
+            if skipped is not None:skipped.append(raw[:180]);continue
+            raise ValueError('상세 원본 주소 미확인: '+raw[:180])
         p=urlsplit(url)
         if re.search(r'banner|shipping|delivery|coupon|notice|/event/|배송|교환|반품',p.path,re.I):continue
         if p.hostname=='castelgolf.cafe24.com' and '/'+model+'/' not in p.path:continue
@@ -253,8 +287,10 @@ def detail_urls(contents,model):
 
 
 def detail(ctx,contents,model,cache):
-    parts=[]
-    for url in detail_urls(contents,model):
+    parts=[];skipped=[]
+    urls=detail_urls(contents,model,skipped)
+    for raw in skipped:ctx.log('상세 이미지 원본 주소 확인 불가로 이 이미지만 제외: '+raw,'WARNING')
+    for url in urls:
         checked(ctx,url,cache,True)
         parts.append('<img src="'+html.escape(url,quote=True)+'" alt="상품 상세" style="display:block;width:100%;height:auto;margin:0 auto">')
     return '<div style="width:100%;max-width:780px;margin:0 auto;text-align:center">'+''.join(parts)+'</div>'
@@ -305,9 +341,9 @@ def crawl(ctx):
                     parsed=urlsplit(request.request.url);path=parsed.path
                     if request.request.resource_type in ('image','media','font'):return request.abort()
                     if parsed.hostname=='brand.naver.com' and path.startswith('/n/'):
-                        main=bool(re.fullmatch(r'/n/v2/channels/[^/]+/products/\d+',path))
-                        content=ctx.enabled('detail_page') and '/products/' in path and '/contents/' in path
-                        if not main and not content:return request.abort()
+                        # 화면 설정·회원·카테고리 API를 막으면 화면이 상품 API를 부르지 않는 경우가 있어(2026-12) 분석·추천·리뷰 등만 차단
+                        if NOISE_API.search(path):return request.abort()
+                        if '/contents/' in path and not ctx.enabled('detail_page'):return request.abort()
                     return request.continue_()
                 page.route('**/*',route);ctx.stage('까스텔바작 공식 품번 검색: '+code)
                 links=discover(ctx,page,code)

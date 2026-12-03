@@ -114,6 +114,34 @@ class CastelbajacTests(unittest.TestCase):
   def proxy(text):return 'https://proxy-smartstore.naver.net/img/'+base64.urlsafe_b64encode(text.encode()).decode()
   for url in ('https://proxy-smartstore.naver.net/img/INVALID!','https://evil.test/img/123',proxy('evil.test/BG/photo.jpg'),proxy('castelgolf.cafe24.com/BG/../private.jpg')):
    self.assertFalse(c.detail_original(url),url)
+ def test_product_and_contents_fetched_in_page_when_screen_does_not_call_api(self):
+  from types import SimpleNamespace
+  calls=[]
+  class Page:
+   def on(self,*a):pass
+   def remove_listener(self,*a):pass
+   def evaluate(self,script,url):
+    calls.append(url)
+    body={'id':1,'productNo':99} if 'contents' not in url else {'renderContent':'body'}
+    return dict(status=200,retry='',text=json.dumps(body))
+  def timeout(ctx,page,captured,key,seconds=25):raise ValueError('공식 '+key+' 응답 로딩 시간 초과')
+  with patch.object(c,'navigate_once'),patch.object(c,'wait_data',side_effect=timeout):
+   self.assertEqual(c.load_product(C(),Page(),'url','1',True),({'id':1,'productNo':99},{'renderContent':'body'}))
+  base=c.SITE+'/n/v2/channels/'+c.CHANNEL_UID+'/products/1'
+  self.assertEqual(calls,[base+'?withWindow=false',base+'/contents/99/PC?isResponsive=true'])
+ def test_in_page_fetch_429_is_rate_limit(self):
+  page=type('P',(),{'evaluate':lambda self,s,u:dict(status=429,retry='9',text='')})()
+  with self.assertRaises(c.RateLimited) as caught:c.page_json(C(),page,'/n/x','PRODUCT 1')
+  self.assertEqual(caught.exception.retry_after,'9')
+ def test_unresolvable_detail_image_skipped_not_whole_product(self):
+  markup='<img src="https://castelgolf.cafe24.com/BG/DB/BGFWDW702BK/BGFWDW702BK.jpg"><img src="https://unknown.example/x.jpg">'
+  skipped=[]
+  self.assertEqual(c.detail_urls({'renderContent':markup},'BGFWDW702BK',skipped),['https://castelgolf.cafe24.com/BG/DB/BGFWDW702BK/BGFWDW702BK.jpg'])
+  self.assertEqual(skipped,['https://unknown.example/x.jpg'])
+ def test_noise_api_blocked_but_screen_config_allowed(self):
+  self.assertTrue(c.NOISE_API.search('/n/v1/ambulance/vitals'))
+  for path in ('/n/v2/channels/x/display-configs/product-detail-settings','/n/v1/serviceConfig','/n/v1/members','/n/v2/channels/x/products/1'):
+   self.assertFalse(c.NOISE_API.search(path),path)
  def test_store_data_from_another_brand_is_rejected(self):
   with self.assertRaisesRegex(ValueError,'공식 스토어'):c.state_from('<script>window.__PRELOADED_STATE__={"channel":{"brandUrl":"other"}}</script>')
 if __name__=='__main__':unittest.main()
