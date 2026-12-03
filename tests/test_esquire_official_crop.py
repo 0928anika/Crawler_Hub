@@ -34,10 +34,11 @@ def boot(number, code, name, color_name=None, sizes=('225', '230', '235', '240',
 
 
 PAGES = {'1532': lambda: boot(1532, 'YXBS602CA', '에스콰이아 심플릿 여성 모아 스티치 퍼 부츠 카멜'),
+         '1531': lambda: boot(1531, 'YXBS601GY', '에스콰이아 심플릿 여성 모아 스티치 퍼 부츠 그레이'),
          '1510': lambda: boot(1510, 'EQFWBS884BK', '에스콰이아 여성 양가죽 큐빅 스트랩 앵클 부츠'),
          '1511': lambda: boot(1511, 'EQFWBS884BR', '에스콰이아 여성 양가죽 큐빅 스트랩 앵클 부츠 브라운'),
          '1450': lambda: boot(1450, 'EIHB751GR', '에스콰이아 by 여성 조이 미니 토트백 그린', color_name='그린', sizes=('FREE',))}
-SEARCH = {'YXBS602CA': ['1532'], 'EQFWBS884': ['1510', '1511', '1532'], 'EIHB751GR': ['1450']}
+SEARCH = {'YXBS602': ['1532', '1531'], 'EQFWBS884': ['1510', '1511', '1532'], 'EIHB751': ['1450']}
 
 
 def jpeg(image):
@@ -154,7 +155,7 @@ class EsquireCropTest(unittest.TestCase):
         return ctx
 
     def test_single_colour_page_premaps_gallery_and_text_free_detail_only(self):
-        ctx = self.run_crawl('YXBS602CA')
+        ctx = self.run_crawl('YXBS602')  # 기본 품번(색상 앞)이 기본 입력
         camel = {'color_name': '카멜', 'color_code': 'CA'}
         self.assertEqual(ctx.rows[0]['colors'], [camel])
         by = lambda suffix: [r for r in ctx.rows if r['source'].endswith(suffix)]
@@ -165,7 +166,7 @@ class EsquireCropTest(unittest.TestCase):
         self.assertTrue(all(r['mapped'] is None for r in by('_1.jpg') + by('_3.jpg')))  # 글자 섞인 이미지 → 미선택
         record = ctx.rows[0]['record']
         self.assertEqual((record['product_code'], record['size'], record['price'], record['regular_price']),
-                         ('YXBS602CA', '225,230,235,240,245,250', 49000, 150000))
+                         ('YXBS602', '225,230,235,240,245,250', 49000, 150000))
         self.assertEqual(record['product_name'], '심플릿 여성 모아 스티치 퍼 부츠 카멜')
         detail = ctx.rows[0]['detail']
         for part in ('YXBS602CA_1.jpg', 'YXBS602CA_2.jpg', 'YXBS602CA_3.jpg'):  # _3 = 상품정보·사이즈 가이드
@@ -188,10 +189,16 @@ class EsquireCropTest(unittest.TestCase):
         self.assertEqual(ctx.rows[0]['colors'], [{'color_name': '그린', 'color_code': 'GR'}])
 
     def test_detail_cuts_kept_when_detail_page_not_selected(self):
-        ctx = self.run_crawl('YXBS602CA', selected=('main_image', 'additional_images'))
+        ctx = self.run_crawl('YXBS602', selected=('main_image', 'additional_images'))
         self.assertTrue([r for r in ctx.rows if r['source'].endswith('_2.jpg')])
         self.assertEqual(ctx.rows[0]['detail'], '')
         self.assertNotIn('detail_page', ctx.rows[0]['record'])
+
+    def test_full_code_input_limits_to_that_colour_and_keeps_base_code(self):
+        for code in ('YXBS602CA', 'YXBS602_CA'):
+            ctx = self.run_crawl(code)
+            self.assertEqual(ctx.rows[0]['colors'], [{'color_name': '카멜', 'color_code': 'CA'}])
+            self.assertEqual(ctx.rows[0]['record']['product_code'], 'YXBS602')
 
     def test_title_colour_only_for_colour_words(self):
         self.assertEqual(self.m.title_color('에스콰이아 여성 양가죽 큐빅 스트랩 앵클 부츠'), '')

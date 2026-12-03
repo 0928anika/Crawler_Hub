@@ -3,8 +3,9 @@ PORTAL_API_VERSION = 1
 
 2026-12-03 사용자 Chrome·앱 브라우저로 실사이트 확인(YXBS602CA=1532, YXBS601GY=1531, YXBS600BK=1530,
 EQFWBS884BK=1510, YAFWBS623BK=1500, EIHB751GR=1450, EQFFHL237BK=1400):
-- Cafe24. 상품 페이지 하나 = 색상 하나. 기본 정보 표 '상품코드'가 색상까지 붙은 공식 코드(YXBS602CA = 품번 YXBS602 + 색상 CA,
-  상품명 끝 '카멜'). 같은 디자인의 다른 색은 번호까지 다른 별도 상품(YXBS600BK/601GY/602CA). 검색 /product/search.html?keyword=.
+- Cafe24. 상품 페이지 하나 = 색상 하나. 기본 정보 표 '상품코드'가 색상까지 붙은 공식 코드(YXBS602CA = 기본 품번 YXBS602 + 색상 CA,
+  상품명 끝 '카멜'). 입력 기본값은 색상 앞 품번(사용자 기준 7자리 등) → 검색 결과 중 상품코드가 '품번+영문 1~3자'인
+  상품을 색상별로 모두 수집(결과 품번 열 = 기본 품번). 검색 /product/search.html?keyword=기본품번.
 - 갤러리는 대표 1장(600x750)뿐이고 상품 사진은 상세 통이미지(ai.esmplus.com/(esquire)/…/{상품코드}_1·_2·_3.jpg)에 있음:
   _1 소개+COLOR(다른 색 견본·색상명), _2 상품 컷 그리드(흰 여백), _3 PRODUCT INFORMATION(소재·내피·제조국·창소재)+SIZE GUIDE.
   → 갤러리는 통째로, 상세 이미지는 흰 여백 경계로 개별 컷을 잘라 로컬 JPEG로 저장(크롭 엔진은 크로커다일 크롭과 같음).
@@ -13,7 +14,7 @@ EQFWBS884BK=1510, YAFWBS623BK=1500, EIHB751GR=1450, EQFFHL237BK=1400):
 - 상세 HTML: HTML 고시·사이즈표가 없고 _3 이미지 안에 있으므로 상품코드가 파일명에 있는 상세 이미지를 그대로 넣음
   (공용 여백 M1~M10.jpg·시즌 배너·fabric 공통 이미지는 상품코드가 없어 제외).
 """
-REVISION = '2026-12-03-esquire-crop-1'
+REVISION = '2026-12-03-esquire-crop-2-base-code'
 CONFIG = {'site': 'https://esquire.co.kr',
  'hosts': ('esquire.co.kr', 'www.esquire.co.kr', 'esquire01.cafe24.com'),
  'brand': '에스콰이아',
@@ -22,8 +23,9 @@ CONFIG = {'site': 'https://esquire.co.kr',
  'style_hosts': ('esmplus.com',),
  'detail_tiers': ['#prdDetail'],
  'code_rows': ('상품코드', '자체상품코드'),
- 'input': '([A-Z0-9][A-Z0-9-]{2,24})',
- 'format': '상품코드(예: YXBS602CA — 색상까지 붙은 공식 코드) 또는 색상 앞까지(예: EQFWBS884 → 같은 번호의 모든 색상 상품)'}
+ # 기본은 색상 앞 품번(예: YXBS600 → YXBS600BK·YXBS600GY… 색상별 상품 전부). 색상까지 붙여 넣으면(YXBS600BK, YXBS600_BK) 그 색만.
+ 'input': '([A-Z0-9][A-Z0-9-]{1,24}?[0-9])(?:_?([A-Z]{1,3}))?',
+ 'format': '기본 품번(예: YXBS600 → 같은 품번의 모든 색상 상품). 한 색상만: YXBS600BK 또는 YXBS600_BK'}
 
 # ───────────────────────── 공통 도우미 (브랜드 파일마다 동일하게 포함) ─────────────────────────
 import difflib
