@@ -1,0 +1,180 @@
+{
+  "id": "lecaf_official",
+  "name": "르까프",
+  "category": "스포츠·신발",
+  "crawl_source": "공식 홈페이지",
+  "script": "lecaf_official.py",
+  "execution_level": 1,
+  "mapping_mode": "manual",
+  "image_mode": "url",
+  "output_headers": [
+    "품번",
+    "상품명",
+    "색상",
+    "상품 링크",
+    "색상명",
+    "색상코드",
+    "사이즈",
+    "판매가",
+    "정상가",
+    "카테고리",
+    "대표이미지",
+    "추가이미지",
+    "상세페이지 HTML",
+    "원본 상품명"
+  ],
+  "extensions": [],
+  "official_color_codes": false,
+  "image_color_mapping": "hybrid",
+  "capabilities": {
+    "size": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "색상 행: 공식 option_stock_data의 해당 색상 사이즈 전체(품절 포함, 숨김 옵션 제외). 수동 후보는 모든 색상의 사이즈가 같을 때만 공통값, 다르면 빈칸."
+    },
+    "price": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 option_stock_data 색상별 option_price가 하나로 같을 때 그 값, 없으면 #span_product_price_sale/#span_product_price_text. 사이즈별 상이하면 빈칸."
+    },
+    "regular_price": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 소비자가 #span_product_price_custom 또는 product_custom(regular_price cafe24 프로필). 미표시·0·형식오류는 빈칸, 판매가로 대체하지 않음."
+    },
+    "category": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 상품 페이지 .xans-product-headcategory 경로."
+    },
+    "main_image": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 갤러리(대표+추가, 1000x1000). 색상별 사진 연결(link_image 등)이 없어 다색상 상품은 색상 매핑하기에서 분류, 색상 옵션 1개 상품은 자동. 공개 접근·500px·10MB·비율 1.8 검사."
+    },
+    "additional_images": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "수동 매핑 후보는 갤러리 전체 전달, 최종 대표 1 + 추가 5는 Hub가 적용."
+    },
+    "detail_page": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "상세 영역(.xans-product-additional 안쪽)의 상품 상세 이미지. HTML 고시·사이즈표 없음(Details/Size guide 탭 비어 있음): 제품정보(무게·굽높이·발볼)·소재정보·발볼(인솔) 사이즈는 상세 이미지(예 …_하단정보.jpg) 안에 있어 그대로 넣음. 파일명 16진 글자를 풀어 배너·이벤트·배송·쿠폰·상단 이미지 제외."
+    }
+  },
+  "guide": {
+    "example": "LCF-044",
+    "examples": [
+      "LCF-044",
+      "BJ-024",
+      "LCF044"
+    ],
+    "pattern": null,
+    "format": "상품명 앞 품번(예: LCF-044, 하이픈 없이 LCF044도 가능). 상품명에 품번이 없는 상품은 공식 상품 링크",
+    "notes": "공식 색상코드가 없어 색상명(블랙(남) 등)으로 표시. 여러 색상 상품은 수집 후 색상 매핑하기에서 사진을 분류하세요.",
+    "method": "공식 검색(/product/search.html?keyword=LCF-044) 후 상품명 앞 품번 경계 일치로 확인.",
+    "required_columns": [
+      "품번"
+    ],
+    "invalid_examples": [
+      "공백"
+    ],
+    "validation_note": "입력 형식 검사이며 실제 상품 존재 확인은 실행 시 수행"
+  },
+  "notes": "lecafmall.com Cafe24. 2026-12-03 실사이트 확인: LCF-044(52)·LCF-043(134)·LCF-012(183)·BJ-024(92). 품번은 상품명 앞(자체상품코드 행 없음). 갤러리 색상 연결 없음 → 다색상 수동. 상세 이미지 파일명이 UTF-8 16진. 고시·사이즈는 상세 이미지 안(하단정보 등). 상품명에 품번이 없는 상품(마일드다이얼 등)은 상품 링크 입력.",
+  "hybrid_mapping": true,
+  "additional_image_count": 5,
+  "interface": "portal_v1",
+  "fields": {
+    "product_code": {
+      "label": "품번",
+      "supported": true,
+      "status": "conditional",
+      "reason": "출력 컬럼 지원 · 상품별 누락 가능"
+    },
+    "product_name": {
+      "label": "상품명",
+      "supported": true,
+      "status": "conditional",
+      "reason": "출력 컬럼 지원 · 상품별 누락 가능"
+    },
+    "color": {
+      "label": "색상",
+      "supported": true,
+      "status": "conditional",
+      "reason": "출력 컬럼 지원 · 상품별 누락 가능"
+    },
+    "product_url": {
+      "label": "상품 링크",
+      "supported": true,
+      "status": "conditional",
+      "reason": "출력 컬럼 지원 · 상품별 누락 가능"
+    },
+    "size": {
+      "label": "사이즈",
+      "supported": true,
+      "status": "conditional",
+      "reason": "색상 행: 공식 option_stock_data의 해당 색상 사이즈 전체(품절 포함, 숨김 옵션 제외). 수동 후보는 모든 색상의 사이즈가 같을 때만 공통값, 다르면 빈칸."
+    },
+    "barcode": {
+      "label": "바코드",
+      "supported": false,
+      "status": "unsupported",
+      "reason": "독립 결과 컬럼 없음"
+    },
+    "price": {
+      "label": "판매가",
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 option_stock_data 색상별 option_price가 하나로 같을 때 그 값, 없으면 #span_product_price_sale/#span_product_price_text. 사이즈별 상이하면 빈칸."
+    },
+    "regular_price": {
+      "label": "정상가",
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 소비자가 #span_product_price_custom 또는 product_custom(regular_price cafe24 프로필). 미표시·0·형식오류는 빈칸, 판매가로 대체하지 않음."
+    },
+    "category": {
+      "label": "카테고리",
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 상품 페이지 .xans-product-headcategory 경로."
+    },
+    "main_image": {
+      "label": "대표이미지",
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 갤러리(대표+추가, 1000x1000). 색상별 사진 연결(link_image 등)이 없어 다색상 상품은 색상 매핑하기에서 분류, 색상 옵션 1개 상품은 자동. 공개 접근·500px·10MB·비율 1.8 검사."
+    },
+    "additional_images": {
+      "label": "추가이미지",
+      "supported": true,
+      "status": "conditional",
+      "reason": "수동 매핑 후보는 갤러리 전체 전달, 최종 대표 1 + 추가 5는 Hub가 적용."
+    },
+    "detail_page": {
+      "label": "상세페이지",
+      "supported": true,
+      "status": "conditional",
+      "reason": "상세 영역(.xans-product-additional 안쪽)의 상품 상세 이미지. HTML 고시·사이즈표 없음(Details/Size guide 탭 비어 있음): 제품정보(무게·굽높이·발볼)·소재정보·발볼(인솔) 사이즈는 상세 이미지(예 …_하단정보.jpg) 안에 있어 그대로 넣음. 파일명 16진 글자를 풀어 배너·이벤트·배송·쿠폰·상단 이미지 제외."
+    }
+  },
+  "column_fields": {
+    "품번": "product_code",
+    "상품명": "product_name",
+    "색상": "color",
+    "상품 링크": "product_url",
+    "색상명": "color",
+    "색상코드": "color",
+    "사이즈": "size",
+    "판매가": "price",
+    "정상가": "regular_price",
+    "카테고리": "category",
+    "대표이미지": "main_image",
+    "추가이미지": "additional_images",
+    "상세페이지 HTML": "detail_page",
+    "원본 상품명": null
+  },
+  "code_hash": "c053282b605c55418d9bad43869c05f70911acca3c56e8319bd7e5bf621e4536"
+}

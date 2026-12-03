@@ -20,14 +20,15 @@ def stock_var(rows):
 
 
 def page(*, number, name, code_label, code, price, custom=None, options=(), stock=(), og='', gallery=(), detail='',
-         category=(), brand=None):
+         category=(), brand=None, detail_area=None):
     rows = [('상품명', html.escape(name))]
     if brand:
         rows.append(('브랜드', html.escape(brand)))
     if custom:
         rows.append(('소비자가', '<span id="span_product_price_custom"><strike>%s원</strike></span>' % format(custom, ',')))
     rows.append(('판매가', '<strong id="span_product_price_text">%s원 </strong>' % format(price, ',')))
-    rows.append((code_label, html.escape(code)))
+    if code_label:
+        rows.append((code_label, html.escape(code)))
     rows.append(('배송비', '무료'))
     table = ''.join('<tr><th><span>%s</span></th><td><span>%s</span></td></tr>' % row for row in rows)
     boxes = ''
@@ -45,7 +46,7 @@ def page(*, number, name, code_label, code, price, custom=None, options=(), stoc
             '<div class="xans-element- xans-product xans-product-detaildesign"><table><caption>기본 정보</caption><tbody>%s</tbody></table></div>' % table +
             boxes +
             '<div class="xans-element- xans-product xans-product-addimage thumbnail-main"><ul>%s</ul></div>' % adds +
-            '<div id="prdDetail" class="prdAdd select">%s</div>' % detail +
+            ('<div id="prdDetail" class="prdAdd select">%s</div>' % detail if detail_area is None else detail_area) +
             '<span id="span_product_price_text">%d</span></body></html>' % price)
 
 
