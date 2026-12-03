@@ -159,15 +159,15 @@ class RequestListTests(unittest.TestCase):
             files.append(dict(name=name, data=data, sheet=info['sheet'], header_row=info['header_row'], mapping=info['mapping'], brand=''))
         content, _ = rl.convert(files)
         wb = load_workbook(io.BytesIO(content))
-        self.assertEqual(wb.sheetnames, ['요청 목록', '결과', '작업처리로그', '결과 (2)', '작업처리로그 (2)', '원본'])
+        self.assertEqual(wb.sheetnames, ['요청 목록', '크롤링 결과', '작업처리로그', '크롤링 결과 (2)', '작업처리로그 (2)', 'AM 요청 원본'])
         self.assertEqual(wb.active.title, '요청 목록')
-        copied = [[c.value for c in r] for r in wb['결과'].iter_rows()]
+        copied = [[c.value for c in r] for r in wb['크롤링 결과'].iter_rows()]
         self.assertEqual(copied[0], HUB_HEADERS)
         self.assertEqual(copied[1][:3], ['ZAD4JP403', 'PUFFER DOWN', 'IVORY (IV)'])
         self.assertEqual(copied[1][12], '<p>상세</p>')
         self.assertEqual([[c.value for c in r] for r in wb['작업처리로그'].iter_rows()], [['입력 행', '품번', '상태'], [2, 'ZAD4JP403', 'SUCCESS']])
-        self.assertEqual(wb['원본'].max_row, 1)
-        self.assertIsNone(wb['원본']['A1'].value)
+        self.assertEqual(wb['AM 요청 원본'].max_row, 1)
+        self.assertIsNone(wb['AM 요청 원본']['A1'].value)
 
     def test_download_filenames(self):
         from datetime import datetime

@@ -268,13 +268,16 @@ def unique_title(book, title):
     return name
 
 
+SHEET_NAMES = {'결과': '크롤링 결과'}  # 허브 결과 파일의 '결과' 시트는 이 이름으로 붙임
+
+
 def copy_sheets(book, files):
     """올린 크롤링 결과 파일의 시트(결과·작업처리로그 등)를 값 그대로 요청 목록 뒤에 붙인다."""
     for entry in files:
         source = read_book(entry['data'], entry['name'])
         try:
             for ws in source.worksheets:
-                target = book.create_sheet(unique_title(book, ws.title))
+                target = book.create_sheet(unique_title(book, SHEET_NAMES.get(ws.title, ws.title)))
                 for row in ws.iter_rows(values_only=True):
                     target.append(['\'' + v if isinstance(v, str) and v.startswith('=') else v for v in row])
                 if target.max_row > 1:
@@ -299,7 +302,7 @@ def write(rows, files=()):
             cell.alignment, cell.number_format = copy(source.alignment), source.number_format
     ws.auto_filter.ref = f'A4:K{FIRST_DATA_ROW + len(rows) - 1}'
     copy_sheets(book, files)
-    book.create_sheet(unique_title(book, '원본'))  # 사용자가 원본 데이터를 붙여 넣을 빈 시트
+    book.create_sheet(unique_title(book, 'AM 요청 원본'))  # AM이 보낸 원본 요청을 붙여 넣을 빈 시트
     book.active = 0
     output = io.BytesIO()
     book.save(output)
