@@ -1,0 +1,180 @@
+{
+  "id": "venus_official",
+  "name": "비너스",
+  "category": "언더웨어",
+  "crawl_source": "공식 홈페이지",
+  "script": "venus_official.py",
+  "execution_level": 1,
+  "interface": "portal_v1",
+  "mapping_mode": "manual",
+  "image_mode": "url",
+  "image_color_mapping": "manual",
+  "official_color_codes": true,
+  "additional_image_count": 5,
+  "output_headers": [
+    "품번",
+    "상품명",
+    "색상",
+    "상품 링크",
+    "색상명",
+    "색상코드",
+    "사이즈",
+    "판매가",
+    "정상가",
+    "카테고리",
+    "대표이미지",
+    "추가이미지",
+    "상세페이지 HTML",
+    "원본 상품명"
+  ],
+  "extensions": [],
+  "capabilities": {
+    "size": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 variants.variationValues의 실제 색상별 둘레+컵 조합(75A 등). orderable=false 품절 조합도 보존."
+    },
+    "price": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 variants.price. 선택 색상의 컵·사이즈별 값이 같을 때만 공통 판매가, 다르거나 누락되면 빈칸과 로그."
+    },
+    "regular_price": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "독립 variants.tieredPrices의 List Price Book(quantity=1). 전 조합 공통 값만 사용, 다르면 빈칸. 판매가 대체·할인 역산 없음."
+    },
+    "category": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 상품 데이터 primaryCategoryId의 카테고리 코드. 예: WMBRWI. 한국어 경로를 추측하지 않음."
+    },
+    "main_image": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 imageGroups.large의 개별 상품컷. 공개 1200px SFCC CDN 변환본 검사 후 수동 색상 매핑."
+    },
+    "additional_images": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "같은 공식 갤러리에서 검사한 개별 컷만 수동 선택. 매핑 후 대표1장·추가5슬롯 구성."
+    },
+    "detail_page": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 imageGroups.detail 본문 + 상품 상세 정보의 실제 고시 + c_jitem에 연결된 공식 SizeGuide 이미지. 배송·회원혜택·리뷰 배너 제외."
+    }
+  },
+  "guide": {
+    "example": "VBR1823",
+    "examples": [
+      "VBR1823",
+      "VBR1823_GY",
+      "VBR1823_SK"
+    ],
+    "pattern": "^[A-Za-z][A-Za-z0-9]{3,19}(?:[_-][A-Za-z0-9]{1,8})?$",
+    "format": "기본 품번 또는 품번_공식색상코드",
+    "notes": "기본 품번은 전체 색상, 색상코드는 공식 옵션과 대조합니다. 갤러리는 공통이므로 색상 매핑에서 사진을 선택하세요.",
+    "method": "공식 /product/품번 SSR __reactQuery 상품 ID·masterId 정확 대조. 사진의 색상은 순서나 파일명으로 추정하지 않음.",
+    "required_columns": [
+      "품번"
+    ],
+    "invalid_examples": [
+      "VBR1823_",
+      "VBR 1823"
+    ],
+    "validation_note": "형식 검사이며 실제 상품 존재 확인은 실행 시 수행"
+  },
+  "notes": "공식 색상 GY·SK 확인. 색상별 갤러리 분리가 없어 수동 매핑. 모든 품절 조합도 수집. 가격은 컵별 차이가 있으면 빈칸이며 최저가를 대표가로 쓰지 않음. 상세 본문·고시·공식 사이즈 가이드 원본 유지. 요청·사진 검사는 선택 항목에만 실행.",
+  "fields": {
+    "product_code": {
+      "label": "품번",
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 상품 필수 식별 정보"
+    },
+    "product_name": {
+      "label": "상품명",
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 상품 필수 식별 정보"
+    },
+    "color": {
+      "label": "색상",
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 상품 필수 식별 정보"
+    },
+    "product_url": {
+      "label": "상품 링크",
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 상품 필수 식별 정보"
+    },
+    "size": {
+      "label": "사이즈",
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 variants.variationValues의 실제 색상별 둘레+컵 조합(75A 등). orderable=false 품절 조합도 보존."
+    },
+    "barcode": {
+      "label": "바코드",
+      "supported": false,
+      "status": "conditional",
+      "reason": "공식 상품 필수 식별 정보"
+    },
+    "price": {
+      "label": "판매가",
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 variants.price. 선택 색상의 컵·사이즈별 값이 같을 때만 공통 판매가, 다르거나 누락되면 빈칸과 로그."
+    },
+    "regular_price": {
+      "label": "정상가",
+      "supported": true,
+      "status": "conditional",
+      "reason": "독립 variants.tieredPrices의 List Price Book(quantity=1). 전 조합 공통 값만 사용, 다르면 빈칸. 판매가 대체·할인 역산 없음."
+    },
+    "category": {
+      "label": "카테고리",
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 상품 데이터 primaryCategoryId의 카테고리 코드. 예: WMBRWI. 한국어 경로를 추측하지 않음."
+    },
+    "main_image": {
+      "label": "대표이미지",
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 imageGroups.large의 개별 상품컷. 공개 1200px SFCC CDN 변환본 검사 후 수동 색상 매핑."
+    },
+    "additional_images": {
+      "label": "추가이미지",
+      "supported": true,
+      "status": "conditional",
+      "reason": "같은 공식 갤러리에서 검사한 개별 컷만 수동 선택. 매핑 후 대표1장·추가5슬롯 구성."
+    },
+    "detail_page": {
+      "label": "상세페이지",
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 imageGroups.detail 본문 + 상품 상세 정보의 실제 고시 + c_jitem에 연결된 공식 SizeGuide 이미지. 배송·회원혜택·리뷰 배너 제외."
+    }
+  },
+  "column_fields": {
+    "품번": "product_code",
+    "상품명": "product_name",
+    "색상": "color",
+    "상품 링크": "product_url",
+    "색상명": "color",
+    "색상코드": "color",
+    "사이즈": "size",
+    "판매가": "price",
+    "정상가": "regular_price",
+    "카테고리": "category",
+    "대표이미지": "main_image",
+    "추가이미지": "additional_images",
+    "상세페이지 HTML": "detail_page",
+    "원본 상품명": null
+  },
+  "code_hash": "01662859d2398883fc85e5e404781a9db26dea62c29fe5396e3c378628e240bc"
+}
