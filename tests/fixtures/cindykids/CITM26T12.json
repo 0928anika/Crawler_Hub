@@ -1,0 +1,656 @@
+{
+  "itemMain": {
+    "brandName": "신디키즈",
+    "brandNo": "1690000468",
+    "flagName": null,
+    "flagImgPath": null,
+    "itemImage": [
+      {
+        "imageDcode": "010",
+        "imageNo": null,
+        "imageFileName": null,
+        "imagePath": "r/image/item/2026-09-14/5587c409-f40e-4720-8d10-97337e7ef6ca.jpg",
+        "imageName": null
+      },
+      {
+        "imageDcode": "030",
+        "imageNo": null,
+        "imageFileName": null,
+        "imagePath": "r/image/item/2026-09-14/63463b3e-8dd6-4f49-8380-9c7904c7643f.jpg",
+        "imageName": null
+      },
+      {
+        "imageDcode": "030",
+        "imageNo": null,
+        "imageFileName": null,
+        "imagePath": "r/image/item/2026-09-14/b8ba9a94-1bcb-482e-9d80-09f4cc7a611a.jpg",
+        "imageName": null
+      },
+      {
+        "imageDcode": "030",
+        "imageNo": null,
+        "imageFileName": null,
+        "imagePath": "r/image/item/2026-09-14/dae4306b-36e1-4292-8ebe-71bf8927d048.jpg",
+        "imageName": null
+      },
+      {
+        "imageDcode": "030",
+        "imageNo": null,
+        "imageFileName": null,
+        "imagePath": "r/image/item/2026-09-14/176b9a20-4175-4af2-9d16-50909c8773e6.jpg",
+        "imageName": null
+      },
+      {
+        "imageDcode": "030",
+        "imageNo": null,
+        "imageFileName": null,
+        "imagePath": "r/image/item/2026-09-14/339f61b7-704c-4984-9c4e-b6ed7fd3d288.jpg",
+        "imageName": null
+      }
+    ],
+    "videoPathObj": {
+      "itemVideoPlatformDcode": null,
+      "imagePath": null,
+      "imageDcode": null
+    },
+    "itemNo": "2609579978",
+    "itemTcode": "10",
+    "lowerVendNo": "CN003564",
+    "purchaseTipCon": null,
+    "iconName": [],
+    "itemName": "포근 융기모 부츠컷 팬츠 CITM26T12",
+    "briefItemName": "포근 융기모 부츠컷 팬츠 C",
+    "addSearchwordCon": "아동복,팬츠,부츠컷팬츠",
+    "depth4StandardCategoryName": "팬츠_기모바지",
+    "originMarkingYn": null,
+    "wishYn": "N",
+    "freeshipYn": "N",
+    "bestYn": "N",
+    "sellprice": 26910,
+    "orgSellprice": 29900,
+    "manualApplyCouponPossYn": "Y",
+    "immeDcApplyYn": "N",
+    "immeDcPrice": 26910,
+    "applyImmeDcProm": {},
+    "doubleCpApplyPsbYn": "N",
+    "maxmembersApplyYn": "N",
+    "maxmembersApplyItemYn": "N",
+    "maxPoint": 270,
+    "maxDcPrice": 26910,
+    "finalDcPrice": 26910,
+    "appTotalItemDcPrice": 26910,
+    "applyDoubleCpProm": {},
+    "applyMplusNProm": {},
+    "zeroIntInsBenefitImagePath": null,
+    "freeInterestCardBenefit": [
+      {
+        "cardcoDcode": "01",
+        "installmentMonthsCount": "2,3,4",
+        "principalAmount": "50000",
+        "applyStartDt": "2026-12-01",
+        "applyEndDt": "2026-12-31",
+        "partZerointerestInstallmentPhraseCon": null,
+        "cardcoCiImagePath": "r/image/display/2022-10-01/34ad669d-878b-4380-a42d-e30c7396f975.gif",
+        "totalDay": "30"
+      },
+      {
+        "cardcoDcode": "02",
+        "installmentMonthsCount": "2,3",
+        "principalAmount": "50000",
+        "applyStartDt": "2026-12-01",
+        "applyEndDt": "2026-12-31",
+        "partZerointerestInstallmentPhraseCon": null,
+        "cardcoCiImagePath": "r/image/display/2022-10-01/a68c2797-d298-46af-82d4-583474f7564e.gif",
+        "totalDay": "30"
+      },
+      {
+        "cardcoDcode": "03",
+        "installmentMonthsCount": "2,3,4,5",
+        "principalAmount": "50000",
+        "applyStartDt": "2026-12-01",
+        "applyEndDt": "2026-12-31",
+        "partZerointerestInstallmentPhraseCon": null,
+        "cardcoCiImagePath": "r/image/display/2022-10-01/c9f328c3-9a14-4313-86bc-f91fc3a5b92f.gif",
+        "totalDay": "30"
+      },
+      {
+        "cardcoDcode": "04",
+        "installmentMonthsCount": "2,3",
+        "principalAmount": "50000",
+        "applyStartDt": "2026-12-01",
+        "applyEndDt": "2026-12-31",
+        "partZerointerestInstallmentPhraseCon": null,
+        "cardcoCiImagePath": "r/image/display/2024-04-29/36ce6a2b-4b0a-459c-9b10-3f4dbc495da0.png",
+        "totalDay": "30"
+      },
+      {
+        "cardcoDcode": "05",
+        "installmentMonthsCount": "2,3",
+        "principalAmount": "50000",
+        "applyStartDt": "2026-12-01",
+        "applyEndDt": "2026-12-31",
+        "partZerointerestInstallmentPhraseCon": null,
+        "cardcoCiImagePath": "r/image/display/2022-10-01/cb564e96-d313-4e98-be1c-cd6af35834ea.gif",
+        "totalDay": "30"
+      },
+      {
+        "cardcoDcode": "08",
+        "installmentMonthsCount": "2,3",
+        "principalAmount": "50000",
+        "applyStartDt": "2026-12-01",
+        "applyEndDt": "2026-12-31",
+        "partZerointerestInstallmentPhraseCon": null,
+        "cardcoCiImagePath": "r/image/display/2022-10-01/3a674a25-912e-4bf4-8ff7-1be035b71d4f.gif",
+        "totalDay": "30"
+      },
+      {
+        "cardcoDcode": "09",
+        "installmentMonthsCount": "2,3",
+        "principalAmount": "50000",
+        "applyStartDt": "2026-12-01",
+        "applyEndDt": "2026-12-31",
+        "partZerointerestInstallmentPhraseCon": null,
+        "cardcoCiImagePath": "r/image/display/2022-10-01/b952cafb-802f-4177-96d8-c986aa62a2fc.gif",
+        "totalDay": "30"
+      },
+      {
+        "cardcoDcode": "14",
+        "installmentMonthsCount": "2,3,4",
+        "principalAmount": "50000",
+        "applyStartDt": "2026-12-01",
+        "applyEndDt": "2026-12-31",
+        "partZerointerestInstallmentPhraseCon": null,
+        "cardcoCiImagePath": "r/image/display/2023-02-21/d66b07bf-390f-4d23-b2eb-cb305acbe88f.gif",
+        "totalDay": "30"
+      },
+      {
+        "cardcoDcode": "15",
+        "installmentMonthsCount": "2,3,4,5,6",
+        "principalAmount": "50000",
+        "applyStartDt": "2026-12-01",
+        "applyEndDt": "2026-12-31",
+        "partZerointerestInstallmentPhraseCon": null,
+        "cardcoCiImagePath": "r/image/display/2022-10-01/9774af9a-671f-4986-a31e-ab82306415b2.gif",
+        "totalDay": "30"
+      },
+      {
+        "cardcoDcode": "17",
+        "installmentMonthsCount": "2,3,4",
+        "principalAmount": "50000",
+        "applyStartDt": "2026-12-01",
+        "applyEndDt": "2026-12-31",
+        "partZerointerestInstallmentPhraseCon": null,
+        "cardcoCiImagePath": "r/image/display/2022-10-01/36d8bdf6-fe4a-4cca-b46c-37f58003354f.gif",
+        "totalDay": "30"
+      },
+      {
+        "cardcoDcode": "18",
+        "installmentMonthsCount": "2,3",
+        "principalAmount": "50000",
+        "applyStartDt": "2026-12-01",
+        "applyEndDt": "2026-12-31",
+        "partZerointerestInstallmentPhraseCon": null,
+        "cardcoCiImagePath": "r/image/display/2022-10-01/a01b7848-8e11-477b-a236-da142f229b3f.gif",
+        "totalDay": "30"
+      }
+    ],
+    "partInterestCardBenefit": [
+      {
+        "cardcoDcode": "01",
+        "installmentMonthsCount": "6",
+        "principalAmount": "50000",
+        "applyStartDt": "2026-12-01",
+        "applyEndDt": "2026-12-31",
+        "partZerointerestInstallmentPhraseCon": "1~3회차 고객부담",
+        "cardcoCiImagePath": "r/image/display/2022-10-01/34ad669d-878b-4380-a42d-e30c7396f975.gif",
+        "totalDay": "30"
+      },
+      {
+        "cardcoDcode": "01",
+        "installmentMonthsCount": "10",
+        "principalAmount": "50000",
+        "applyStartDt": "2026-12-01",
+        "applyEndDt": "2026-12-31",
+        "partZerointerestInstallmentPhraseCon": "1~5회차 고객부담",
+        "cardcoCiImagePath": "r/image/display/2022-10-01/34ad669d-878b-4380-a42d-e30c7396f975.gif",
+        "totalDay": "30"
+      },
+      {
+        "cardcoDcode": "01",
+        "installmentMonthsCount": "12",
+        "principalAmount": "50000",
+        "applyStartDt": "2026-12-01",
+        "applyEndDt": "2026-12-31",
+        "partZerointerestInstallmentPhraseCon": "1~6회차 고객부담",
+        "cardcoCiImagePath": "r/image/display/2022-10-01/34ad669d-878b-4380-a42d-e30c7396f975.gif",
+        "totalDay": "30"
+      },
+      {
+        "cardcoDcode": "02",
+        "installmentMonthsCount": "6",
+        "principalAmount": "50000",
+        "applyStartDt": "2026-12-01",
+        "applyEndDt": "2026-12-31",
+        "partZerointerestInstallmentPhraseCon": "1~3회차 고객부담",
+        "cardcoCiImagePath": "r/image/display/2022-10-01/a68c2797-d298-46af-82d4-583474f7564e.gif",
+        "totalDay": "30"
+      },
+      {
+        "cardcoDcode": "02",
+        "installmentMonthsCount": "10,12",
+        "principalAmount": "50000",
+        "applyStartDt": "2026-12-01",
+        "applyEndDt": "2026-12-31",
+        "partZerointerestInstallmentPhraseCon": "1~5회차 고객부담",
+        "cardcoCiImagePath": "r/image/display/2022-10-01/a68c2797-d298-46af-82d4-583474f7564e.gif",
+        "totalDay": "30"
+      },
+      {
+        "cardcoDcode": "02",
+        "installmentMonthsCount": "18",
+        "principalAmount": "50000",
+        "applyStartDt": "2026-12-01",
+        "applyEndDt": "2026-12-31",
+        "partZerointerestInstallmentPhraseCon": "1~7회차 고객부담",
+        "cardcoCiImagePath": "r/image/display/2022-10-01/a68c2797-d298-46af-82d4-583474f7564e.gif",
+        "totalDay": "30"
+      },
+      {
+        "cardcoDcode": "03",
+        "installmentMonthsCount": "6",
+        "principalAmount": "50000",
+        "applyStartDt": "2026-12-01",
+        "applyEndDt": "2026-12-31",
+        "partZerointerestInstallmentPhraseCon": "1~3회차 고객부담",
+        "cardcoCiImagePath": "r/image/display/2022-10-01/c9f328c3-9a14-4313-86bc-f91fc3a5b92f.gif",
+        "totalDay": "30"
+      },
+      {
+        "cardcoDcode": "03",
+        "installmentMonthsCount": "10",
+        "principalAmount": "50000",
+        "applyStartDt": "2026-12-01",
+        "applyEndDt": "2026-12-31",
+        "partZerointerestInstallmentPhraseCon": "1~5회차 고객부담",
+        "cardcoCiImagePath": "r/image/display/2022-10-01/c9f328c3-9a14-4313-86bc-f91fc3a5b92f.gif",
+        "totalDay": "30"
+      },
+      {
+        "cardcoDcode": "03",
+        "installmentMonthsCount": "12",
+        "principalAmount": "50000",
+        "applyStartDt": "2026-12-01",
+        "applyEndDt": "2026-12-31",
+        "partZerointerestInstallmentPhraseCon": "1~6회차 고객부담",
+        "cardcoCiImagePath": "r/image/display/2022-10-01/c9f328c3-9a14-4313-86bc-f91fc3a5b92f.gif",
+        "totalDay": "30"
+      },
+      {
+        "cardcoDcode": "03",
+        "installmentMonthsCount": "18",
+        "principalAmount": "50000",
+        "applyStartDt": "2026-12-01",
+        "applyEndDt": "2026-12-31",
+        "partZerointerestInstallmentPhraseCon": "1~8회차 고객부담",
+        "cardcoCiImagePath": "r/image/display/2022-10-01/c9f328c3-9a14-4313-86bc-f91fc3a5b92f.gif",
+        "totalDay": "30"
+      },
+      {
+        "cardcoDcode": "04",
+        "installmentMonthsCount": "7",
+        "principalAmount": "50000",
+        "applyStartDt": "2026-12-01",
+        "applyEndDt": "2026-12-31",
+        "partZerointerestInstallmentPhraseCon": "1~3회차 고객부담",
+        "cardcoCiImagePath": "r/image/display/2024-04-29/36ce6a2b-4b0a-459c-9b10-3f4dbc495da0.png",
+        "totalDay": "30"
+      },
+      {
+        "cardcoDcode": "04",
+        "installmentMonthsCount": "11",
+        "principalAmount": "50000",
+        "applyStartDt": "2026-12-01",
+        "applyEndDt": "2026-12-31",
+        "partZerointerestInstallmentPhraseCon": "1~5회차 고객부담",
+        "cardcoCiImagePath": "r/image/display/2024-04-29/36ce6a2b-4b0a-459c-9b10-3f4dbc495da0.png",
+        "totalDay": "30"
+      },
+      {
+        "cardcoDcode": "04",
+        "installmentMonthsCount": "23",
+        "principalAmount": "50000",
+        "applyStartDt": "2026-12-01",
+        "applyEndDt": "2026-12-31",
+        "partZerointerestInstallmentPhraseCon": "1~10회차 고객부담",
+        "cardcoCiImagePath": "r/image/display/2024-04-29/36ce6a2b-4b0a-459c-9b10-3f4dbc495da0.png",
+        "totalDay": "30"
+      },
+      {
+        "cardcoDcode": "05",
+        "installmentMonthsCount": "7",
+        "principalAmount": "50000",
+        "applyStartDt": "2026-12-01",
+        "applyEndDt": "2026-12-31",
+        "partZerointerestInstallmentPhraseCon": "1~3차 고객부담",
+        "cardcoCiImagePath": "r/image/display/2022-10-01/cb564e96-d313-4e98-be1c-cd6af35834ea.gif",
+        "totalDay": "30"
+      },
+      {
+        "cardcoDcode": "05",
+        "installmentMonthsCount": "9",
+        "principalAmount": "50000",
+        "applyStartDt": "2026-12-01",
+        "applyEndDt": "2026-12-31",
+        "partZerointerestInstallmentPhraseCon": "1~4회차 고객부담",
+        "cardcoCiImagePath": "r/image/display/2022-10-01/cb564e96-d313-4e98-be1c-cd6af35834ea.gif",
+        "totalDay": "30"
+      },
+      {
+        "cardcoDcode": "05",
+        "installmentMonthsCount": "11",
+        "principalAmount": "50000",
+        "applyStartDt": "2026-12-01",
+        "applyEndDt": "2026-12-31",
+        "partZerointerestInstallmentPhraseCon": "1~5회차 고객부담",
+        "cardcoCiImagePath": "r/image/display/2022-10-01/cb564e96-d313-4e98-be1c-cd6af35834ea.gif",
+        "totalDay": "30"
+      },
+      {
+        "cardcoDcode": "05",
+        "installmentMonthsCount": "23",
+        "principalAmount": "50000",
+        "applyStartDt": "2026-12-01",
+        "applyEndDt": "2026-12-31",
+        "partZerointerestInstallmentPhraseCon": "1~10회차 고객부담",
+        "cardcoCiImagePath": "r/image/display/2022-10-01/cb564e96-d313-4e98-be1c-cd6af35834ea.gif",
+        "totalDay": "30"
+      },
+      {
+        "cardcoDcode": "08",
+        "installmentMonthsCount": "8",
+        "principalAmount": "50000",
+        "applyStartDt": "2026-12-01",
+        "applyEndDt": "2026-12-31",
+        "partZerointerestInstallmentPhraseCon": "1~4회차 고객부담",
+        "cardcoCiImagePath": "r/image/display/2022-10-01/3a674a25-912e-4bf4-8ff7-1be035b71d4f.gif",
+        "totalDay": "30"
+      },
+      {
+        "cardcoDcode": "08",
+        "installmentMonthsCount": "10",
+        "principalAmount": "50000",
+        "applyStartDt": "2026-12-01",
+        "applyEndDt": "2026-12-31",
+        "partZerointerestInstallmentPhraseCon": "1~5회차 고객부담",
+        "cardcoCiImagePath": "r/image/display/2022-10-01/3a674a25-912e-4bf4-8ff7-1be035b71d4f.gif",
+        "totalDay": "30"
+      },
+      {
+        "cardcoDcode": "08",
+        "installmentMonthsCount": "12",
+        "principalAmount": "50000",
+        "applyStartDt": "2026-12-01",
+        "applyEndDt": "2026-12-31",
+        "partZerointerestInstallmentPhraseCon": "1~6회차 고객부담",
+        "cardcoCiImagePath": "r/image/display/2022-10-01/3a674a25-912e-4bf4-8ff7-1be035b71d4f.gif",
+        "totalDay": "30"
+      },
+      {
+        "cardcoDcode": "14",
+        "installmentMonthsCount": "10",
+        "principalAmount": "50000",
+        "applyStartDt": "2026-12-01",
+        "applyEndDt": "2026-12-31",
+        "partZerointerestInstallmentPhraseCon": "1~5회차 고객부담",
+        "cardcoCiImagePath": "r/image/display/2023-02-21/d66b07bf-390f-4d23-b2eb-cb305acbe88f.gif",
+        "totalDay": "30"
+      },
+      {
+        "cardcoDcode": "14",
+        "installmentMonthsCount": "12",
+        "principalAmount": "50000",
+        "applyStartDt": "2026-12-01",
+        "applyEndDt": "2026-12-31",
+        "partZerointerestInstallmentPhraseCon": "1~6회차 고객부담",
+        "cardcoCiImagePath": "r/image/display/2023-02-21/d66b07bf-390f-4d23-b2eb-cb305acbe88f.gif",
+        "totalDay": "30"
+      },
+      {
+        "cardcoDcode": "15",
+        "installmentMonthsCount": "7,8,9,10",
+        "principalAmount": "50000",
+        "applyStartDt": "2026-12-01",
+        "applyEndDt": "2026-12-31",
+        "partZerointerestInstallmentPhraseCon": "1~3회차 고객부담",
+        "cardcoCiImagePath": "r/image/display/2022-10-01/9774af9a-671f-4986-a31e-ab82306415b2.gif",
+        "totalDay": "30"
+      },
+      {
+        "cardcoDcode": "15",
+        "installmentMonthsCount": "12",
+        "principalAmount": "50000",
+        "applyStartDt": "2026-12-01",
+        "applyEndDt": "2026-12-31",
+        "partZerointerestInstallmentPhraseCon": "1~4회차 고객부담",
+        "cardcoCiImagePath": "r/image/display/2022-10-01/9774af9a-671f-4986-a31e-ab82306415b2.gif",
+        "totalDay": "30"
+      },
+      {
+        "cardcoDcode": "15",
+        "installmentMonthsCount": "18",
+        "principalAmount": "50000",
+        "applyStartDt": "2026-12-01",
+        "applyEndDt": "2026-12-31",
+        "partZerointerestInstallmentPhraseCon": "1~5회차 고객부담",
+        "cardcoCiImagePath": "r/image/display/2022-10-01/9774af9a-671f-4986-a31e-ab82306415b2.gif",
+        "totalDay": "30"
+      },
+      {
+        "cardcoDcode": "15",
+        "installmentMonthsCount": "24",
+        "principalAmount": "50000",
+        "applyStartDt": "2026-12-01",
+        "applyEndDt": "2026-12-31",
+        "partZerointerestInstallmentPhraseCon": "1~6회차 고객부담",
+        "cardcoCiImagePath": "r/image/display/2022-10-01/9774af9a-671f-4986-a31e-ab82306415b2.gif",
+        "totalDay": "30"
+      },
+      {
+        "cardcoDcode": "18",
+        "installmentMonthsCount": "4,5,6,7,8,9",
+        "principalAmount": "50000",
+        "applyStartDt": "2026-12-01",
+        "applyEndDt": "2026-12-31",
+        "partZerointerestInstallmentPhraseCon": "1회차 고객부담",
+        "cardcoCiImagePath": "r/image/display/2022-10-01/a01b7848-8e11-477b-a236-da142f229b3f.gif",
+        "totalDay": "30"
+      },
+      {
+        "cardcoDcode": "18",
+        "installmentMonthsCount": "10,11,12",
+        "principalAmount": "50000",
+        "applyStartDt": "2026-12-01",
+        "applyEndDt": "2026-12-31",
+        "partZerointerestInstallmentPhraseCon": "1~2회차 고객부담",
+        "cardcoCiImagePath": "r/image/display/2022-10-01/a01b7848-8e11-477b-a236-da142f229b3f.gif",
+        "totalDay": "30"
+      }
+    ],
+    "cardCoDiscountCoupon": [],
+    "paymentBenefits": [],
+    "discountRate": 10,
+    "ratioAmountDcode": null,
+    "ratioAmountValue": 0,
+    "purchasePoint": 27,
+    "applyStartTs": "2026-11-29 23:59:59",
+    "applyEndTs": "2026-12-13 23:59:59",
+    "itemCompositionDcode": "10",
+    "incomeTaxDeductionYn": "N",
+    "shipcostInfo": "2,500원 (40,000원 이상 구매시 무료배송)\n제주도의 경우 추가배송비 2,500원",
+    "codYn": "Y",
+    "itemVendLeadtimeInfo": "2026.12.09(수) 이내",
+    "avgDispatchDayCount": "0.4",
+    "overseasDeliveryYn": "N",
+    "courierDeliveryYn": "Y",
+    "ordMakeItemYn": "N",
+    "installItemYn": "N",
+    "willcallPossYn": "N",
+    "presentgivePossYn": "N",
+    "purchasePossMiniQty": 1,
+    "onepPurchasePossMaxQty": null,
+    "oncePurchasePossMaxQty": null,
+    "memberItemOrderQty": 0,
+    "reservationSellStartTS": null,
+    "reservationSellEndTS": null,
+    "sendStartDt": null,
+    "shipStartDayAllApplyYn": null,
+    "isbnCode": null,
+    "shipcostPayFcode": "10",
+    "shipFcode": "10",
+    "pickupEndTs": "",
+    "kidikidiPickupYn": "N",
+    "pickupAddr": "충남 천안시 동남구 풍세면\n용정리 976번지 이랜드리테일 물류센터 4층 이커머스BD",
+    "immidiatepurchaseYn": "N",
+    "sellStartTs": "2022-03-01 00:00:00",
+    "sellEndTs": "2099-03-01 00:00:00",
+    "sellEndYn": "N",
+    "beforesellDispStartTs": null,
+    "beforesellDispPossNoCountYn": "N",
+    "soldoutYn": "N",
+    "sellPossQty": 166,
+    "reWhsinNotificPossYn": "Y",
+    "itemOptionType": [
+      {
+        "itemOptionTypeInputNo": "1",
+        "itemOptionTypeName": "색상",
+        "itemOptionTcode": "10"
+      },
+      {
+        "itemOptionTypeInputNo": "2",
+        "itemOptionTypeName": "사이즈",
+        "itemOptionTcode": "20"
+      }
+    ],
+    "itemGiftApplyYn": "N",
+    "itemGift": [],
+    "manyUitemYn": "Y",
+    "appointMbrSellYn": "N",
+    "empExclusiveuseSellItemYn": "N",
+    "appointPurcMbrList": [],
+    "lowerVendTcode": "10",
+    "brandCode": "",
+    "jwYn": "N",
+    "modelNo": "CITM26T12",
+    "depth1StandardCategory": {
+      "depth1StandardCategoryNo": "1600074048",
+      "depth1StandardCategoryName": "유아동 의류"
+    },
+    "compositionItem": [],
+    "sellingpointCon": null,
+    "dispContentsDispEndTs": null,
+    "timeSaleApply": false,
+    "immeDcBenefitValueDcode": "",
+    "immeDcBenefitValue": 0,
+    "immeDcMaxDcAmount": 0,
+    "countRepresentPriceY": 0,
+    "strItemNo": null,
+    "strLowerVendNo": null,
+    "moBizNo": "0",
+    "representItem": null,
+    "mplusNApplyYn": "N"
+  },
+  "itemDesc": {
+    "itemNo": "2609579978",
+    "itemDescdocumentCon": "&lt;img src=&quot;http://img-studio.elandmall.com/Winstudio/CI-26-BANNER.jpg&quot;/&gt;&lt;br&gt;&lt;img src=&quot;http://img-studio.elandmall.com/Winstudio/CITM26T12.jpg&quot;/&gt;&lt;br&gt;&lt;img src=&quot;http://img-studio.elandmall.com/Winstudio/CI24-SIZE.jpg&quot;/&gt;&lt;br&gt;",
+    "itemAttImagePath": "",
+    "itemCertiList": [
+      {
+        "itemNo": "2609579978",
+        "safetyCertiSn": 1,
+        "safetyCertiTcode": "90",
+        "safetyCertiOrganKcode": "901",
+        "safetyCertiCode": "CITM26T12",
+        "safetyCertiCon": null,
+        "safetyCertiDt": "2025-03-01",
+        "safetyCertiModelName": "CITM26T12",
+        "safetyCertiTcodeName": "어린이제품_공급자적합성확인",
+        "safetyCertiOrganKcodeName": "KC인증마크획득",
+        "safetyCertiTcodeGroupCode": "Y"
+      }
+    ],
+    "itemAnnounceList": [
+      {
+        "itemAnnounceNo": "260817000201940",
+        "itemAnnounceTitle": "[핀핀] 겨울 클리어런스_ emall top",
+        "itemAnnounceLocDcode": "20",
+        "itemAnnounceMediaCode": "10",
+        "itemAnnounceCon": "&lt;!-- START :: MD 공지사항 배너(PC) --&gt;\n&lt;html&gt;\n &lt;head&gt;\n &lt;link href=&quot;https://cdn.jsdelivr.net/gh/orioncactus/pretendard/dist/web/variable/pretendardvariable.css&quot; rel=&quot;stylesheet&quot; type=&quot;text/css&quot;&gt; \n &lt;link href=&quot;https://spoqa.github.io/spoqa-han-sans/css/SpoqaHanSansNeo.css&quot; rel=&quot;stylesheet&quot; type=&quot;text/css&quot;&gt; \n &lt;style type=&quot;text/css&quot;&gt;a.md-banner{\n position: relative;\n display: block;\n width: 1080px;\n height: auto;\n min-height: 137px;\n margin: 0 auto;\n overflow: hidden;\n }\n\n a.md-banner *{margin:0; padding:0; border:none; text-decoration: none;}\n\n\n a.md-banner .txt{\n position: absolute;\n top: 0;\n left: 50%;\n z-index: 10;\n transform: translateX(-50%);\n -webkit-transform: translateX(-50%);\n -ms-transform: translateX(-50%);\n -moz-transform: translateX(-50%);\n -o-transform: translateX(-50%);\n display: inline-flex;\n display: -webkit-inline-flex;\n display: -ms-inline-flex;\n display: -moz-inline-flex;\n display: -o-inline-flex;\n flex-direction: column;\n -webkit-flex-direction: column;\n -ms-flex-direction: column;\n -moz-flex-direction: column;\n -o-flex-direction: column;\n justify-content: center;\n -webkit-justify-content: center;\n -ms-justify-content: center;\n -moz-justify-content: center;\n -o-justify-content: center;\n width: 640px;\n height: 137px;\n padding: 0 30px;\n margin: 0 auto;\n box-sizing: border-box;\n -webkit-box-sizing: border-box;\n -ms-box-sizing: border-box;\n -moz-box-sizing: border-box;\n -o-box-sizing: border-box;\n }\n\n a.md-banner .txt.black{\n color: #000 !important;\n }\n a.md-banner .txt.white{\n color: #fff !important;\n }\n\n a.md-banner .mdBanner-first{\n display: block;\n font-size: 32px;\n font-weight: bold;\n line-height: 1;\n letter-spacing: -0.9px;\n white-space: nowrap;\n text-overflow: ellipsis;\n overflow: hidden;\n font-family: 'Spoqa Han Sans Neo', 'Pretendard', 'sans-serif';\n color: #fff !important;\n }\n a.md-banner .mdBanner-second{\n display: block;\n font-size: 20px;\n font-weight: 400;\n line-height: 1;\n letter-spacing: 0;\n margin-top: 15px;\n white-space: nowrap;\n text-overflow: ellipsis;\n overflow: hidden;\n font-family: 'Spoqa Han Sans Neo', 'Pretendard', 'sans-serif';\n color: #fff !important;\n }\n&lt;/style&gt; &lt;!-- &darr;&darr;&darr;&darr;&darr;수정 영역&darr;&darr;&darr;&darr;&darr; --&gt; \n &lt;/head&gt;\n &lt;body&gt;\n &lt;p&gt;&lt;a class=&quot;md-banner&quot; href=&quot;https://www.elandmall.co.kr/p/planshop?exhibitionNo=202611111512&quot; data-cttn=&quot;in_260817000201940_1&quot;&gt;&lt;span class=&quot;txt white&quot; style=&quot;color: #ffffff !important; z-index: 10;&quot;&gt;&lt;span class=&quot;mdBanner-first&quot; style=&quot;color: #ffffff !important;&quot;&gt;핀핀 전시즌 클리어런스&lt;/span&gt; &lt;span class=&quot;mdBanner-second&quot; style=&quot;color: #ffffff !important;&quot;&gt;장바구니 7% I 균일가 5,000원~ 무료배송&lt;/span&gt; &lt;/span&gt; &lt;img alt=&quot;MD공지사항배너&quot; src=&quot;https://item.elandrs.com/r/image/item/2026-11-22/f069f7f1-cee0-4b65-982e-47c2b466fde7.jpg&quot; style=&quot;width: 1080px; height: 142px; display: block;&quot;&gt; &lt;/a&gt; &lt;!-- END :: MD 공지사항 배너(PC) --&gt;&lt;/p&gt; \n &lt;/body&gt;\n&lt;/html&gt;"
+      },
+      {
+        "itemAnnounceNo": "260817000201940",
+        "itemAnnounceTitle": "[핀핀] 겨울 클리어런스_ emall top",
+        "itemAnnounceLocDcode": "30",
+        "itemAnnounceMediaCode": "10",
+        "itemAnnounceCon": ""
+      },
+      {
+        "itemAnnounceNo": "260401000180460",
+        "itemAnnounceTitle": "[ 인디고키즈, 신디키즈 ] 4/9 브랜드데이",
+        "itemAnnounceLocDcode": "20",
+        "itemAnnounceMediaCode": "10",
+        "itemAnnounceCon": "&lt;html&gt;\n &lt;head&gt;&lt;/head&gt;\n &lt;body&gt;\n &lt;p&gt;&lt;a href=&quot;http://elandmall.co.kr/p/planshop?exhibitionNo=202601080826&quot; data-cttn=&quot;in_260401000180460_3&quot;&gt;&lt;img alt=&quot;&quot; src=&quot;https://item.elandrs.com/r/image/item/2026-04-01/7dc2c0ff-0e48-4263-a1da-4645cead5891.jpg&quot;&gt;&lt;/a&gt;&lt;/p&gt; \n &lt;/body&gt;\n&lt;/html&gt;"
+      },
+      {
+        "itemAnnounceNo": "260401000180460",
+        "itemAnnounceTitle": "[ 인디고키즈, 신디키즈 ] 4/9 브랜드데이",
+        "itemAnnounceLocDcode": "30",
+        "itemAnnounceMediaCode": "10",
+        "itemAnnounceCon": ""
+      }
+    ],
+    "itemAttList": [],
+    "itemProvideMntList": [
+      {
+        "itemProvideMntArtiName": "제품 소재 (섬유의 조성 또는 혼용률을 백분율로 표시, 기능성인 경우 성적서 또는 허가서)",
+        "itemProvideMntArtiCon": "[겉감1]폴리에스터62% 면35% 폴리우레탄3% [겉감2]면95% 폴리우레탄5%"
+      },
+      {
+        "itemProvideMntArtiName": "색상",
+        "itemProvideMntArtiCon": "09 BLACK"
+      },
+      {
+        "itemProvideMntArtiName": "치수",
+        "itemProvideMntArtiCon": "[130사이즈 기준/단위:cm]허리둘레56 밑위25 엉덩이둘레80 허벅지둘레41 밑단22 총장75.5 (재는 위치에 따라 약간의 오차가 있을 수 있습니다.)"
+      },
+      {
+        "itemProvideMntArtiName": "수입여부(Y,N)",
+        "itemProvideMntArtiCon": "Y"
+      },
+      {
+        "itemProvideMntArtiName": "제조사, 수입품의 경우 수입자를 함께 표기 (병행수입의 경우 병행수입 여부로 대체 가능)",
+        "itemProvideMntArtiCon": "㈜이랜드리테일"
+      },
+      {
+        "itemProvideMntArtiName": "제조국",
+        "itemProvideMntArtiCon": "중국"
+      },
+      {
+        "itemProvideMntArtiName": "세탁방법 및 취급시 주의사항",
+        "itemProvideMntArtiCon": "형태 변형 방지를 위해 반드시 세탁망에 넣어 세탁해 주시고 탈수 후 바로 펴서 건조하여 주십시오. (케어라벨참조)"
+      },
+      {
+        "itemProvideMntArtiName": "제조연월",
+        "itemProvideMntArtiCon": "2026-07"
+      },
+      {
+        "itemProvideMntArtiName": "품질보증기준",
+        "itemProvideMntArtiCon": "관련법 및 소비자분쟁 해결기준에 따름"
+      },
+      {
+        "itemProvideMntArtiName": "A/S 책임자와 전화번호",
+        "itemProvideMntArtiCon": "㈜이랜드리테일 1899-9500"
+      }
+    ],
+    "itemAttListToConvert": {}
+  }
+}
