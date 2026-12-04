@@ -76,3 +76,8 @@
 
 .barcode-supported-badge{display:inline-flex;align-items:center;width:fit-content;padding:4px 8px;border-radius:6px;background:#e5efff;color:#285eaa;font-size:10px;font-weight:700;margin:0 5px 8px 0}
 .mapping-order{position:absolute;top:34px;left:8px;z-index:2;min-width:22px;padding:2px 7px;border-radius:11px;background:#346aff;color:#fff;font-size:11px;font-weight:700;line-height:16px;box-shadow:0 1px 4px #17243b33;white-space:nowrap}.mapping-order.main{background:#e8590c}.mapping-order-hint{font-size:11px;color:#6b81a5;margin-left:4px}
+.mapping-photo-form textarea{width:100%;min-width:0;margin:0;background:#fff;padding:9px 12px;font-size:12px;border-radius:7px;border:1px solid #d6dfec;resize:vertical;font-family:inherit}
+.mapping-photo-form input[type=file]{width:100%;font-size:12px;padding:7px 0;background:transparent;border:0}
+.mapping-photo-added{position:absolute;top:9px;right:34px;z-index:2;padding:2px 6px;border-radius:5px;background:#fff4e0;color:#93621a;font-size:10px;font-weight:700}
+.mapping-photo-remove{position:absolute;top:6px;right:6px;z-index:2;width:22px;height:22px;display:grid;place-items:center;border-radius:50%;background:#ffffffee;border:1px solid #d9c9cf;color:#8a6570;font-size:15px;line-height:1;cursor:pointer}
+.mapping-photo-remove:hover{background:#ffeef2;border-color:#e0a7b6}
