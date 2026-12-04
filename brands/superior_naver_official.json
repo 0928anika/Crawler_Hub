@@ -1,0 +1,196 @@
+{
+  "id": "superior_naver_official",
+  "name": "슈페리어",
+  "category": "통합",
+  "crawl_source": "네이버 공식스토어",
+  "script": "superior_naver_official.py",
+  "execution_level": 1,
+  "mapping_mode": "manual",
+  "image_color_mapping": "manual",
+  "official_color_codes": false,
+  "output_headers": [
+    "품번",
+    "상품명",
+    "색상",
+    "상품 링크",
+    "색상명",
+    "색상코드",
+    "사이즈",
+    "판매가",
+    "정상가",
+    "카테고리",
+    "대표이미지",
+    "추가이미지",
+    "상세페이지 HTML",
+    "원본 품번",
+    "원문 수집시각",
+    "사이즈 확인 범위",
+    "입력값",
+    "상품번호",
+    "스토어 주소"
+  ],
+  "extensions": [
+    "입력값",
+    "상품번호",
+    "스토어 주소",
+    "원본 품번"
+  ],
+  "capabilities": {
+    "size": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "색상별 조합이 있으면 해당 사이즈, 조합 미확인 시 공식 상품 전체 사이즈 목록과 확인 범위를 보존. 옵션 없는 상품은 실제 고시 색상·치수 사용. 없는 사이즈는 임의 생성하지 않음."
+    },
+    "price": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "공개 discountedSalePrice/benefitsView 또는 salePrice와 전 옵션 공통 추가금. 불명확하면 빈칸."
+    },
+    "category": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "공개 상품 category.wholeCategoryName."
+    },
+    "main_image": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "썸네일과 상세 본문 원본의 개별 상품컷을 합쳐 파일 해시로 중복 제거하고 전부 수동 매핑 후보로 전달. 본문은 Windows 한국어 OCR로 고시/사이즈표/안내 이미지 제외. 사진 선택 시 상세 HTML 출력 미선택이어도 사진 후보 확보를 위해 본문을 조회."
+    },
+    "additional_images": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "썸네일과 상세 본문 원본의 개별 상품컷을 합쳐 파일 해시로 중복 제거하고 전부 수동 매핑 후보로 전달. 본문은 Windows 한국어 OCR로 고시/사이즈표/안내 이미지 제외. 사진 선택 시 상세 HTML 출력 미선택이어도 사진 후보 확보를 위해 본문을 조회."
+    },
+    "detail_page": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "공개 상세 본문의 이미지·텍스트·표와 상품정보 고시. 본문 사이즈 이미지 유지, 별도 사이즈표 임의 생성 없음. 저장 원문 사용 여부 및 시각 명시."
+    },
+    "regular_price": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "상품 상단 취소선 할인 전 가격에 해당하는 salePrice. 실제 할인판매가가 별도로 있고 더 낮을 때 수집하며, 취소선 정상가 없는 상품은 빈칸."
+    }
+  },
+  "guide": {
+    "input": "색상코드 포함 전체 품번 또는 네이버 상품번호/공식 상품 링크",
+    "example": "IW0FOJO40587",
+    "notice": "Chrome 기존 연결을 사용합니다. 네이버 제한/인증은 직접 완료해야 합니다. 다른 스토어는 수집하지 않습니다.",
+    "format": "색상코드 포함 전체 품번 또는 네이버 상품번호/공식 상품 링크",
+    "examples": [
+      "IW0FOJO40587",
+      "12679161534"
+    ],
+    "notes": "Chrome 기존 연결을 사용합니다. 네이버 제한/인증은 직접 완료해야 합니다. 다른 스토어는 수집하지 않습니다.",
+    "method": "슈페리어 네이버 공식 스토어 전체 품번 검색",
+    "required_columns": [
+      "품번"
+    ],
+    "invalid_examples": [
+      "공백"
+    ],
+    "validation_note": "실행 시 실제 검색 결과 확인"
+  },
+  "notes": "슈페리어 네이버 공식스토어 superior 전용. 색상코드 포함 전체 품번, 네이버 상품번호, 공식 상품 링크 지원. 실제 모델명·상품명 정확 일치 검증. 기존 Chrome 연결과 수동 색상 매핑 사용. UI 변경 없이 독립 등록.",
+  "interface": "portal_v1",
+  "fields": {
+    "product_code": {
+      "label": "품번",
+      "supported": true,
+      "status": "conditional",
+      "reason": "출력 컬럼 지원 · 상품별 누락 가능"
+    },
+    "product_name": {
+      "label": "상품명",
+      "supported": true,
+      "status": "conditional",
+      "reason": "출력 컬럼 지원 · 상품별 누락 가능"
+    },
+    "color": {
+      "label": "색상",
+      "supported": true,
+      "status": "conditional",
+      "reason": "출력 컬럼 지원 · 상품별 누락 가능"
+    },
+    "product_url": {
+      "label": "상품 링크",
+      "supported": true,
+      "status": "conditional",
+      "reason": "출력 컬럼 지원 · 상품별 누락 가능"
+    },
+    "size": {
+      "label": "사이즈",
+      "supported": true,
+      "status": "conditional",
+      "reason": "색상별 조합이 있으면 해당 사이즈, 조합 미확인 시 공식 상품 전체 사이즈 목록과 확인 범위를 보존. 옵션 없는 상품은 실제 고시 색상·치수 사용. 없는 사이즈는 임의 생성하지 않음."
+    },
+    "barcode": {
+      "label": "바코드",
+      "supported": false,
+      "status": "unsupported",
+      "reason": "독립 결과 컬럼 없음"
+    },
+    "price": {
+      "label": "판매가",
+      "supported": true,
+      "status": "conditional",
+      "reason": "공개 discountedSalePrice/benefitsView 또는 salePrice와 전 옵션 공통 추가금. 불명확하면 빈칸."
+    },
+    "regular_price": {
+      "label": "정상가",
+      "supported": true,
+      "status": "conditional",
+      "reason": "상품 상단 취소선 할인 전 가격에 해당하는 salePrice. 실제 할인판매가가 별도로 있고 더 낮을 때 수집하며, 취소선 정상가 없는 상품은 빈칸."
+    },
+    "category": {
+      "label": "카테고리",
+      "supported": true,
+      "status": "conditional",
+      "reason": "공개 상품 category.wholeCategoryName."
+    },
+    "main_image": {
+      "label": "대표이미지",
+      "supported": true,
+      "status": "conditional",
+      "reason": "썸네일과 상세 본문 원본의 개별 상품컷을 합쳐 파일 해시로 중복 제거하고 전부 수동 매핑 후보로 전달. 본문은 Windows 한국어 OCR로 고시/사이즈표/안내 이미지 제외. 사진 선택 시 상세 HTML 출력 미선택이어도 사진 후보 확보를 위해 본문을 조회."
+    },
+    "additional_images": {
+      "label": "추가이미지",
+      "supported": true,
+      "status": "conditional",
+      "reason": "썸네일과 상세 본문 원본의 개별 상품컷을 합쳐 파일 해시로 중복 제거하고 전부 수동 매핑 후보로 전달. 본문은 Windows 한국어 OCR로 고시/사이즈표/안내 이미지 제외. 사진 선택 시 상세 HTML 출력 미선택이어도 사진 후보 확보를 위해 본문을 조회."
+    },
+    "detail_page": {
+      "label": "상세페이지",
+      "supported": true,
+      "status": "conditional",
+      "reason": "공개 상세 본문의 이미지·텍스트·표와 상품정보 고시. 본문 사이즈 이미지 유지, 별도 사이즈표 임의 생성 없음. 저장 원문 사용 여부 및 시각 명시."
+    }
+  },
+  "column_fields": {
+    "품번": "product_code",
+    "상품명": "product_name",
+    "색상": "color",
+    "상품 링크": "product_url",
+    "색상명": "color",
+    "색상코드": "color",
+    "사이즈": "size",
+    "판매가": "price",
+    "정상가": "regular_price",
+    "카테고리": "category",
+    "대표이미지": "main_image",
+    "추가이미지": "additional_images",
+    "상세페이지 HTML": "detail_page",
+    "원본 품번": null,
+    "원문 수집시각": null,
+    "사이즈 확인 범위": null,
+    "입력값": null,
+    "상품번호": null,
+    "스토어 주소": null
+  },
+  "image_mode": "url",
+  "code_hash": "d079ad5f049509efd513b490a2069fe56cae7672b789fe3c1ef52468bca55a0b",
+  "hybrid_mapping": true,
+  "store_input": false,
+  "default_store_url": "https://brand.naver.com/superior"
+}
