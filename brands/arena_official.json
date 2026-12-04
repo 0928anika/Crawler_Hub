@@ -1,0 +1,176 @@
+{
+  "id": "arena_official",
+  "name": "아레나",
+  "category": "수영/스포츠",
+  "crawl_source": "공식 홈페이지",
+  "script": "arena_official.py",
+  "execution_level": 1,
+  "interface": "portal_v1",
+  "mapping_mode": "automatic",
+  "image_mode": "url",
+  "output_headers": [
+    "품번",
+    "상품명",
+    "색상",
+    "상품 링크",
+    "색상명",
+    "색상코드",
+    "사이즈",
+    "판매가",
+    "정상가",
+    "카테고리",
+    "대표이미지",
+    "추가이미지",
+    "상세페이지 HTML",
+    "원본 상품명",
+    "공식 전체 품번"
+  ],
+  "extensions": [],
+  "official_color_codes": true,
+  "image_color_mapping": "verified",
+  "capabilities": {
+    "size": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 option_stock_data의 해당 상품 사이즈를 품절 포함 원문으로 취합합니다. 추가구매 상품의 옵션은 제외합니다."
+    },
+    "price": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "공개 할인판매가가 있으면 우선 사용하고 없으면 판매가를 사용합니다. 회원·쿠폰 혜택가는 제외합니다."
+    },
+    "regular_price": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "소비자가를 판매가와 독립적으로 수집하며 없으면 공백으로 보존합니다."
+    },
+    "category": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 상품 분류 경로를 보존합니다."
+    },
+    "main_image": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 자체상품코드로 색상을 확인한 동일 SKU 갤러리만 사용합니다. 추가구매·추천 상품 사진은 제외합니다."
+    },
+    "additional_images": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "검증된 같은 색상 갤러리 사진을 사용하고 부족하면 같은 사진만 반복합니다."
+    },
+    "detail_page": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "해당 SKU 본문 이미지와 원단·세탁·핏 가이드 및 실제 상품정보 표를 보존합니다. 공통 판매 배너·배송 안내는 제외합니다. 사이즈 이미지/표가 있으면 원문 보존합니다."
+    }
+  },
+  "guide": {
+    "example": "A7SL1LO81",
+    "examples": [
+      "A7SL1LO81",
+      "A7SL1LO81WHT",
+      "https://www.arena.co.kr/product/detail.html?product_no=12803"
+    ],
+    "pattern": "^(?:[A-Za-z][0-9][A-Za-z0-9]{7}(?:[A-Za-z0-9]{3})?|https?://\\S+)$",
+    "format": "기본 품번 9자리 또는 색상 포함 12자리/공식 상품 링크",
+    "notes": "색상 포함 자체상품코드로 정확한 품번을 확인하며 여러 색상을 자동 수집합니다. 상품명에서 브랜드·품번을 정리합니다. 추가구매/추천 상품 사진과 옵션은 수집하지 않습니다. 상세는 해당 색상의 본문과 원단·세탁·핏 정보 및 공개 상품정보 표로 구성합니다. 별도 사이즈표가 없으면 임의 생성하지 않습니다.",
+    "method": "공식 상품 검색·HTML 자체상품코드·option_stock_data·본문 상품정보를 사용합니다. 로그인/Chrome 없이 공개 HTTP로 수집합니다.",
+    "required_columns": [
+      "품번"
+    ],
+    "invalid_examples": [
+      "공백",
+      "A7SL1LO81_UNKNOWN"
+    ],
+    "validation_note": "실제 상품과 색상 존재는 실행 시 확인."
+  },
+  "notes": "색상 포함 자체상품코드로 정확한 품번을 확인하며 여러 색상을 자동 수집합니다. 상품명에서 브랜드·품번을 정리합니다. 추가구매/추천 상품 사진과 옵션은 수집하지 않습니다. 상세는 해당 색상의 본문과 원단·세탁·핏 정보 및 공개 상품정보 표로 구성합니다. 별도 사이즈표가 없으면 임의 생성하지 않습니다.",
+  "fields": {
+    "product_code": {
+      "label": "품번",
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 아이더 상품 페이지 원문"
+    },
+    "product_name": {
+      "label": "상품명",
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 아이더 상품 페이지 원문"
+    },
+    "color": {
+      "label": "색상",
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 아이더 상품 페이지 원문"
+    },
+    "product_url": {
+      "label": "상품 링크",
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 아이더 상품 페이지 원문"
+    },
+    "size": {
+      "label": "사이즈",
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 option_stock_data의 해당 상품 사이즈를 품절 포함 원문으로 취합합니다. 추가구매 상품의 옵션은 제외합니다."
+    },
+    "price": {
+      "label": "판매가",
+      "supported": true,
+      "status": "conditional",
+      "reason": "공개 할인판매가가 있으면 우선 사용하고 없으면 판매가를 사용합니다. 회원·쿠폰 혜택가는 제외합니다."
+    },
+    "regular_price": {
+      "label": "정상가",
+      "supported": true,
+      "status": "conditional",
+      "reason": "소비자가를 판매가와 독립적으로 수집하며 없으면 공백으로 보존합니다."
+    },
+    "category": {
+      "label": "카테고리",
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 상품 분류 경로를 보존합니다."
+    },
+    "main_image": {
+      "label": "대표이미지",
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 자체상품코드로 색상을 확인한 동일 SKU 갤러리만 사용합니다. 추가구매·추천 상품 사진은 제외합니다."
+    },
+    "additional_images": {
+      "label": "추가이미지",
+      "supported": true,
+      "status": "conditional",
+      "reason": "검증된 같은 색상 갤러리 사진을 사용하고 부족하면 같은 사진만 반복합니다."
+    },
+    "detail_page": {
+      "label": "상세페이지",
+      "supported": true,
+      "status": "conditional",
+      "reason": "해당 SKU 본문 이미지와 원단·세탁·핏 가이드 및 실제 상품정보 표를 보존합니다. 공통 판매 배너·배송 안내는 제외합니다. 사이즈 이미지/표가 있으면 원문 보존합니다."
+    }
+  },
+  "column_fields": {
+    "품번": "product_code",
+    "상품명": "product_name",
+    "색상": "color",
+    "상품 링크": "product_url",
+    "색상명": "color",
+    "색상코드": "color",
+    "사이즈": "size",
+    "판매가": "price",
+    "정상가": "regular_price",
+    "카테고리": "category",
+    "대표이미지": "main_image",
+    "추가이미지": "additional_images",
+    "상세페이지 HTML": "detail_page",
+    "원본 상품명": null,
+    "공식 전체 품번": null
+  },
+  "code_hash": "648c46f84c57a56e94efa3a025ea22376e1dd3955dbfa2e245398e8c1a8799ec",
+  "additional_image_count": 5
+}
