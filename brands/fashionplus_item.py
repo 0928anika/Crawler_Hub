@@ -191,10 +191,28 @@ def product_info(doc,number,sku_reference=None):
     structured_skus=list(dict.fromkeys(structured_skus))
     if len(structured_skus)>1 or seller_number and structured_skus and seller_number!=structured_skus[0]:raise CollectionError('상품번호(SKU) 원문 불일치: '+number)
     sku=seller_number or (structured_skus[0] if structured_skus else '')
-    if not sku:raise CollectionError('상품번호(SKU) 미표시: '+number+' / 상품명에서 추정하지 않습니다.')
+    if not sku:
+        info=doc.select_one('.m__product-info')
+        if info and 'SOLD OUT' in info.get_text(' ',strip=True).upper():
+            raise CollectionError('상품번호(SKU) 미표시: '+number+' / 상품 전체 품절(SOLD OUT·옵션 없음)로 상품번호가 표시되지 않습니다. 상품명에서 추정하지 않습니다.')
+        raise CollectionError('상품번호(SKU) 미표시: '+number+' / 상품명에서 추정하지 않습니다.')
     record.update(product_code=sku,**{'상위품목ID':number})
     record.update({'판매자':seller,'판매자 상품번호':seller_number,'상품정보 원문':'\n'.join(k+': '+v for k,v in provided.items())})
     return record
+
+
+def child_title(doc,number):
+    title=doc.select_one('.m__product-info .text_product')
+    if not title or not title.get_text(strip=True):raise CollectionError('상품이 없거나 상세 응답이 올바르지 않습니다: '+number)
+    canonical=doc.select_one('meta[property="og:url"]')
+    if canonical and item_number(canonical.get('content',''))!=number:raise CollectionError('요청 품목 번호와 실제 상품이 다릅니다.')
+    return title.get_text(' ',strip=True)
+
+
+def same_title(child,parent):
+    norm=lambda v:re.sub(r'[^0-9A-Za-z가-힣]','',str(v)).upper()
+    a,b=norm(child),norm(parent)
+    return bool(a and b) and (a==b or (min(len(a),len(b))>=6 and (a in b or b in a)))
 
 
 def resolve_product(ctx,number):
@@ -208,14 +226,23 @@ def resolve_product(ctx,number):
     parent=next(iter(declared),number)
     if parent==number:
         return doc,link,product_info(doc,number),None
-    child=product_info(doc,number,sku_reference=parent)
+    # 하위 품목 페이지는 SOLD OUT·가격 0으로 표시되고, 최근 상품은 SKU(JSON-LD·판매자 상품번호)도 없음
+    # (2026-12-04 440726476·445988443·445066391·447903258 확인). SKU가 있으면 SKU 일치로, 없으면
+    # 하위 페이지가 선언한 상위 옵션 주소 + 상품명 일치로 상위 연결을 확인한 뒤 상위 상품을 수집.
+    child_name=child_title(doc,number)
+    try:child_sku=product_info(doc,number,sku_reference=parent)['product_code']
+    except CollectionError as exc:
+        if '미표시' not in str(exc):raise
+        child_sku=''
     parent_link=BASE+'/goods/detail/'+parent
     parent_doc=soup_get(ctx,parent_link);record=product_info(parent_doc,parent)
-    if child['product_code']!=record['product_code']:
+    if child_sku and child_sku!=record['product_code']:
         raise CollectionError('하위 품목과 상위 상품의 SKU 불일치: '+number)
+    if not child_sku and not same_title(child_name,record['product_name']):
+        raise CollectionError('하위 품목과 상위 상품의 상품명이 다릅니다: '+number+' ('+child_name+') / '+parent+' ('+record['product_name']+')')
     record['하위품목ID']=number
     record['입력품목ID']=number
-    ctx.log('하위품목 '+number+' → 상위품목 '+parent+' / 공식 SKU 일치 확인','SUCCESS')
+    ctx.log('하위품목 '+number+' → 상위품목 '+parent+' / '+('공식 SKU 일치 확인' if child_sku else '하위 페이지 SKU 미표시 → 상위 옵션 연결·상품명 일치 확인'),'SUCCESS')
     return parent_doc,parent_link,record,number
 
 

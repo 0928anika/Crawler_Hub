@@ -151,6 +151,22 @@ class FashionplusItemTests(unittest.TestCase):
   folder=ROOT/'tests/fixtures/fashionplus_item';child=c.BeautifulSoup((folder/'446631639-child.html').read_text(encoding='utf-8'),'html.parser');parent=c.BeautifulSoup((folder/'446631636-parent.html').read_text(encoding='utf-8').replace('775951_IF95NSEJ6230','DIFFERENT_SKU'),'html.parser')
   with patch.object(c,'soup_get',side_effect=[child,parent]):
    with self.assertRaisesRegex(c.CollectionError,'SKU 불일치'):c.resolve_product(C([]),'446631639')
+ def _skuless_child(self,name='IF95NSEJ6230   구스후드스트링점퍼'):
+  # 실제 하위 페이지(2026-12-04 440726476 등): SOLD OUT·가격 0·SKU 표/JSON-LD 없음, 상위 옵션 주소만 선언
+  return c.BeautifulSoup('<meta property="og:url" content="https://www.fashionplus.co.kr/goods/detail/446631639">'
+   '<div class="m__product-info"><p class="text_product">'+name+'</p><p class="text_sale"><strong>SOLD OUT</strong></p></div>'
+   '<div class="m__product-option __option-empty" data-product="{ \'_src\': \'/goods/detail/446631636/fetch-option-data\', \'onChange\': \'optionChange\' }"></div>','html.parser')
+ def test_skuless_child_resolves_parent_by_declared_link_and_name(self):
+  parent=c.BeautifulSoup((ROOT/'tests/fixtures/fashionplus_item/446631636-parent.html').read_text(encoding='utf-8'),'html.parser');ctx=C([])
+  with patch.object(c,'soup_get',side_effect=[self._skuless_child(),parent]):doc,link,record,child=c.resolve_product(ctx,'446631639')
+  self.assertEqual((link,record['product_code'],record['하위품목ID'],child),('https://www.fashionplus.co.kr/goods/detail/446631636','775951_IF95NSEJ6230','446631639','446631639'))
+ def test_skuless_child_with_different_name_is_rejected(self):
+  parent=c.BeautifulSoup((ROOT/'tests/fixtures/fashionplus_item/446631636-parent.html').read_text(encoding='utf-8'),'html.parser')
+  with patch.object(c,'soup_get',side_effect=[self._skuless_child('전혀 다른 상품 ABC1234'),parent]):
+   with self.assertRaisesRegex(c.CollectionError,'상품명이 다릅니다'):c.resolve_product(C([]),'446631639')
+ def test_fully_sold_out_parent_reports_reason(self):
+  doc=c.BeautifulSoup('<meta property="og:url" content="https://www.fashionplus.co.kr/goods/detail/440726475"><div class="m__product-info"><p class="text_product">ADB5NSK06690 스트라이프레터링니트</p> SOLD OUT</div>','html.parser')
+  with self.assertRaisesRegex(c.CollectionError,'전체 품절'):c.product_info(doc,'440726475')
  def test_child_of_multicolor_parent_keeps_photo_mapping_manual(self):
   folder=ROOT/'tests/fixtures/fashionplus_item';child=c.BeautifulSoup((folder/'446631639-child.html').read_text(encoding='utf-8'),'html.parser');parent=c.BeautifulSoup((folder/'446631636-parent.html').read_text(encoding='utf-8'),'html.parser');ctx=C(['main_image']);ctx.product_code='446631639'
   colors=[dict(color_name='베이지',color_code=''),dict(color_name='블랙',color_code='')]
