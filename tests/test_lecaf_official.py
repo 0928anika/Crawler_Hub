@@ -167,6 +167,18 @@ class LecafTest(unittest.TestCase):
         doc = self.m.soup('<meta name="description" content="1B26TZ310~1"><meta property="og:description" content="THERMAL WOOL WALK">')
         self.assertEqual(self.m.summary_codes(doc), ['1B26TZ310', '1B26TZ311'])
 
+    def test_detail_area_nested_inside_image_area_is_kept(self):
+        # 실제 르까프 스킨(2026-12-04 LCF-033 product_no=212): 상세 영역이 .xans-product-image.imgArea 안에 중첩
+        page = ('<div class="xans-element- xans-product xans-product-detail"><div class="detailArea">'
+                '<div class="xans-element- xans-product xans-product-image imgArea"><div class="keyImg"><img src="/web/product/big/a.jpg"></div>'
+                '<div class="xans-element- xans-product xans-product-additional product_additional_pc">'
+                '<div class="xans-element- xans-product xans-product-additional cont">'
+                '<img ec-data-src="/web/upload/NNEditor/20261124/261118_LCF033_01.jpg">'
+                '<div class="slide-box"><img src="/web/upload/NNEditor/x/slide.jpg"></div>'
+                '<img ec-data-src="/web/upload/NNEditor/20260520/copy-1-EBB0B0EC86A1EBB984EC9588EB82B4.jpg"></div></div></div></div></div>')
+        images, _, _ = self.m.detail_parts(Ctx('LCF-033'), self.m.soup(page), 'https://lecafmall.com/product/detail.html?product_no=212', 'LCF-033')
+        self.assertEqual(images, ['https://lecafmall.com/web/upload/NNEditor/20261124/261118_LCF033_01.jpg'])
+
     def test_hex_names(self):
         self.assertEqual(self.m.hex_name(ED + DETAIL_FILES[1]), 'copy-1794193153-배너_1.jpg')
         self.assertTrue(self.m.hex_name(ED + DETAIL_FILES[4]).endswith('써멀울워크_하단정보.jpg'))

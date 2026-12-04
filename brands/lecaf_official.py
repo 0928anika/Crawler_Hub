@@ -11,7 +11,7 @@ PORTAL_API_VERSION = 1
   상품정보(무게·굽높이·발볼)·소재정보(겉감·안감·창)·발볼 사이즈(인솔 실측)는 '…_하단정보.jpg' 이미지 안에만 있음 → 그대로 상세에 넣음.
   파일명이 UTF-8 16진 문자열(예 EBB0B0EB8488=배너)이라 풀어서 배너·이벤트·배송 안내·쿠폰 이미지는 제외.
 """
-REVISION = '2026-12-04-lecaf-2-summary-code'
+REVISION = '2026-12-04-lecaf-3-detail-in-imgarea'
 CONFIG = {'site': 'https://lecafmall.com',
  'hosts': ('lecafmall.com', 'www.lecafmall.com', 'bsrnd201502.cafe24.com'),
  'brand': '르까프',
@@ -574,6 +574,18 @@ def hex_name(path):
     return re.sub(r'(?:[0-9A-F]{2}){3,}', lambda m: re.sub(r'(?:[0-9A-F]{2})+', swap, m[0]), name)
 
 
+def inside_excluded(img, area):
+    """상세 영역 안쪽 조상만 검사. 르까프 스킨은 상세 영역 전체가 .xans-product-image(imgArea) 안에 들어 있어
+    바깥 조상까지 보면 상세 이미지가 전부 갤러리로 오인돼 빠짐(2026-12-04 LCF-033 등 확인)."""
+    for parent in img.parents:
+        if parent is area or parent is None:
+            return False
+        classes = parent.get('class') or []
+        if any(NOT_DETAIL.search(c) or c == 'size-wrap' or c.startswith('slide') for c in classes):
+            return True
+    return False
+
+
 def detail_parts(ctx, doc, final, style):
     """공식 상세 영역의 이미지(제외 영역 요청 없음) + HTML 고시 + 사이즈 블록."""
     images, figures = [], []
@@ -595,7 +607,7 @@ def detail_parts(ctx, doc, final, style):
         found = []
         for area in doc.select(tier):
             for img in area.select('img'):
-                if img.find_parent(class_=NOT_DETAIL) or img.find_parent(class_='size-wrap') or img.find_parent(class_=re.compile(r'^slide')):
+                if inside_excluded(img, area):
                     continue
                 url = absolute(final, img_src(img))
                 if not url or url in found or url in figures:
