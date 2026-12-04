@@ -145,6 +145,12 @@ def _snapshot(job, *, groups=None, state=None):
         group['am_options']=deepcopy((state.get('am_requests') or {}).get('products',{}).get(am_requests.code_key(group['code']),[]))
         group['am_mode']=state.get('am_requests') is not None
         group['option_sources']=deepcopy(saved.get('option_sources',{}))
+        # 매핑 화면에서 직접 추가한 사진(URL·파일). 서명에는 넣지 않아 기존 저장 선택이 유지됨.
+        for added in saved.get('added_images',[]):
+            if any(i['id']==added['id'] for i in group['images']):continue
+            image=dict(added,added=True,item_id=group['images'][0]['item_id'] if group['images'] else added.get('item_id'))
+            if added.get('asset_path'):image['url']=local_images.preview_url(job,added['asset_path'])
+            group['images'].append(image)
         for color in saved.get('added_colors',[]):
             if not any(c['id']==color['id'] for c in group['colors']):group['colors'].append(dict(color,manual=True))
         group['colors']=[c for c in group['colors'] if c['id'] not in saved.get('hidden_colors',[])]
@@ -223,7 +229,7 @@ def save_colors(job,data, *, compact=True):
         for group in view['groups']:
             base={k:group[k] for k in ('id','code','name')}
             base['colors']=group['original_colors']
-            base['images']=[{k:v for k,v in image.items() if k not in ('assigned_to','assigned_colors')} for image in group['images']]
+            base['images']=[{k:v for k,v in image.items() if k not in ('assigned_to','assigned_colors')} for image in group['images'] if not image.get('added')]
             if 'review_required' in group:base['review_required']=group['review_required']
             groups.append(base)
         result=snapshot(job,groups=groups,state=state)
@@ -269,6 +275,84 @@ def edit_options(job,data):
     job.checkpoint()
     result=snapshot(job);result['active_color']=active
     if action=='configure':result['option_transfers']=transfers
+    return result
+
+
+MAX_ADDED_IMAGE=20*1024*1024
+
+
+def fetch_image(url):
+    """이미지 저장 브랜드: 직접 추가한 URL을 내려받아 로컬 후보로 저장."""
+    from urllib.request import Request,urlopen
+    from urllib.error import URLError
+    try:
+        with urlopen(Request(url,headers={'User-Agent':'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/156.0.0.0 Safari/537.36','Accept':'image/*,*/*;q=0.8'}),timeout=20) as response:
+            data=response.read(MAX_ADDED_IMAGE+1)
+    except (URLError,OSError,ValueError) as exc:raise ValueError('사진 URL을 열 수 없습니다: '+str(getattr(exc,'reason',exc)))
+    if len(data)>MAX_ADDED_IMAGE:raise ValueError('사진 용량이 20MB를 넘습니다.')
+    return data
+
+
+def prepare_added_image(job,data):
+    """URL 또는 업로드 파일 → 매핑 사진 1장(dict). 네트워크·디스크 작업이라 잠금 밖에서 실행."""
+    import base64,binascii
+    from urllib.parse import urlsplit
+    url=str(data.get('url') or '').strip();upload=data.get('file')
+    if bool(url)==bool(upload):raise ValueError('사진 URL 또는 이미지 파일 중 하나를 넣어주세요.')
+    local=local_images.enabled(job)
+    if url:
+        parts=urlsplit(url)
+        if parts.scheme not in ('http','https') or not parts.hostname or parts.username or parts.password or len(url)>2000:raise ValueError('http(s)로 시작하는 공개 이미지 URL을 넣어주세요.')
+        if not local:
+            from crawler_rules import check_public_image
+            checked=check_public_image(url,timeout=15,retries=1)
+            if checked['status']!='accessible':raise ValueError('이미지 URL 확인 실패: '+', '.join(checked['reasons'] or ['열 수 없음']))
+            return dict(id=key(url),url=url,source='url',width=checked['width'],height=checked['height'])
+        raw=fetch_image(url);label=url
+    else:
+        if not local:raise ValueError('이 브랜드는 결과 엑셀에 이미지 URL을 넣는 방식이라 파일은 추가할 수 없습니다. 공개 이미지 URL을 넣어주세요.')
+        if not isinstance(upload,dict) or not isinstance(upload.get('data'),str):raise ValueError('이미지 파일을 다시 선택해주세요.')
+        encoded=upload['data'].split(',',1)[-1]
+        if len(encoded)>MAX_ADDED_IMAGE*4//3+8:raise ValueError('사진 용량이 20MB를 넘습니다.')
+        try:raw=base64.b64decode(encoded,validate=True)
+        except (ValueError,binascii.Error):raise ValueError('이미지 파일을 읽을 수 없습니다.')
+        label=str(upload.get('name') or '업로드 파일')[:120]
+    try:target=local_images.save_candidate(job.dir/'images'/'manual',raw,0,metadata='manual:'+label)
+    except ValueError:raise
+    except Exception as exc:raise ValueError('이미지 파일이 아니거나 열 수 없습니다: '+label) from exc
+    relative='images/manual/'+target.relative_to((job.dir/'images'/'manual').resolve()).as_posix()
+    return dict(id=key('local:'+relative),url='local:'+relative,asset_path=relative,source='url' if url else 'file',label=label)
+
+
+def edit_images(job,data):
+    """품번별 사진 직접 추가(URL·파일) / 직접 추가한 사진 삭제."""
+    if job.state in ('running','pausing','paused','stopping','saving'):raise ValueError('수집을 마친 뒤 사진을 추가하세요.')
+    action=data.get('action')
+    if action not in ('add','delete'):raise ValueError('지원하지 않는 사진 작업입니다.')
+    entry=prepare_added_image(job,data) if action=='add' else None
+    with job.data_lock:
+        view=snapshot(job);state=read_state(job)
+        if data.get('expected_revision')!=view['revision']:raise ValueError('다른 창에서 매핑이 변경되었습니다. 다시 열어주세요.')
+        group=next((g for g in view['groups'] if g['id']==data.get('group_id')),None)
+        if not group:raise ValueError('품번을 찾을 수 없습니다.')
+        saved=state.setdefault('groups',{}).setdefault(group['id'],initial_saved(group))
+        added=saved.setdefault('added_images',[])
+        if action=='add':
+            if any(i['id']==entry['id'] for i in group['images']):raise ValueError('이미 이 품번에 있는 사진입니다.')
+            entry['item_id']=group['images'][0]['item_id'] if group['images'] else None
+            if entry['item_id'] is None:raise ValueError('이 품번의 수집 결과가 없어 사진을 붙일 수 없습니다.')
+            added.append(entry)
+        else:
+            iid=data.get('image_id')
+            if not any(i['id']==iid for i in added):raise ValueError('직접 추가한 사진만 삭제할 수 있습니다.')
+            saved['added_images']=[i for i in added if i['id']!=iid]
+            saved['assignments']={k:v for k,v in saved.get('assignments',{}).items() if k!=iid}
+            saved['orders']={cid:[i for i in ids if i!=iid] for cid,ids in saved.get('orders',{}).items()}
+        state.update(revision=view['revision']+1,finalized=False,fingerprint=view['fingerprint'])
+        atomic_json(job.dir/'color_mapping.json',state)
+    job.checkpoint()
+    result=snapshot(job)
+    if entry:result['added_image']=entry['id']
     return result
 
 

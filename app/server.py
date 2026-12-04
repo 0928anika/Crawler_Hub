@@ -325,6 +325,7 @@ class Handler(BaseHTTPRequestHandler):
                 if parts[4]=='colors':return self.send(color_mapping.save_colors(job,data))
                 if parts[4]=='finish':return self.send(color_mapping.finalize(job,data))
                 if parts[4]=='options':return self.send(color_mapping.edit_options(job,data))
+                if parts[4]=='images':return self.send(color_mapping.edit_images(job,data))
                 if parts[4]=='am-preview':return self.send(color_mapping.preview_am(job,data))
                 if parts[4]=='am-import':return self.send(color_mapping.import_am(job,data))
                 raise ValueError('지원하지 않는 매핑 작업입니다.')
