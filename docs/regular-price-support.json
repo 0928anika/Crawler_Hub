@@ -406,5 +406,11 @@
     "profile": "custom",
     "supported": true,
     "reason": "공식 정가 .price-box .prd-price-custom del span(예 178,000, 2026-12-03 6M45231 확인). 없으면 빈칸."
+  },
+  {
+    "id": "roem_official",
+    "profile": "cafe24",
+    "supported": true,
+    "reason": "공식 소비자가 #span_product_price_custom(예 199,000원, 2026-12-04 RMJHG4VA11 확인). 없으면 빈칸, 판매가로 대체하지 않음."
   }
 ]

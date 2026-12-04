@@ -1,0 +1,179 @@
+{
+  "id": "roem_official",
+  "name": "로엠",
+  "category": "여성의류",
+  "crawl_source": "공식 홈페이지",
+  "script": "roem_official.py",
+  "execution_level": 1,
+  "mapping_mode": "manual",
+  "image_mode": "url",
+  "output_headers": [
+    "품번",
+    "상품명",
+    "색상",
+    "상품 링크",
+    "색상명",
+    "색상코드",
+    "사이즈",
+    "판매가",
+    "정상가",
+    "카테고리",
+    "대표이미지",
+    "추가이미지",
+    "상세페이지 HTML",
+    "원본 상품명"
+  ],
+  "extensions": [],
+  "official_color_codes": true,
+  "image_color_mapping": "hybrid",
+  "capabilities": {
+    "size": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "색상 행: 공식 option_stock_data의 해당 색상 사이즈 전체(품절 포함, 숨김 옵션 제외, 예 S(085)). 수동 후보는 모든 색상 사이즈가 같을 때만 공통값, 다르면 빈칸."
+    },
+    "price": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 option_stock_data 색상별 option_price가 하나로 같을 때 그 값, 없으면 #span_product_price_sale/#span_product_price_text. 사이즈별 상이하면 빈칸."
+    },
+    "regular_price": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 소비자가 #span_product_price_custom(예 199,000원, 2026-12-04 RMJHG4VA11 확인). 없으면 빈칸, 판매가로 대체하지 않음."
+    },
+    "category": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 상품 페이지 .xans-product-headcategory 경로."
+    },
+    "main_image": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 갤러리(대표 big + 추가 extra/big). 색상별 사진 연결(link_image·item_image_file)이 없어 다색상 상품은 색상 매핑하기에서 분류, 색상 옵션 1개 상품은 자동. 공개 접근·500px·10MB·비율 1.8 검사."
+    },
+    "additional_images": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "수동 매핑 후보는 갤러리 전체 전달, 최종 대표 1 + 추가 5는 Hub가 적용."
+    },
+    "detail_page": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "#prdDetail .cont 상세 이미지(roem.com 에디터 + item-imghub.eland.co.kr) + 크리마 핏 위젯의 상품 고시정보 표 + SIZE INFO 실측표(단위·안내 문구) + 안감·두께감·계절감·비침·신축성 표. 1:1 문의 아이콘 제외. 위젯에 없으면 만들지 않음."
+    }
+  },
+  "guide": {
+    "example": "RMJHG4VA11",
+    "examples": [
+      "RMJHG4VA11",
+      "RMJHG4VR16"
+    ],
+    "pattern": null,
+    "format": "품번(예: RMJHG4VA11) 또는 공식 상품 링크",
+    "notes": "색상은 공식 옵션 (31)Light Yellow → 색상명 Light Yellow·색상코드 31. 여러 색상 상품은 수집 후 색상 매핑하기에서 사진을 분류하세요. 색상 1개 상품은 자동.",
+    "method": "공식 검색 후 상품명 끝 품번으로 정확히 확인. 같은 품번의 여러 상품 링크를 모두 수집.",
+    "required_columns": [
+      "품번"
+    ],
+    "invalid_examples": [
+      "공백"
+    ],
+    "validation_note": "입력 형식 검사이며 실제 상품 존재 확인은 실행 시 수행"
+  },
+  "notes": "roem.com(Cafe24, 이랜드월드). 이랜드몰 출처 로엠(roem_eland_studio)과 별개. 고시·사이즈표는 크리마 핏(fit3.cre.ma) 공개 위젯에서 표로 구성.",
+  "hybrid_mapping": true,
+  "additional_image_count": 5,
+  "interface": "portal_v1",
+  "fields": {
+    "product_code": {
+      "label": "품번",
+      "supported": true,
+      "status": "conditional",
+      "reason": "출력 컬럼 지원 · 상품별 누락 가능"
+    },
+    "product_name": {
+      "label": "상품명",
+      "supported": true,
+      "status": "conditional",
+      "reason": "출력 컬럼 지원 · 상품별 누락 가능"
+    },
+    "color": {
+      "label": "색상",
+      "supported": true,
+      "status": "conditional",
+      "reason": "출력 컬럼 지원 · 상품별 누락 가능"
+    },
+    "product_url": {
+      "label": "상품 링크",
+      "supported": true,
+      "status": "conditional",
+      "reason": "출력 컬럼 지원 · 상품별 누락 가능"
+    },
+    "size": {
+      "label": "사이즈",
+      "supported": true,
+      "status": "conditional",
+      "reason": "색상 행: 공식 option_stock_data의 해당 색상 사이즈 전체(품절 포함, 숨김 옵션 제외, 예 S(085)). 수동 후보는 모든 색상 사이즈가 같을 때만 공통값, 다르면 빈칸."
+    },
+    "barcode": {
+      "label": "바코드",
+      "supported": false,
+      "status": "unsupported",
+      "reason": "독립 결과 컬럼 없음"
+    },
+    "price": {
+      "label": "판매가",
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 option_stock_data 색상별 option_price가 하나로 같을 때 그 값, 없으면 #span_product_price_sale/#span_product_price_text. 사이즈별 상이하면 빈칸."
+    },
+    "regular_price": {
+      "label": "정상가",
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 소비자가 #span_product_price_custom(예 199,000원, 2026-12-04 RMJHG4VA11 확인). 없으면 빈칸, 판매가로 대체하지 않음."
+    },
+    "category": {
+      "label": "카테고리",
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 상품 페이지 .xans-product-headcategory 경로."
+    },
+    "main_image": {
+      "label": "대표이미지",
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 갤러리(대표 big + 추가 extra/big). 색상별 사진 연결(link_image·item_image_file)이 없어 다색상 상품은 색상 매핑하기에서 분류, 색상 옵션 1개 상품은 자동. 공개 접근·500px·10MB·비율 1.8 검사."
+    },
+    "additional_images": {
+      "label": "추가이미지",
+      "supported": true,
+      "status": "conditional",
+      "reason": "수동 매핑 후보는 갤러리 전체 전달, 최종 대표 1 + 추가 5는 Hub가 적용."
+    },
+    "detail_page": {
+      "label": "상세페이지",
+      "supported": true,
+      "status": "conditional",
+      "reason": "#prdDetail .cont 상세 이미지(roem.com 에디터 + item-imghub.eland.co.kr) + 크리마 핏 위젯의 상품 고시정보 표 + SIZE INFO 실측표(단위·안내 문구) + 안감·두께감·계절감·비침·신축성 표. 1:1 문의 아이콘 제외. 위젯에 없으면 만들지 않음."
+    }
+  },
+  "column_fields": {
+    "품번": "product_code",
+    "상품명": "product_name",
+    "색상": "color",
+    "상품 링크": "product_url",
+    "색상명": "color",
+    "색상코드": "color",
+    "사이즈": "size",
+    "판매가": "price",
+    "정상가": "regular_price",
+    "카테고리": "category",
+    "대표이미지": "main_image",
+    "추가이미지": "additional_images",
+    "상세페이지 HTML": "detail_page",
+    "원본 상품명": null
+  },
+  "code_hash": "cfb41eed47698475885857a099b0e54affc14621b3fddd3998a8f4f2c55a47fd"
+}
