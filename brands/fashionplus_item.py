@@ -153,7 +153,17 @@ def item_number(raw):
     return raw
 
 
-def product_info(doc,number,sku_reference=None):
+def thumbnail_sku(doc):
+    """대표 썸네일 경로 /product_img/{업체}/plg{업체}_{코드}.jpg → '{업체}_{코드}'. 썸네일끼리 다르면 사용 안 함."""
+    found=set()
+    for node in doc.select('.m_prodetail-head-thumbnail .btn_thumbnail [data-preload],.m_prodetail-head-thumbnail .btn_thumbnail img'):
+        path=urllib.parse.urlsplit(source_url(node)).path
+        match=re.search(r'/product_img/(\d+)/plg[a-z]?((\d+)_[A-Za-z0-9_-]+)\.(?:jpe?g|png|gif)$',path)
+        if match and match[1]==match[3]:found.add(match[2])
+    return next(iter(found)) if len(found)==1 else ''
+
+
+def product_info(doc,number,sku_reference=None,allow_image_sku=True):
     title=doc.select_one('.m__product-info .text_product')
     if not title or not title.get_text(strip=True):raise CollectionError('상품이 없거나 상세 응답이 올바르지 않습니다: '+number)
     canonical=doc.select_one('meta[property="og:url"]')
@@ -191,12 +201,21 @@ def product_info(doc,number,sku_reference=None):
     structured_skus=list(dict.fromkeys(structured_skus))
     if len(structured_skus)>1 or seller_number and structured_skus and seller_number!=structured_skus[0]:raise CollectionError('상품번호(SKU) 원문 불일치: '+number)
     sku=seller_number or (structured_skus[0] if structured_skus else '')
+    sku_source=''
     if not sku:
         info=doc.select_one('.m__product-info')
-        if info and 'SOLD OUT' in info.get_text(' ',strip=True).upper():
-            raise CollectionError('상품번호(SKU) 미표시: '+number+' / 상품 전체 품절(SOLD OUT·옵션 없음)로 상품번호가 표시되지 않습니다. 상품명에서 추정하지 않습니다.')
-        raise CollectionError('상품번호(SKU) 미표시: '+number+' / 상품명에서 추정하지 않습니다.')
+        sold_out=bool(info and 'SOLD OUT' in info.get_text(' ',strip=True).upper())
+        image_sku=thumbnail_sku(doc) if sold_out and allow_image_sku else ''
+        if image_sku:
+            # 전체 품절 상품은 상품번호 표가 사라짐. 공식 대표이미지 파일명 plg{상품번호}.jpg 는 판매 중 상품에서
+            # 표시 상품번호와 항상 같음(2026-12-04 445066390·445988442·447903257·416083574·433614592 확인)
+            sku=image_sku;sku_source='공식 대표이미지 파일명(전체 품절로 상품번호 미표시)'
+        elif sold_out:
+            raise CollectionError('상품번호(SKU) 미표시: '+number+' / 상품 전체 품절(SOLD OUT·옵션 없음)이고 대표이미지 파일명에서도 상품번호를 확인하지 못했습니다. 상품명에서 추정하지 않습니다.')
+        else:
+            raise CollectionError('상품번호(SKU) 미표시: '+number+' / 상품명에서 추정하지 않습니다.')
     record.update(product_code=sku,**{'상위품목ID':number})
+    if sku_source:record.update({'상품번호 출처':sku_source,'판매상태':'품절'})
     record.update({'판매자':seller,'판매자 상품번호':seller_number,'상품정보 원문':'\n'.join(k+': '+v for k,v in provided.items())})
     return record
 
@@ -230,7 +249,7 @@ def resolve_product(ctx,number):
     # (2026-12-04 440726476·445988443·445066391·447903258 확인). SKU가 있으면 SKU 일치로, 없으면
     # 하위 페이지가 선언한 상위 옵션 주소 + 상품명 일치로 상위 연결을 확인한 뒤 상위 상품을 수집.
     child_name=child_title(doc,number)
-    try:child_sku=product_info(doc,number,sku_reference=parent)['product_code']
+    try:child_sku=product_info(doc,number,sku_reference=parent,allow_image_sku=False)['product_code']
     except CollectionError as exc:
         if '미표시' not in str(exc):raise
         child_sku=''
@@ -449,6 +468,7 @@ def crawl(ctx):
         ctx.stage('패션플러스 품목번호 직접 조회: '+number)
         doc,link,record,child=resolve_product(ctx,number)
         record.setdefault('입력품목ID',number)
+        if record.get('상품번호 출처'):ctx.log('전체 품절 상품: 상품번호를 '+record['상품번호 출처']+'에서 확인 → '+record['product_code']+' / 가격·옵션은 비어 있을 수 있음','WARNING')
         palette,sizes,raw_options=read_options(ctx,link)
         if child:
             matching=[row for row in raw_options if str(row.get('option_id'))==child]
@@ -461,9 +481,16 @@ def crawl(ctx):
         if ctx.enabled('category'):
             record['category']=read_category(doc)
             if not record['category']:ctx.log('공식 상품 분류(fullCategory) 없음: 카테고리 빈칸, 나머지 수집 계속','WARNING')
-        if ctx.enabled('detail_page'):record['detail_page']=detail(ctx,link,cache)
+        sold_out=bool(record.get('상품번호 출처'))
+        def soft(step,label,fallback):
+            # 전체 품절 상품은 상세 본문(description-iframe)이 비어 있음(440726475 확인) → 갤러리 사진만으로 계속
+            try:return step()
+            except CollectionError as exc:
+                if not sold_out:raise
+                ctx.log('전체 품절 상품 '+label+' 없음 → 생략: '+str(exc),'WARNING');return fallback
+        if ctx.enabled('detail_page'):record['detail_page']=soft(lambda:detail(ctx,link,cache),'상세 본문','')
         wants=ctx.enabled('main_image') or ctx.enabled('additional_images')
-        photos=merge_photos(gallery(ctx,doc,cache),detail_candidates(ctx,link,cache),cache) if wants else []
+        photos=merge_photos(gallery(ctx,doc,cache),soft(lambda:detail_candidates(ctx,link,cache),'상세 상품컷',[]),cache) if wants else []
         if wants and not photos:raise CollectionError('갤러리·상세페이지 상품컷 수집 결과 없음')
         if wants:record['전체 상품사진']='\n'.join(photos)
         if not wants:

@@ -167,6 +167,25 @@ class FashionplusItemTests(unittest.TestCase):
  def test_fully_sold_out_parent_reports_reason(self):
   doc=c.BeautifulSoup('<meta property="og:url" content="https://www.fashionplus.co.kr/goods/detail/440726475"><div class="m__product-info"><p class="text_product">ADB5NSK06690 스트라이프레터링니트</p> SOLD OUT</div>','html.parser')
   with self.assertRaisesRegex(c.CollectionError,'전체 품절'):c.product_info(doc,'440726475')
+ def _sold_out_parent(self):
+  # 실제 440726475(2026-12-04): SOLD OUT·가격 0·옵션 없음·상품번호 표 없음, 대표 썸네일은 plg{상품번호}.jpg
+  thumbs=''.join('<button class="btn_thumbnail"><i data-preload="{ \'_src\': \'https://img.fashionplus.co.kr/mall/assets/product_img/775951/%s775951_ADB5NSK06690.jpg?RS=800x1072&AR=0\' }"></i></button>'%k for k in ('plg','plgk','plgr'))
+  return c.BeautifulSoup('<meta property="og:url" content="https://www.fashionplus.co.kr/goods/detail/440726475">'
+   '<div class="m_prodetail-head"><div class="mm_breadcrumb"><a href="/goods/brand-shop/2438">제시뉴욕</a></div></div>'
+   '<div class="m_prodetail-head-thumbnail">'+thumbs+'</div>'
+   '<div class="m__product-info"><p class="text_product">ADB5NSK06690 스트라이프레터링니트</p><p class="text_sale"><strong>SOLD OUT</strong></p></div>'
+   '<div class="m__product-option __option-empty" data-product="{ \'_src\': \'/goods/detail/440726475/fetch-option-data\' }"></div>','html.parser')
+ def test_sold_out_parent_sku_from_official_thumbnail_and_images_collected(self):
+  child=self._skuless_child('ADB5NSK06690 스트라이프레터링니트')
+  child.select_one('meta')['content']='https://www.fashionplus.co.kr/goods/detail/440726476'
+  child.select_one('[data-product]')['data-product']="{ '_src': '/goods/detail/440726475/fetch-option-data' }"
+  ctx=C(['main_image','additional_images','price','size','detail_page']);ctx.product_code='440726476'
+  empty=b'[{"_isBundle": false, "_name": "", "_price": 0, "_stock": 0, "options": []}]'
+  with patch.object(c,'soup_get',side_effect=[child,self._sold_out_parent()]),patch.object(c,'fetch',return_value=empty),patch.object(c,'image_info',return_value=dict(width=800,height=1072)),patch.object(c,'detail_document',side_effect=c.CollectionError('상품 상세 본문 영역 확인 실패')):c.crawl(ctx)
+  r=ctx.rows[0]
+  self.assertEqual((r['product_code'],r['상위품목ID'],r['하위품목ID'],r['판매상태']),('775951_ADB5NSK06690','440726475','440726476','품절'))
+  self.assertTrue(r['main_image'].endswith('plg775951_ADB5NSK06690.jpg?RS=800x1072&AR=0'))
+  self.assertEqual(len(r['additional_images'].split(',')),5);self.assertEqual(r['detail_page'],'')
  def test_child_of_multicolor_parent_keeps_photo_mapping_manual(self):
   folder=ROOT/'tests/fixtures/fashionplus_item';child=c.BeautifulSoup((folder/'446631639-child.html').read_text(encoding='utf-8'),'html.parser');parent=c.BeautifulSoup((folder/'446631636-parent.html').read_text(encoding='utf-8'),'html.parser');ctx=C(['main_image']);ctx.product_code='446631639'
   colors=[dict(color_name='베이지',color_code=''),dict(color_name='블랙',color_code='')]
