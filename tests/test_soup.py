@@ -59,4 +59,20 @@ class SoupTests(unittest.TestCase):
   self.assertTrue(any(u.endswith('_36_img.jpg') for u in c.detail_urls(self.doc,c.SITE)))
  def test_external_images_rejected(self):
   self.assertFalse(c.image_url('https://evil.test/photo.jpg'));self.assertTrue(c.image_url('//images.dcollect.co.kr/size.jpg'))
+
+class SoupScwhcv3Tests(unittest.TestCase):
+ # 2026-12-07 사용자 제공 실페이지 SCWHCV3(product_no=62535): 2색상, 본문 색상 구간, INFO(사이즈·고시) 이미지
+ def test_real_page_colors_detail_info_and_category(self):
+  doc=c.parse((ROOT/'tests/fixtures/soup/62535.html').read_text(encoding='utf-8'));final='https://www.soupmall.co.kr/product/detail.html?product_no=62535'
+  self.assertEqual([(x['color_name'],x['color_code']) for x in c.palette(doc,final)],[('BROWN','55'),('DK-NAVY','47')])
+  self.assertEqual(c.identity(doc,'SCWHCV3')['product_name'],'스탠 카라 하프 울 코트')
+  urls=c.detail_urls(doc,final)
+  self.assertEqual(urls[-1],'https://images.dcollect.co.kr/GdsImages/S/C/4/HC/SCWHCV3_INFO.jpg')
+  sections=c.body_photo_sections(urls,'SCWHCV3',c.palette(doc,final))
+  self.assertEqual(sections['https://images.dcollect.co.kr/GdsImages/S/C/4/HC/SCWHCV3_69.jpg'][0],'DK-NAVY(47)')
+  self.assertEqual(sections['https://images.dcollect.co.kr/GdsImages/S/C/4/HC/SCWHCV3_76.jpg'][0],'BROWN(55)')
+  ctx=Context(('category',));ctx.product_code='SCWHCV3'
+  with patch.object(c,'search',return_value=[final]),patch.object(c,'fetch',return_value=((ROOT/'tests/fixtures/soup/62535.html').read_text(encoding='utf-8'),final)):c.crawl(ctx)
+  self.assertEqual({r['category'] for r in ctx.rows},{'WOMEN > OUTER'})
+  self.assertEqual({r['color'] for r in ctx.rows},{'BROWN(55)','DK-NAVY(47)'})
 if __name__=='__main__':unittest.main()

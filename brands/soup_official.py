@@ -14,7 +14,7 @@ from crawler_rules import check_public_image,clean_product_name
 
 SITE='https://www.soupmall.co.kr'
 DETAIL_MAX_BYTES=64*1024*1024
-REVISION='2026-11-15-soup-1'
+REVISION='2026-12-07-soup-2'
 
 def official(url):
     p=urlsplit(url)
@@ -269,7 +269,7 @@ def crawl_impl(ctx):
     for key,regular in [('price',False),('regular_price',True)]:
         if ctx.enabled(key):
             values=[price(ctx,p['doc'],regular) for p in pages];base[key]=values[0] if len(set(values))==1 else None
-    if ctx.enabled('category'):base['category']=' > '.join(n.get_text(' ',strip=True) for n in first['doc'].select('.xans-product-headcategory ol li a') if n.get_text(strip=True).upper() not in ('HOME','홈'))
+    if ctx.enabled('category'):base['category']=' > '.join(n.get_text(' ',strip=True) for n in first['doc'].select('.xans-product-headcategory ol li a') if n.get_text(strip=True) and n.get_text(strip=True).upper() not in ('HOME','홈'))
     urls=detail_urls(first['doc'],first['url']) if ctx.enabled('detail_page') or ctx.enabled('main_image') or ctx.enabled('additional_images') else []
     if ctx.enabled('detail_page'):base['detail_page']=build_detail(ctx,urls,cache)
     wants=ctx.enabled('main_image') or ctx.enabled('additional_images')

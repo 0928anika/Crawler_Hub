@@ -1,6 +1,6 @@
 {
   "id": "soup_official",
-  "name": "숲",
+  "name": "숲(SOUP)",
   "category": "여성의류",
   "crawl_source": "공식 홈페이지",
   "script": "soup_official.py",
@@ -65,8 +65,9 @@
     }
   },
   "guide": {
-    "example": "SC1JK85",
+    "example": "SCWHCV3",
     "examples": [
+      "SCWHCV3",
       "SC1JK85"
     ],
     "pattern": "^.+$",
@@ -110,6 +111,12 @@
       "supported": true,
       "status": "conditional",
       "reason": "공식 색상별 ProductGroup/옵션 재고 조합에서 품절 포함 사이즈 수집."
+    },
+    "barcode": {
+      "label": "바코드",
+      "supported": false,
+      "status": "unsupported",
+      "reason": "독립 결과 컬럼 없음"
     },
     "price": {
       "label": "판매가",
@@ -164,7 +171,7 @@
     "상세페이지 HTML": "detail_page",
     "원본 상품명": null
   },
-  "code_hash": "bfc1ca872923345c7503b384d112297ac51a04fa4523a078184d050228950a1d",
+  "code_hash": "5416b907bcc5b7109b698aa8ce4b9ed33e0c8fb54ccd4439e30b00f6b79741c1",
   "hybrid_mapping": true,
   "additional_image_count": 5,
   "group_manual_pending": true,
