@@ -3,7 +3,7 @@ PORTAL_API_VERSION = 1
 
 검증 범위: 사용자 단독 크롤러(millet_crawler.py)에서 운영 확인된 URL·선택자·응답 키를 Crawler Hub SDK 규약으로 이식. 이 코드를 작성한 환경은 해당 사이트 접속이 차단되어 실사이트 실행은 미검증이며, SDK 계약·선택 항목 생략·표 재구성은 오프라인 fixture 테스트(tests/test_oberon_brands.py)로만 확인함.
 """
-REVISION = '2026-11-18-oberon-2'
+REVISION = '2026-12-07-millet-3-plain-notice-color'
 
 # ───────────────────────── 공통 도우미 (브랜드 파일마다 동일하게 포함) ─────────────────────────
 import hashlib
@@ -409,6 +409,10 @@ def color_of(code, field):
     return '', ''
 
 
+def norm_code(value):
+    return re.sub(r'[\s\-]+', '', str(value or '')).upper()
+
+
 def crawl(ctx):
     raw_input = re.sub(r'[\s\-]+', '', str(ctx.product_code)).upper()
     if not re.fullmatch(r'[A-Z0-9]{5,20}', raw_input):
@@ -438,7 +442,21 @@ def crawl(ctx):
                 spans = [s.get_text(strip=True) for s in doc.select('.item-detail-info .cate span')]
                 full_code = re.sub(r'[\s\-]+', '', spans[1] if len(spans) > 1 else '').upper()
                 rows = notice_rows(doc)
-                color_name, cc = color_of(full_code, dict(rows).get('색상', ''))
+                notice_color = dict(rows).get('색상', '')
+                color_name, cc = color_of(full_code, notice_color)
+                node = doc.select_one('.item-detail-info-name .name, h3.name')
+                full = node.get_text(' ', strip=True) if node else ''
+                if not full:
+                    og = doc.select_one('meta[property="og:title"]')
+                    full = (og.get('content') if og else '') or ''
+                if not cc and not re.search(r'\(\s*[A-Za-z0-9]+\s*\)', notice_color):
+                    # 2026-12-07 실페이지(27297 MXUXI90516): 고시 색상이 'BLACK'처럼 코드 없이 표시됨.
+                    # 상품명 끝 '_MXUXI905'(기본 품번) 또는 입력 기본 품번이 상세 품번 앞부분이면 나머지 1~3자를 색상코드로 사용.
+                    hints = [norm_code(h) for h in re.findall(r'[_\s]([A-Za-z0-9-]{5,20})\s*$', full)] + [raw_input]
+                    style_hint = next((h for h in hints if h and full_code.startswith(h) and re.fullmatch(r'[A-Z0-9]{1,3}', full_code[len(h):])), '')
+                    if style_hint:
+                        cc = full_code[len(style_hint):]
+                        color_name = notice_color.strip() if notice_color and ',' not in notice_color else ''
                 style = full_code[:-len(cc)] if cc else full_code
                 same = bool(full_code) and (raw_input in (style, full_code) or (raw_input.startswith(style) and len(raw_input) - len(style) <= 3)
                                              or (full_code.startswith(raw_input) and re.fullmatch(r'[A-Z0-9]{1,3}', full_code[len(raw_input):]) is not None))
@@ -458,11 +476,6 @@ def crawl(ctx):
                 color = color_entry(color_name, cc)
                 if color['label'] in emitted:
                     continue
-                node = doc.select_one('.item-detail-info-name .name, h3.name')
-                full = node.get_text(' ', strip=True) if node else ''
-                if not full:
-                    og = doc.select_one('meta[property="og:title"]')
-                    full = (og.get('content') if og else '') or ''
                 record = dict(product_code=style, product_name=clean_name(full, ALIASES, [style, full_code]), product_url=final,
                               color=color['label'], color_name=color['color_name'], color_code=color['color_code'], **{'원본 상품명': full})
                 if ctx.enabled('size'):

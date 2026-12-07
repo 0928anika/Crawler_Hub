@@ -65,11 +65,13 @@
   },
   "guide": {
     "pattern": "^[A-Za-z0-9-]{5,20}$",
-    "format": "기본 품번(예: MTSSB970) 또는 품번+색상코드(예: MTSSB97016)",
+    "format": "기본 품번(예: MXUXI905) 또는 품번+색상코드(예: MXUXI90516)",
     "notes": "기본 품번은 모든 색상, 색상코드까지 넣으면 그 색상만.",
     "method": "공식 검색(product_list.ajax) 후 상세 품번과 고시 색상코드로 정확히 대조.",
-    "example": "MTSSB970",
+    "example": "MXUXI905",
     "examples": [
+      "MXUXI905",
+      "MXUXI90516",
       "MTSSB970"
     ],
     "required_columns": [
@@ -80,7 +82,7 @@
     ],
     "validation_note": "입력 형식 검사이며 실제 상품 존재 확인은 실행 시 수행"
   },
-  "notes": "밀레 공식몰. 색상마다 상품 페이지가 따로 있고 상세 품번=품번+색상코드. 공식 컬러 칩(.color-items)으로 같은 품번의 다른 색상 페이지를 따라가며, 상품정보고시 색상 항목의 \"이름(코드)\"가 상세 품번 끝 코드와 일치할 때만 색상명 확정(불일치면 그 색상 실패, 추측 안 함). 색상 페이지 사진 = 그 색상 자동 매핑. 검증 범위: 사용자 단독 크롤러(millet_crawler.py)에서 운영 확인된 URL·선택자·응답 키를 Crawler Hub SDK 규약으로 이식. 이 코드를 작성한 환경은 해당 사이트 접속이 차단되어 실사이트 실행은 미검증이며, SDK 계약·선택 항목 생략·표 재구성은 오프라인 fixture 테스트(tests/test_oberon_brands.py)로만 확인함.",
+  "notes": "밀레 공식몰. 색상마다 상품 페이지가 따로 있고 상세 품번=품번+색상코드. 공식 컬러 칩(.color-items)으로 같은 품번의 다른 색상 페이지를 따라가며, 상품정보고시 색상 항목의 \"이름(코드)\"가 상세 품번 끝 코드와 일치할 때 색상명 확정(코드가 있는데 불일치면 그 색상 실패, 추측 안 함). 고시 색상이 코드 없이 \"BLACK\"처럼만 표시되면(2026-12-07 27297 MXUXI90516 확인) 상품명 끝 기본 품번(_MXUXI905) 또는 입력 기본 품번이 상세 품번 앞부분일 때 나머지를 색상코드로 사용. 색상 페이지 사진 = 그 색상 자동 매핑. 검증 범위: 사용자 단독 크롤러(millet_crawler.py)에서 운영 확인된 URL·선택자·응답 키를 Crawler Hub SDK 규약으로 이식. 이 코드를 작성한 환경은 해당 사이트 접속이 차단되어 실사이트 실행은 미검증이며, SDK 계약·선택 항목 생략·표 재구성은 오프라인 fixture 테스트(tests/test_oberon_brands.py)로만 확인함.",
   "interface": "portal_v1",
   "fields": {
     "product_code": {
@@ -112,6 +114,12 @@
       "supported": true,
       "status": "conditional",
       "reason": "공식 .size-choice 사이즈 전체(품절 포함)."
+    },
+    "barcode": {
+      "label": "바코드",
+      "supported": false,
+      "status": "unsupported",
+      "reason": "독립 결과 컬럼 없음"
     },
     "price": {
       "label": "판매가",
@@ -166,5 +174,5 @@
     "상세페이지 HTML": "detail_page",
     "원본 상품명": null
   },
-  "code_hash": "8220cedf9fd0b71973b7a4b1fbf2ebc9cdc80b740cc38c68cf9de8153deeb816"
+  "code_hash": "afaaa13fa9ea642c97d923b7574444e703c36a0435c7d8165c0dfc2a400f563c"
 }

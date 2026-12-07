@@ -448,6 +448,23 @@ class ThirdBatch(unittest.TestCase):
         self.assertIsNotNone(error)
         self.assertTrue(any('추측하지 않음' in f for f in failures))
 
+    def test_millet_real_page_notice_color_without_code(self):
+        # 2026-12-07 실페이지 27297(MXUXI90516): 고시 색상 'BLACK'(코드 없음), 상품명 끝 '_MXUXI905', 검색 카드엔 기본 품번만
+        module = load('millet_official')
+        site = 'https://www.millet.co.kr'
+        page = (ROOT / 'tests/fixtures/millet/27297.html').read_text(encoding='utf-8')
+        routes = {site + '/front/product/product_list.ajax': '<li><a href="/front/product/27297"><p>Q-듀랄루민 3단 135스틱세트_MXUXI905</p></a></li>',
+                  site + '/front/product/27297': page}
+        for code in ('MXUXI905', 'MXUXI90516'):
+            rows, failures, error, net = run(module, 'millet_official', code, ALL, routes)
+            self.assertIsNone(error, failures)
+            self.assertEqual([(r['품번'], r['상품명'], r['색상명'], r['색상코드'], r['사이즈'], r['판매가'], r['정상가']) for r in rows],
+                             [('MXUXI905', 'Q-듀랄루민 3단 135스틱세트', 'BLACK', '16', 'FRE', 49000, 79000)])
+            detail = rows[0]['상세페이지 HTML']
+            self.assertIn('old.millet.co.kr/data/goods_set/25ss/MXUXI905_d_01.jpg', detail)
+            self.assertIn('듀랄루민 6061', detail)
+            self.assertNotIn('/data/product/list/', detail)   # 추천상품 슬라이드 제외
+
     def test_fila_direct_handle_one_color_with_notice(self):
         module = load('fila_official')
         site = 'https://www.fila.co.kr'
