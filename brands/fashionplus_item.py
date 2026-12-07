@@ -3,7 +3,7 @@ import html,http.client,io,json,re,socket,time,hashlib,urllib.error,urllib.parse
 from bs4 import BeautifulSoup,NavigableString,Comment
 from PIL import Image,UnidentifiedImageError
 BASE='https://www.fashionplus.co.kr'
-REVISION='2026-11-27-fashionplus-item-8-category'
+REVISION='2026-12-07-fashionplus-item-9-notice'
 MAX_BYTES=10_000_000
 class CollectionError(RuntimeError):pass
 class MissingResource(CollectionError):pass
@@ -429,6 +429,25 @@ def detail(ctx,link,cache):
     return '<div style="width:100%;max-width:780px;margin:0 auto;text-align:center">'+markup+'</div>'
 
 
+def notice_section(doc):
+    """상품 페이지 '상품 정보 제공고시' 표 → 상세 HTML 하단 표. 상세페이지 필수 항목(2026-12-07 요청)."""
+    rows=[]
+    for section in doc.select('section'):
+        heading=section.find(['h4','h5'])
+        if not heading or '제공고시' not in heading.get_text().replace(' ',''):continue
+        for row in section.select('tr'):
+            th,td=row.find('th'),row.find('td')
+            if not th or not td:continue
+            key=th.get_text(' ',strip=True);value=re.sub(r'[ \t]{2,}',' ',td.get_text(' ',strip=True))
+            if key and value:rows.append((key,value))
+        if rows:break
+    if not rows:raise CollectionError('상품 정보 제공고시 표 없음(상세페이지 필수 항목)')
+    cell='border:1px solid #ddd;padding:8px 12px;text-align:left;font-size:13px;line-height:1.5'
+    body=''.join('<tr><th style="'+cell+';background:#f7f7f7;width:28%;font-weight:normal">'+html.escape(k)+'</th><td style="'+cell+'">'+html.escape(v)+'</td></tr>' for k,v in rows)
+    return ('<div style="width:100%;max-width:780px;margin:24px auto 0;text-align:left"><h3 style="font-size:16px;margin:0 0 10px">상품 정보 제공고시</h3>'
+            '<table style="width:100%;border-collapse:collapse">'+body+'</table></div>')
+
+
 FULL_CATEGORY=re.compile(r"fullCategory\s*:\s*'([^'\n]*)'")
 LEVEL_CATEGORY=re.compile(r"'([123])(?:st|nd|rd)_category_name'\s*:\s*'([^'\n]*)'")
 
@@ -488,7 +507,11 @@ def crawl(ctx):
             except CollectionError as exc:
                 if not sold_out:raise
                 ctx.log('전체 품절 상품 '+label+' 없음 → 생략: '+str(exc),'WARNING');return fallback
-        if ctx.enabled('detail_page'):record['detail_page']=soft(lambda:detail(ctx,link,cache),'상세 본문','')
+        if ctx.enabled('detail_page'):
+            body=soft(lambda:detail(ctx,link,cache),'상세 본문','')
+            notice=soft(lambda:notice_section(doc),'상품 정보 제공고시','')
+            record['detail_page']=body+notice
+            if notice:ctx.log('상세페이지 하단에 상품 정보 제공고시 표 추가','INFO')
         wants=ctx.enabled('main_image') or ctx.enabled('additional_images')
         photos=merge_photos(gallery(ctx,doc,cache),soft(lambda:detail_candidates(ctx,link,cache),'상세 상품컷',[]),cache) if wants else []
         if wants and not photos:raise CollectionError('갤러리·상세페이지 상품컷 수집 결과 없음')

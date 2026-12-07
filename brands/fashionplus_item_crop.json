@@ -126,6 +126,12 @@
       "status": "conditional",
       "reason": "공식 옵션 API(/fetch-option-data)의 색상-사이즈 조합. 모든 색상의 사이즈가 같을 때만 공통값(예: free), 다르면 빈칸."
     },
+    "barcode": {
+      "label": "바코드",
+      "supported": false,
+      "status": "unsupported",
+      "reason": "독립 결과 컬럼 없음"
+    },
     "price": {
       "label": "판매가",
       "supported": true,
@@ -190,5 +196,5 @@
     "크롭 좌표": null,
     "흰 여백 보충": null
   },
-  "code_hash": "912e8b619e678225f48d518d5f1b497444bafabdf903eab0fc5f097173e1561b"
+  "code_hash": "9fe124b76316d2ebb20af153001041cc10b868b06ce53b8d507b1c841c9cc5d7"
 }

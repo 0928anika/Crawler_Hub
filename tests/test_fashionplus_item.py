@@ -186,6 +186,12 @@ class FashionplusItemTests(unittest.TestCase):
   self.assertEqual((r['product_code'],r['상위품목ID'],r['하위품목ID'],r['판매상태']),('775951_ADB5NSK06690','440726475','440726476','품절'))
   self.assertTrue(r['main_image'].endswith('plg775951_ADB5NSK06690.jpg?RS=800x1072&AR=0'))
   self.assertEqual(len(r['additional_images'].split(',')),5);self.assertEqual(r['detail_page'],'')
+ def test_notice_table_from_real_page_is_required_in_detail(self):
+  # 2026-12-07 사용자 제공 실페이지 441991535: 상품 정보 제공고시 10항목
+  doc=c.BeautifulSoup((ROOT/'tests/fixtures/fashionplus_item/441991535.html').read_text(encoding='utf-8'),'html.parser')
+  text=c.BeautifulSoup(c.notice_section(doc),'html.parser').get_text(' | ',strip=True)
+  for value in ('소재 | 나일론45%,비스코스30%,모20%,케시미어5%','색상 | 베이지,네이비','치수 | FREE','제조자 | 주)제시엔코','제조국 | 중국','제조년월 | 2025년07월','A/S책임자와 전화번호 | 042 543 2733','반품지주소 | 대전 유성구 대정로 5 모다아울렛 대전점 여성관 제시뉴욕'):self.assertIn(value,text)
+  with self.assertRaisesRegex(c.CollectionError,'제공고시 표 없음'):c.notice_section(c.BeautifulSoup('<section><h5>상품 일반정보</h5><table><tr><th>상품번호</th><td>1</td></tr></table></section>','html.parser'))
  def test_child_of_multicolor_parent_keeps_photo_mapping_manual(self):
   folder=ROOT/'tests/fixtures/fashionplus_item';child=c.BeautifulSoup((folder/'446631639-child.html').read_text(encoding='utf-8'),'html.parser');parent=c.BeautifulSoup((folder/'446631636-parent.html').read_text(encoding='utf-8'),'html.parser');ctx=C(['main_image']);ctx.product_code='446631639'
   colors=[dict(color_name='베이지',color_code=''),dict(color_name='블랙',color_code='')]

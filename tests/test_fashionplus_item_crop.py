@@ -117,6 +117,8 @@ class FashionplusCrop(unittest.TestCase):
         self.assertEqual(r['원본 상품명'], '브리즈 마스크 REEGMKXBE1016_IC')
         self.assertEqual(sorted(c['color_name'] for c in r['_unmapped']['colors']), ['그레이', '네이비', '베이지'])
         self.assertNotIn('brandImagebar', r['상세페이지 HTML'])
+        self.assertIn('상품 정보 제공고시</h3>', r['상세페이지 HTML'])   # 상세 필수 고시 표
+        self.assertIn('REEGMKXBE1016_IC</td>', r['상세페이지 HTML'])
         self.assertNotIn('moda_banner', r['상세페이지 HTML'])
         self.assertTrue(all(not x['_unmapped'].get('preassigned_color_id') for x in rows))   # OCR 없이는 사전 매핑 없음
         self.assertFalse(any('RS=' in u for u in calls if 'product_img' in u))             # 리사이즈 아닌 원본 요청

@@ -31,7 +31,7 @@ from PIL import Image, ImageChops, ImageOps, UnidentifiedImageError
 
 from detail_store import excel_detail
 
-REVISION = '2026-11-20-fashionplus-crop-3'
+REVISION = '2026-12-07-fashionplus-crop-4-notice'
 BASE = 'https://www.fashionplus.co.kr'
 MAX_BYTES = 10_000_000
 MAX_IMAGE = 30_000_000
@@ -982,6 +982,26 @@ def read_category(doc):
     return ' > '.join(parts) or None
 
 
+
+def notice_section(doc):
+    """상품 페이지 '상품 정보 제공고시' 표 → 상세 HTML 하단 표. 상세페이지 필수 항목(2026-12-07 요청)."""
+    rows=[]
+    for section in doc.select('section'):
+        heading=section.find(['h4','h5'])
+        if not heading or '제공고시' not in heading.get_text().replace(' ',''):continue
+        for row in section.select('tr'):
+            th,td=row.find('th'),row.find('td')
+            if not th or not td:continue
+            key=th.get_text(' ',strip=True);value=re.sub(r'[ \t]{2,}',' ',td.get_text(' ',strip=True))
+            if key and value:rows.append((key,value))
+        if rows:break
+    if not rows:raise CollectionError('상품 정보 제공고시 표 없음(상세페이지 필수 항목)')
+    cell='border:1px solid #ddd;padding:8px 12px;text-align:left;font-size:13px;line-height:1.5'
+    body=''.join('<tr><th style="'+cell+';background:#f7f7f7;width:28%;font-weight:normal">'+html.escape(k)+'</th><td style="'+cell+'">'+html.escape(v)+'</td></tr>' for k,v in rows)
+    return ('<div style="width:100%;max-width:780px;margin:24px auto 0;text-align:left"><h3 style="font-size:16px;margin:0 0 10px">상품 정보 제공고시</h3>'
+            '<table style="width:100%;border-collapse:collapse">'+body+'</table></div>')
+
+
 def crawl(ctx):
     try:
         if not (ctx.enabled('main_image') or ctx.enabled('additional_images')):
@@ -1059,7 +1079,7 @@ def crawl(ctx):
                 if entry[5] in decided:
                     entry[1], entry[2] = decided[entry[5]]
         if ctx.enabled('detail_page'):
-            compact, overflow = excel_detail(detail(ctx, link, cache))
+            compact, overflow = excel_detail(detail(ctx, link, cache) + notice_section(doc))
             if overflow:
                 raise CollectionError('상세 HTML이 엑셀 한 셀 한도를 넘습니다(임의로 자르지 않음)')
             record['detail_page'] = compact
