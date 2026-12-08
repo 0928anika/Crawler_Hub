@@ -60,14 +60,14 @@
     }
   },
   "guide": {
-    "example": "BGFMTS901",
+    "example": "BGFWDW702",
     "examples": [
-      "BGFMTS901",
-      "BGFMTS901BK"
+      "BGFWDW702",
+      "BGFWDW702BK"
     ],
     "pattern": "^.+$",
     "format": "기본 품번 또는 공식 색상 포함 모델명",
-    "notes": "공식 스토어 품번 검색으로 색상별 상품을 모아 자동 매핑. 9자리=전 색상, 11자리=해당 색상. 한 상품 안 색상옵션(2종 택1)은 색상별 행, 사진 비움.",
+    "notes": "공식 스토어 품번 검색으로 색상별 상품을 모아 자동 매핑. 품절 옵션도 수집.",
     "method": "까스텔바작 공식 channelUid 및 공식 모델명 대조",
     "required_columns": [
       "품번"
@@ -76,7 +76,7 @@
     "validation_note": "실행 시 실제 검색 결과 확인"
   },
   "crawl_source": "네이버 공식 스토어",
-  "notes": "브라우저(Edge/Playwright) 없이 네이버 공개 JSON 직접 조회(검색 → 상품 API → 상세 본문 API). 9자리 품번은 전 색상, 11자리는 해당 색상만. 색상별 공식 모델명·고시 색상명으로 자동 매핑. 상세는 data-linkdata 원본 이미지 + 상품정보제공고시 표. 쿠팡 규격(500~5000px) 밖 사진 제외. 429/5xx는 5·15·40초 대기 재시도 후 중단. 회사망 SSL 인증서 오류 시 네이버 조회만 검증 생략.",
+  "notes": "기존 Chrome 원격 연결과 허용 창 방식 사용. 연결 허용 후 까스텔바작 공식스토어 탭을 사용하며 새 창을 생성하거나 기존 Chrome을 종료하지 않습니다. Playwright 필요. 색상별 공식 상품 모델명과 고시 색상명으로 사진 자동 매핑. 상세 원본 및 네이버 프록시 주소의 공식 원본 복원 지원. 고시·사이즈 원본 이미지 보존, 별도 생성 없음. 429는 Retry-After 존중 및 최대 2회 재시도, 계속 제한되면 중단.",
   "mapping_mode": "automatic",
   "image_mode": "url",
   "interface": "portal_v1",
@@ -169,5 +169,5 @@
     "추가이미지": "additional_images",
     "상세페이지 HTML": "detail_page"
   },
-  "code_hash": "e5c43dcace26af5a71f492adf81e55f52223bf420e3737e702c146152e231636"
+  "code_hash": "3c8f403db4e717bdae706eedd24d66d5705cba587b2b6f5958763c7f1de27129"
 }
