@@ -9,6 +9,13 @@ class C:
 class CastelbajacTests(unittest.TestCase):
  def setUp(self):
   p=ROOT/'tests/fixtures/castelbajac';self.product=json.loads((p/'13828048787.json').read_text(encoding='utf-8'));self.contents=json.loads((p/'contents.json').read_text(encoding='utf-8'))
+ def test_rendered_search_links_fallback_when_initial_state_is_empty(self):
+  from unittest.mock import Mock
+  page=Mock();page.url='https://brand.naver.com/castelbajac/search?q=BGFFJP004'
+  page.content.return_value='<script>window.__PRELOADED_STATE__='+json.dumps({'channel':{'brandUrl':c.STORE,'channelUid':c.CHANNEL_UID},'keywordSearch':{}})+';</script>'
+  page.locator.return_value.evaluate_all.return_value=['https://brand.naver.com/castelbajac/products/123456789','https://brand.naver.com/other/products/999999999']
+  with patch.object(c,'navigate'):
+   self.assertEqual(c.discover(C(),page,'BGFFJP004'),{'123456789':'https://brand.naver.com/castelbajac/products/123456789'})
  def test_model_boundary_and_color_sku(self):
   self.assertTrue(c.matches('BGFWDW702BK','BGFWDW702'));self.assertTrue(c.matches('BGFWDW702BK','BGFWDW702BK'));self.assertFalse(c.matches('BGFWDW7020BK','BGFWDW702'));self.assertFalse(c.matches('XBGFWDW702BK','BGFWDW702'))
  def test_official_single_color_name_code_and_soldout_sizes(self):
@@ -79,16 +86,15 @@ class CastelbajacTests(unittest.TestCase):
   with patch.object(c,'navigate_once',side_effect=go),patch.object(c,'pause'):
    self.assertEqual(c.load_product(C(),page,'url','1',True),({'id':1},{'renderContent':'body'}))
   self.assertEqual(page.attempts,2);self.assertEqual(page.listeners,[])
- def test_browser_restores_edge_execution_and_always_closes(self):
+ def test_existing_chrome_connection_never_launches_or_closes_browser(self):
   from unittest.mock import Mock
-  engine=Mock()
-  with self.assertRaisesRegex(RuntimeError,'simulated'):
-   with c.browser_session(C(),engine) as context:
-    self.assertIs(context,engine.chromium.launch.return_value.new_context.return_value)
-    raise RuntimeError('simulated')
-  engine.chromium.launch.assert_called_once_with(headless=True,channel='msedge')
-  engine.chromium.launch_persistent_context.assert_not_called()
-  engine.chromium.launch.return_value.close.assert_called_once()
+  engine=Mock();browser=engine.chromium.connect_over_cdp.return_value;context=Mock();browser.contexts=[context]
+  with patch.object(c,'chrome_endpoint',return_value='ws://127.0.0.1:9222/devtools/browser/test'):
+   with self.assertRaisesRegex(RuntimeError,'simulated'):
+    with c.browser_session(C(),engine) as actual:
+     self.assertIs(actual,context);raise RuntimeError('simulated')
+  engine.chromium.connect_over_cdp.assert_called_once()
+  engine.chromium.launch.assert_not_called();browser.close.assert_not_called();context.close.assert_not_called()
  def test_429_without_header_does_not_claim_server_provided_wait(self):
   from unittest.mock import Mock
   with patch.object(c,'pause'):

@@ -8,6 +8,8 @@ from contextlib import contextmanager
 import json
 import re
 import time
+import os,sys
+from pathlib import Path
 from email.utils import parsedate_to_datetime
 from urllib.parse import parse_qs,urlencode,urlsplit,urljoin,unquote
 from bs4 import BeautifulSoup
@@ -16,7 +18,7 @@ from crawler_rules import check_public_image,gallery_slots
 SITE='https://brand.naver.com'
 STORE='castelbajac'
 CHANNEL_UID='2sWDwtZKadOpe9nfngD2U'
-REVISION='2026-11-15-castelbajac-6-edge-restore'
+REVISION='2026-12-08-castelbajac-7-existing-chrome'
 
 def state_from(source):
     doc = BeautifulSoup(source,'html.parser')
@@ -161,7 +163,27 @@ def discover(ctx,page,code):
         visited.add(url);navigate(ctx,page,url);state=state_from(page.content())
         if (state.get('channel') or {}).get('channelUid')!=CHANNEL_UID:raise ValueError('공식 스토어 채널 불일치')
         data=state.get('keywordSearch') or {};rows=data.get('simpleProducts')
-        if str(data.get('keyword','')).upper()!=code or not isinstance(rows,list) or not isinstance(data.get('totalCount'),int):raise ValueError('공식 검색 응답 형식 확인 실패')
+        if str(data.get('keyword','')).upper()!=code or not isinstance(rows,list) or not isinstance(data.get('totalCount'),int):
+            # CSR search can leave the initial inline state empty or stale.
+            # Read declared product links, then verify each actual product model.
+            ctx.log('초기 검색 데이터 형식이 달라 화면의 공식 상품 링크를 확인합니다.','INFO')
+            visible={}
+            for attempt in range(40):
+                ctx.checkpoint()
+                current=urlsplit(page.url)
+                if current.hostname!='brand.naver.com' or current.path.rstrip('/')!='/'+STORE+'/search' or parse_qs(current.query).get('q')!=[code]:
+                    raise ValueError('공식 품번 검색 화면 주소 불일치')
+                for href in page.locator('a[href]').evaluate_all('(ns)=>ns.map(n=>n.href)'):
+                    parsed=urlsplit(href)
+                    match=re.fullmatch('/'+STORE+r'/products/([0-9]+)/?',parsed.path)
+                    if parsed.hostname=='brand.naver.com' and match:
+                        visible[match[1]]=SITE+'/'+STORE+'/products/'+match[1]
+                if visible:break
+                page.wait_for_timeout(250)
+            if not visible:raise ValueError('검색 화면에서 상품 링크를 확인하지 못했습니다. 검색 결과 미로딩·접근 제한 여부 확인 필요: '+code)
+            if len(visible)>80:raise ValueError('화면 검색 후보 80개 초과: 검색 범위 확인 필요')
+            ctx.log('공식 검색 화면 후보 '+str(len(visible))+'개: 상세 모델명으로 요청 품번을 다시 확인합니다.','INFO')
+            return visible
         total=data['totalCount']
         for row in rows:
             number=str(row.get('id') or '')
@@ -283,13 +305,24 @@ def regular_price(ctx,product):
     ctx.log('공식 독립 정상가 없음: 빈칸','INFO');return None
 
 
+def chrome_endpoint():
+    profile=Path(os.environ.get('LOCALAPPDATA',str(Path.home())))/'Google/Chrome/User Data' if sys.platform=='win32' else Path.home()/'Library/Application Support/Google/Chrome' if sys.platform=='darwin' else Path.home()/'.config/google-chrome'
+    try:
+        lines=(profile/'DevToolsActivePort').read_text(encoding='utf-8').splitlines()
+        port=int(lines[0]);path=lines[1].strip()
+        if 1<=port<=65535 and re.fullmatch(r'/devtools/browser/[A-Za-z0-9-]+',path):return 'ws://127.0.0.1:'+str(port)+path
+    except (OSError,ValueError,IndexError):pass
+    raise ValueError('기존 Chrome 연결 설정 필요: Chrome의 chrome://inspect/#remote-debugging에서 연결 허용을 켜주세요. 새 Edge나 Chrome 창은 열지 않습니다.')
+
+
 @contextmanager
 def browser_session(ctx,engine):
-    ctx.log('까스텔바작 '+REVISION+' / Edge 실행 (기존 성공 방식)','INFO')
-    try:browser=engine.chromium.launch(headless=True,channel='msedge')
-    except Exception as exc:raise ValueError('Microsoft Edge 실행 실패: '+str(exc)) from exc
-    try:yield browser.new_context()
-    finally:browser.close()
+    endpoint=chrome_endpoint()
+    ctx.log('까스텔바작 '+REVISION+' / 기존 Chrome 연결: Chrome에 표시되는 허용 버튼을 눌러주세요.','INFO')
+    browser=engine.chromium.connect_over_cdp(endpoint,timeout=300000)
+    if not browser.contexts:raise ValueError('연결된 Chrome 기본 세션이 없습니다.')
+    # Playwright driver shutdown disconnects; never close the user's browser.
+    yield browser.contexts[0]
 
 
 def crawl(ctx):
@@ -300,22 +333,17 @@ def crawl(ctx):
     try:
         with sync_playwright() as engine:
             with browser_session(ctx,engine) as browser:
-                page=browser.pages[0] if browser.pages else browser.new_page();page.set_default_timeout(15000)
-                def route(request):
-                    parsed=urlsplit(request.request.url);path=parsed.path
-                    if request.request.resource_type in ('image','media','font'):return request.abort()
-                    if parsed.hostname=='brand.naver.com' and path.startswith('/n/'):
-                        main=bool(re.fullmatch(r'/n/v2/channels/[^/]+/products/\d+',path))
-                        content=ctx.enabled('detail_page') and '/products/' in path and '/contents/' in path
-                        if not main and not content:return request.abort()
-                    return request.continue_()
-                page.route('**/*',route);ctx.stage('까스텔바작 공식 품번 검색: '+code)
+                page=next((p for p in browser.pages if urlsplit(p.url).hostname=='brand.naver.com' and (urlsplit(p.url).path.rstrip('/')=='/'+STORE or urlsplit(p.url).path.startswith('/'+STORE+'/'))),None)
+                if page is None:raise ValueError('연결된 Chrome에서 까스텔바작 공식스토어 탭을 먼저 열어주세요. 다른 탭은 변경하지 않습니다.')
+                ctx.stage('까스텔바작 공식 품번 검색: '+code)
                 links=discover(ctx,page,code)
                 for number,url in links.items():
                     try:
                         ctx.stage('공식 색상별 상품 조회: '+number)
                         product,contents=load_product(ctx,page,url,number,ctx.enabled('detail_page'));model=model_of(product)
-                        if str(product.get('id'))!=number or (product.get('channel') or {}).get('channelUid')!=CHANNEL_UID or not matches(model,code):raise ValueError('공식 상품번호·스토어·품번 불일치')
+                        if str(product.get('id'))!=number or (product.get('channel') or {}).get('channelUid')!=CHANNEL_UID:raise ValueError('공식 상품번호·스토어 불일치')
+                        if not matches(model,code):
+                            ctx.log('다른 품번 검색 후보 제외: '+number+' / '+model,'INFO');continue
                         color=color_info(product,code)
                         record=dict(product_code=code,product_name=product_name(str(product.get('name') or ''),model),product_url=url,**color)
                         if ctx.enabled('size'):record['size']=sizes(product)
