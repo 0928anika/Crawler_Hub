@@ -1,0 +1,187 @@
+{
+  "id": "westwood_official_url_crop",
+  "name": "웨스트우드",
+  "category": "아웃도어",
+  "crawl_source": "공식 홈페이지 URL 크롭",
+  "script": "westwood_official_url_crop.py",
+  "execution_level": 1,
+  "mapping_mode": "manual",
+  "image_mode": "url",
+  "additional_image_count": 5,
+  "image_color_mapping": "manual",
+  "official_color_codes": true,
+  "output_headers": [
+    "품번",
+    "상품명",
+    "색상",
+    "상품 링크",
+    "색상명",
+    "색상코드",
+    "사이즈",
+    "판매가",
+    "정상가",
+    "카테고리",
+    "대표이미지",
+    "추가이미지",
+    "상세페이지",
+    "원본 상품명",
+    "OCR 텍스트",
+    "크롭 원본 이미지",
+    "크롭 좌표",
+    "상세 원본 이미지",
+    "상세 영역 좌표",
+    "원본 권리안내"
+  ],
+  "extensions": [],
+  "capabilities": {
+    "size": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "공개 option_stock_data의 공식 색상-사이즈 조합. 품절/비노출 옵션도 포함하고 앞자리 0을 유지합니다. 전 색상의 사이즈가 동일한 경우 쉼표 구분으로 수집하며 서로 다른 경우 임의 통합하지 않습니다."
+    },
+    "price": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 옵션의 현재 option_price가 모든 색상·사이즈에서 동일한 경우 KRW 숫자로 수집합니다. 옵션별 차이가 있으면 빈 값과 경고로 구분합니다."
+    },
+    "category": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 상품 페이지의 카테고리 경로를 수집합니다. 사이트가 배정한 기획전/프로모션 분류일 수 있으며 관리자 분류 아웃도어와는 별개입니다."
+    },
+    "main_image": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "제품 전용 통이미지에서 모델컷을 제외한 개별 컷을 원본 좌표 기반 HTTPS 크롭 URL로 제공합니다."
+    },
+    "additional_images": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "기존 색상 매핑의 추가 이미지 순서 및 슬롯 규칙을 사용하며 URL로 출력합니다."
+    },
+    "detail_page": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "색상명·상품사진 → 제품 세부이미지 → 상품 정보·사이즈 영역의 크롭 URL을 원본 순서대로 HTML에 배치합니다."
+    },
+    "regular_price": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 상품의 소비자가 #span_product_price_custom 또는 product_custom. 미표시·0·파싱 실패는 빈칸, 판매가로 대체하지 않음."
+    }
+  },
+  "guide": {
+    "example": "WO3MTJW211",
+    "examples": [
+      "WQ1MCJP211",
+      "WQ1MCJW203",
+      "WO3MTJW211",
+      "WO1MTJW229"
+    ],
+    "pattern": "^[A-Za-z0-9]{7,20}$",
+    "format": "색상코드가 없는 기본 품번",
+    "required_columns": [
+      "품번"
+    ],
+    "notes": "Windows OCR의 색상 인식 결과를 웹에서 확인·수정하세요. OCR 사용 불가/인식 불확실 시 수동 매핑으로 유지합니다.",
+    "method": "공식 품번 검색 → 제품 전용 원본 구조 검사 → 모델컷 제외 → 기존 OCR 색상 매핑 → 원본 좌표 기반 URL 크롭",
+    "invalid_examples": [
+      "공백",
+      "WO3MTJW211_1B"
+    ],
+    "validation_note": "형식 검사이며 상품 존재 및 모델 미포함 제품 전용 원본 구조는 실행 시 확인합니다."
+  },
+  "notes": "제품 전용 통이미지 좌표를 wsrv.nl URL로 출력합니다. OCR 임시 파일은 작업 후 삭제합니다. 원본 URL·좌표·권리안내를 엑셀에 보존합니다.",
+  "interface": "portal_v1",
+  "fields": {
+    "product_code": {
+      "label": "품번",
+      "supported": true,
+      "status": "conditional",
+      "reason": "출력 컬럼 지원 · 상품별 누락 가능"
+    },
+    "product_name": {
+      "label": "상품명",
+      "supported": true,
+      "status": "conditional",
+      "reason": "출력 컬럼 지원 · 상품별 누락 가능"
+    },
+    "color": {
+      "label": "색상",
+      "supported": true,
+      "status": "conditional",
+      "reason": "출력 컬럼 지원 · 상품별 누락 가능"
+    },
+    "product_url": {
+      "label": "상품 링크",
+      "supported": true,
+      "status": "conditional",
+      "reason": "출력 컬럼 지원 · 상품별 누락 가능"
+    },
+    "size": {
+      "label": "사이즈",
+      "supported": true,
+      "status": "conditional",
+      "reason": "공개 option_stock_data의 공식 색상-사이즈 조합. 품절/비노출 옵션도 포함하고 앞자리 0을 유지합니다. 전 색상의 사이즈가 동일한 경우 쉼표 구분으로 수집하며 서로 다른 경우 임의 통합하지 않습니다."
+    },
+    "price": {
+      "label": "판매가",
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 옵션의 현재 option_price가 모든 색상·사이즈에서 동일한 경우 KRW 숫자로 수집합니다. 옵션별 차이가 있으면 빈 값과 경고로 구분합니다."
+    },
+    "category": {
+      "label": "카테고리",
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 상품 페이지의 카테고리 경로를 수집합니다. 사이트가 배정한 기획전/프로모션 분류일 수 있으며 관리자 분류 아웃도어와는 별개입니다."
+    },
+    "main_image": {
+      "label": "대표이미지",
+      "supported": true,
+      "status": "conditional",
+      "reason": "제품 전용 통이미지에서 모델컷을 제외한 개별 컷을 원본 좌표 기반 HTTPS 크롭 URL로 제공합니다."
+    },
+    "additional_images": {
+      "label": "추가이미지",
+      "supported": true,
+      "status": "conditional",
+      "reason": "기존 색상 매핑의 추가 이미지 순서 및 슬롯 규칙을 사용하며 URL로 출력합니다."
+    },
+    "detail_page": {
+      "label": "상세페이지",
+      "supported": true,
+      "status": "conditional",
+      "reason": "색상명·상품사진 → 제품 세부이미지 → 상품 정보·사이즈 영역의 크롭 URL을 원본 순서대로 HTML에 배치합니다."
+    },
+    "regular_price": {
+      "label": "정상가",
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 상품의 소비자가 #span_product_price_custom 또는 product_custom. 미표시·0·파싱 실패는 빈칸, 판매가로 대체하지 않음."
+    }
+  },
+  "column_fields": {
+    "품번": "product_code",
+    "상품명": "product_name",
+    "색상": "color",
+    "상품 링크": "product_url",
+    "색상명": "color",
+    "색상코드": "color",
+    "사이즈": "size",
+    "판매가": "price",
+    "카테고리": "category",
+    "대표이미지": "main_image",
+    "추가이미지": "additional_images",
+    "상세페이지": "detail_page",
+    "원본 상품명": null,
+    "OCR 텍스트": null,
+    "크롭 원본 이미지": null,
+    "크롭 좌표": null,
+    "상세 원본 이미지": null,
+    "상세 영역 좌표": null,
+    "원본 권리안내": null,
+    "정상가": "regular_price"
+  },
+  "code_hash": "19fe0fbb63c3c11487ecc535bdbc046a1deae02ea95ec0b2847a38b74f7d2797"
+}
