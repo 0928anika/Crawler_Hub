@@ -23,6 +23,10 @@ def image(url, **kw):
     return dict(status='accessible', data=out.getvalue(), width=1000, height=1000, format='JPEG', reasons=[], warnings=[], url=url, final_url=url)
 
 
+# 2026-12-08 실조회 /layout/bootstrap 일부(004 = KIDS)
+TREE = [('004000000000', 'KIDS'), ('004001000000', 'TOPS'), ('004001006000', '티셔츠 '), ('004005000000', 'KNIT'), ('004005001000', '풀오버')]
+
+
 class Ctx:
     def __init__(self, code='QAMT16661'):
         self.product_code, self.rows, self.fails, self.logs = code, [], [], []
@@ -37,10 +41,13 @@ class Ctx:
 
 class BenettonKidsTests(unittest.TestCase):
     def run_crawl(self, search=SEARCH, code='QAMT16661'):
+        b.CATEGORY_TREE = None
         calls = []
 
         def fetch(ctx, url, payload=None):
             calls.append((url, payload))
+            if url.endswith('/layout/bootstrap'):
+                return json.dumps({'category': {'result': [{'cate_code': c, 'code_name': n, 'shop_div_code': 'B'} for c, n in TREE]}}).encode()
             if url.endswith('/search/product'):
                 return json.dumps(search).encode()
             if url.endswith('068033'):
@@ -59,7 +66,7 @@ class BenettonKidsTests(unittest.TestCase):
         self.assertTrue(any(u.endswith('068013') for u, _ in calls) and any(u.endswith('068004') for u, _ in calls))
         row = ctx.rows[0]
         self.assertEqual((row['product_code'], row['product_name'], row['color'], row['color_code'], row['size'], row['price'], row['regular_price'], row['category']),
-                         ('QAMT16661', '스트릿 플리스 후디', '네이비', 'NY', '110,120,130,140,150,160', 48300, 69000, 'KIDS > KNIT > 풀오버'))
+                         ('QAMT16661', '스트릿 플리스 후디', '네이비', 'NY', '110,120,130,140,150,160', 48300, 69000, 'KIDS > TOPS > 티셔츠'))  # 상품 c_category 기준(categoryName 변수 아님)
         self.assertTrue(row['main_image'].endswith('/PARTS/KO/26F/QAMT16661NY_PB_E0.jpg'))
         for text in ('상품정보 제공 고시', '더수인터내셔날', '실측사이즈', '가슴둘레', '112.4', 'QAMT16661NY_PM_D4.jpg'):
             self.assertIn(text, row['detail_page'])

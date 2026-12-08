@@ -12,7 +12,7 @@ from crawler_rules import check_public_image, validate_gallery_image, gallery_sl
 
 SITE='https://benettonmall.com'
 SHOP='O'  # 베네통키즈: 공식몰 shopcode/brand O, 상품 shop_div_code O (2026-12-07 QAMT16661 확인. 성인 베네통은 B)
-REVISION='2026-12-07-benetton-kids-1'
+REVISION='2026-12-08-benetton-kids-2'
 HOSTS={'benettonmall.com','www.benettonmall.com'}
 
 
@@ -30,6 +30,37 @@ def fetch(ctx,url,payload=None):
         except (HTTPError,URLError,TimeoutError,OSError) as exc:
             if attempt:raise ValueError('공식 조회 실패: '+url+' / '+str(exc)) from exc
             ctx.log('공식 조회 재시도: '+str(exc),'WARNING')
+
+
+CATEGORY_TREE=None
+
+
+def category_tree(ctx):
+    """공식 카테고리 트리(/layout/bootstrap) cate_code → 이름. 키즈 상품 c_category(004…)는 이 트리의 004=KIDS 아래."""
+    global CATEGORY_TREE
+    if CATEGORY_TREE is None:
+        names={}
+        try:
+            for item in json.loads(fetch(ctx,SITE+'/layout/bootstrap',{}))['category']['result']:
+                code,name=str(item.get('cate_code') or ''),str(item.get('code_name') or '').strip()
+                if code and name and (code not in names or item.get('shop_div_code')=='B'):names[code]=name
+        except (ValueError,KeyError,TypeError) as exc:
+            ctx.log('공식 카테고리 트리 확인 실패: '+str(exc),'WARNING')
+            return {}
+        CATEGORY_TREE=names
+    return CATEGORY_TREE
+
+
+def product_category(ctx,data):
+    """상품 자신의 c_category(예: 004001006000 → KIDS > TOPS > 티셔츠).
+    페이지의 categoryName 변수는 마지막으로 본 목록 기준(쿠키)이라 상품과 무관 → 사용하지 않음."""
+    code=str(data.get('c_category') or '').strip()
+    if not re.fullmatch(r'\d{12}',code):return ''
+    tree=category_tree(ctx);trail=[]
+    for level in (code[:3]+'0'*9,code[:6]+'0'*6,code[:9]+'000',code):
+        name=tree.get(level)
+        if name and name not in trail:trail.append(name)
+    return ' > '.join(trail)
 
 
 def inline_json(doc,name):
@@ -205,8 +236,8 @@ def crawl(ctx):
             if ctx.enabled('price'):record['price']=money(ctx,data.get('sellprice'),'판매가')
             if ctx.enabled('regular_price'):record['regular_price']=money(ctx,data.get('consumerprice'),'정상가')
             if ctx.enabled('category'):
-                try:record['category']=' > '.join(v for v in inline_json(doc,'categoryName') if v)
-                except ValueError:record['category']='';ctx.log('공식 카테고리 확인 불가: 빈칸','WARNING')
+                record['category']=product_category(ctx,data)
+                if not record['category']:ctx.log('공식 카테고리(c_category) 확인 불가: 빈칸 '+code,'WARNING')
             cache={}
             if ctx.enabled('main_image') or ctx.enabled('additional_images'):
                 main,extra=gallery(ctx,doc,data,cache)
