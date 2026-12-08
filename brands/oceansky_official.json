@@ -1,0 +1,181 @@
+{
+  "id": "oceansky_official",
+  "name": "오션스카이",
+  "category": "주니어 의류",
+  "crawl_source": "공식 홈페이지",
+  "script": "oceansky_official.py",
+  "execution_level": 1,
+  "interface": "portal_v1",
+  "mapping_mode": "manual",
+  "image_mode": "url",
+  "hybrid_mapping": true,
+  "image_color_mapping": "hybrid",
+  "official_color_codes": true,
+  "output_headers": [
+    "품번",
+    "상품명",
+    "색상",
+    "상품 링크",
+    "색상명",
+    "색상코드",
+    "사이즈",
+    "판매가",
+    "정상가",
+    "카테고리",
+    "대표이미지",
+    "추가이미지",
+    "상세페이지 HTML",
+    "원본 상품명",
+    "공식 상품코드",
+    "색상별 사이즈 재고"
+  ],
+  "extensions": [],
+  "capabilities": {
+    "size": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "option_stock_data 색상·사이즈 옵션(품절·숨김 포함, 옵션 순서는 이름으로 구분). 색상별 재고는 별도 열."
+    },
+    "price": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "#span_product_price_sale 우선, 없으면 #span_product_price_text·product_price."
+    },
+    "regular_price": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 소비자가 #span_product_price_custom 또는 product_custom(regular_price cafe24 프로필). 미표시·0·형식오류는 빈칸, 판매가로 대체하지 않음."
+    },
+    "category": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "상품 페이지 .xans-product-headcategory 경로. 2026-12-08 확인 시 경로 표시가 없어 대부분 빈칸."
+    },
+    "main_image": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 갤러리(og:image big 원본·상품 이미지·추가 이미지 extra/big). 공개 접근·500px·비율 1.8·글자 검사. 색상별 상품이 각각 한 색상이므로 자동 완료(사진은 그 색상 상품의 갤러리)."
+    },
+    "additional_images": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 갤러리(og:image big 원본·상품 이미지·추가 이미지 extra/big). 공개 접근·500px·비율 1.8·글자 검사. 색상별 상품이 각각 한 색상이므로 자동 완료(사진은 그 색상 상품의 갤러리)."
+    },
+    "detail_page": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "상세 본문 이미지(공통 배너·배송 안내 제외) + 상품정보제공고시(#desctable, 있을 때). 상세 통이미지는 사진 후보에서 제외(비율 1.8 초과)."
+    }
+  },
+  "guide": {
+    "example": "FFJG5174",
+    "examples": [
+      "FFJG5174"
+    ],
+    "pattern": "^(?:[A-Za-z0-9-]{3,20}|[0-9]{1,7}|https?://\\S+)$",
+    "format": "스타일 품번(예: FFJG5174) 또는 전체 코드·상품번호·상품 URL",
+    "notes": "색상별 상품이 각각 한 색상이므로 자동 완료(사진은 그 색상 상품의 갤러리).",
+    "method": "공식 검색(스타일 8자리) 후 상품명 끝 코드로 대조. 색상마다 별도 상품을 모아 색상별 행 생성.",
+    "required_columns": [
+      "품번"
+    ],
+    "invalid_examples": [
+      ""
+    ],
+    "validation_note": "입력 형식 검사이며 실제 상품 존재 확인은 실행 시 수행"
+  },
+  "notes": "오션스카이 주니어 공식몰(oceansky.kr, Cafe24) — 색상별 상품을 스타일 품번으로 모아 자동 수집(혼합 매핑 브랜드).  2026-12-08 실사이트 확인(브라우저): - 상품명 끝 공식 코드 = 스타일 8자리 + 시즌 1자리 + 색상 2자리(FFJG5174 + D + 09). 색상마다 별도 상품   (FFJG5174D09 DGREY, FFJG5174D08 BROWN — 각 상품 색상 옵션 1개). - 검색: 전체 코드(FFJG5174D09)로는 결과가 없고 스타일(FFJG5174)로 찾아짐 → 스타일로 검색 후 상품명 코드로 대조.   입력이 스타일이면 그 스타일 전 색상, 전체 코드면 그 색상만. - 출력: 품번 = 스타일(FFJG5174), 색상코드 = 나머지(D09), 공식 상품코드 열 = 전체 코드. - 사진: og:image(big 원본) + 추가 이미지(extra/small → extra/big). 상세: 두 번째 .xans-product-additional(cont2)의   gsgmcorp.diskn.com 본문 이미지(FFJG5174D09_01~04.jpg), 공통 상단 배너(/TOP/os_top.jpg) 제외. 고시 표 없음.",
+  "fields": {
+    "product_code": {
+      "label": "품번",
+      "supported": true,
+      "status": "conditional",
+      "reason": "출력 컬럼 지원 · 상품별 누락 가능"
+    },
+    "product_name": {
+      "label": "상품명",
+      "supported": true,
+      "status": "conditional",
+      "reason": "출력 컬럼 지원 · 상품별 누락 가능"
+    },
+    "color": {
+      "label": "색상",
+      "supported": true,
+      "status": "conditional",
+      "reason": "출력 컬럼 지원 · 상품별 누락 가능"
+    },
+    "product_url": {
+      "label": "상품 링크",
+      "supported": true,
+      "status": "conditional",
+      "reason": "출력 컬럼 지원 · 상품별 누락 가능"
+    },
+    "size": {
+      "label": "사이즈",
+      "supported": true,
+      "status": "conditional",
+      "reason": "option_stock_data 색상·사이즈 옵션(품절·숨김 포함, 옵션 순서는 이름으로 구분). 색상별 재고는 별도 열."
+    },
+    "barcode": {
+      "label": "바코드",
+      "supported": false,
+      "status": "unsupported",
+      "reason": "독립 결과 컬럼 없음"
+    },
+    "price": {
+      "label": "판매가",
+      "supported": true,
+      "status": "conditional",
+      "reason": "#span_product_price_sale 우선, 없으면 #span_product_price_text·product_price."
+    },
+    "regular_price": {
+      "label": "정상가",
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 소비자가 #span_product_price_custom 또는 product_custom(regular_price cafe24 프로필). 미표시·0·형식오류는 빈칸, 판매가로 대체하지 않음."
+    },
+    "category": {
+      "label": "카테고리",
+      "supported": true,
+      "status": "conditional",
+      "reason": "상품 페이지 .xans-product-headcategory 경로. 2026-12-08 확인 시 경로 표시가 없어 대부분 빈칸."
+    },
+    "main_image": {
+      "label": "대표이미지",
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 갤러리(og:image big 원본·상품 이미지·추가 이미지 extra/big). 공개 접근·500px·비율 1.8·글자 검사. 색상별 상품이 각각 한 색상이므로 자동 완료(사진은 그 색상 상품의 갤러리)."
+    },
+    "additional_images": {
+      "label": "추가이미지",
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 갤러리(og:image big 원본·상품 이미지·추가 이미지 extra/big). 공개 접근·500px·비율 1.8·글자 검사. 색상별 상품이 각각 한 색상이므로 자동 완료(사진은 그 색상 상품의 갤러리)."
+    },
+    "detail_page": {
+      "label": "상세페이지",
+      "supported": true,
+      "status": "conditional",
+      "reason": "상세 본문 이미지(공통 배너·배송 안내 제외) + 상품정보제공고시(#desctable, 있을 때). 상세 통이미지는 사진 후보에서 제외(비율 1.8 초과)."
+    }
+  },
+  "column_fields": {
+    "품번": "product_code",
+    "상품명": "product_name",
+    "색상": "color",
+    "상품 링크": "product_url",
+    "색상명": "color",
+    "색상코드": "color",
+    "사이즈": "size",
+    "판매가": "price",
+    "정상가": "regular_price",
+    "카테고리": "category",
+    "대표이미지": "main_image",
+    "추가이미지": "additional_images",
+    "상세페이지 HTML": "detail_page",
+    "원본 상품명": null,
+    "공식 상품코드": null,
+    "색상별 사이즈 재고": null
+  },
+  "code_hash": "c995f2cf6ed3b5865103a3cd6e5ed3ceee8e688ec2cb784e6905ab40a5a620ea"
+}

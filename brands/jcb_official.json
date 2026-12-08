@@ -1,0 +1,181 @@
+{
+  "id": "jcb_official",
+  "name": "제이씨비(JCB)",
+  "category": "주니어 의류",
+  "crawl_source": "공식 홈페이지",
+  "script": "jcb_official.py",
+  "execution_level": 1,
+  "interface": "portal_v1",
+  "mapping_mode": "manual",
+  "image_mode": "url",
+  "hybrid_mapping": true,
+  "image_color_mapping": "hybrid",
+  "official_color_codes": false,
+  "output_headers": [
+    "품번",
+    "상품명",
+    "색상",
+    "상품 링크",
+    "색상명",
+    "색상코드",
+    "사이즈",
+    "판매가",
+    "정상가",
+    "카테고리",
+    "대표이미지",
+    "추가이미지",
+    "상세페이지 HTML",
+    "원본 상품명",
+    "공식 상품코드",
+    "색상별 사이즈 재고"
+  ],
+  "extensions": [],
+  "capabilities": {
+    "size": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "option_stock_data 색상·사이즈 옵션(품절·숨김 포함, 옵션 순서는 이름으로 구분). 색상별 재고는 별도 열."
+    },
+    "price": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "#span_product_price_sale 우선, 없으면 #span_product_price_text·product_price."
+    },
+    "regular_price": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 소비자가 #span_product_price_custom 또는 product_custom(regular_price cafe24 프로필). 미표시·0·형식오류는 빈칸, 판매가로 대체하지 않음."
+    },
+    "category": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "상품 페이지 .xans-product-headcategory 경로. 2026-12-08 확인 시 경로 표시가 없어 대부분 빈칸."
+    },
+    "main_image": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 갤러리(og:image big 원본·상품 이미지·추가 이미지 extra/big). 공개 접근·500px·비율 1.8·글자 검사. 한 상품 한 색상이면 자동 완료, 여러 색상(BLACK·D/GREY 등)이면 그 상품 사진 전체를 수동 매핑."
+    },
+    "additional_images": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 갤러리(og:image big 원본·상품 이미지·추가 이미지 extra/big). 공개 접근·500px·비율 1.8·글자 검사. 한 상품 한 색상이면 자동 완료, 여러 색상(BLACK·D/GREY 등)이면 그 상품 사진 전체를 수동 매핑."
+    },
+    "detail_page": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "상세 본문 이미지(공통 배너·배송 안내 제외) + 상품정보제공고시(#desctable, 있을 때). 상세 통이미지는 사진 후보에서 제외(비율 1.8 초과)."
+    }
+  },
+  "guide": {
+    "example": "JBK8A701",
+    "examples": [
+      "JBK8A701"
+    ],
+    "pattern": "^(?:[A-Za-z0-9-]{3,20}|[0-9]{1,7}|https?://\\S+)$",
+    "format": "상품명 끝 품번(예: JBK8A701) 또는 상품번호·상품 URL",
+    "notes": "한 상품 한 색상이면 자동 완료, 여러 색상(BLACK·D/GREY 등)이면 그 상품 사진 전체를 수동 매핑.",
+    "method": "공식 검색(/product/search.html?keyword=품번) 후 상품명의 품번이 정확히 같은 상품만.",
+    "required_columns": [
+      "품번"
+    ],
+    "invalid_examples": [
+      ""
+    ],
+    "validation_note": "입력 형식 검사이며 실제 상품 존재 확인은 실행 시 수행"
+  },
+  "notes": "제이씨비 공식몰(jcbjuniors.co.kr, Cafe24) — 한 상품 한 색상은 자동, 여러 색상은 수동 매핑(혼합).  2026-12-08 실사이트 확인(브라우저): - 품번 = 상품명 끝 코드(예: 그래피티 특기모 맨투맨 티셔츠 JBK8A701). 검색 /product/search.html?keyword=품번 → 상품명 품번 재대조. - 색상·사이즈: option_stock_data COLOR#$%SIZE(BLACK-11, D/GREY-13). 여러 색상 상품이 많고 옵션 link_image 없음 → 그 상품 사진 전체를 수동 매핑 후보로. - 사진: og:image·.xans-product-image(big) + 추가 이미지(extra/small → extra/big). 상세 #prdDetail 본문(NNEditor JBK8A701-1.jpg 등, 780px 폭 통이미지). - #prdDetail 밖 Cafe24 기본 사이즈 환산표(의류·신발 국가별)는 상품 정보가 아니어서 넣지 않음. 카테고리·고시 표 없음.",
+  "fields": {
+    "product_code": {
+      "label": "품번",
+      "supported": true,
+      "status": "conditional",
+      "reason": "출력 컬럼 지원 · 상품별 누락 가능"
+    },
+    "product_name": {
+      "label": "상품명",
+      "supported": true,
+      "status": "conditional",
+      "reason": "출력 컬럼 지원 · 상품별 누락 가능"
+    },
+    "color": {
+      "label": "색상",
+      "supported": true,
+      "status": "conditional",
+      "reason": "출력 컬럼 지원 · 상품별 누락 가능"
+    },
+    "product_url": {
+      "label": "상품 링크",
+      "supported": true,
+      "status": "conditional",
+      "reason": "출력 컬럼 지원 · 상품별 누락 가능"
+    },
+    "size": {
+      "label": "사이즈",
+      "supported": true,
+      "status": "conditional",
+      "reason": "option_stock_data 색상·사이즈 옵션(품절·숨김 포함, 옵션 순서는 이름으로 구분). 색상별 재고는 별도 열."
+    },
+    "barcode": {
+      "label": "바코드",
+      "supported": false,
+      "status": "unsupported",
+      "reason": "독립 결과 컬럼 없음"
+    },
+    "price": {
+      "label": "판매가",
+      "supported": true,
+      "status": "conditional",
+      "reason": "#span_product_price_sale 우선, 없으면 #span_product_price_text·product_price."
+    },
+    "regular_price": {
+      "label": "정상가",
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 소비자가 #span_product_price_custom 또는 product_custom(regular_price cafe24 프로필). 미표시·0·형식오류는 빈칸, 판매가로 대체하지 않음."
+    },
+    "category": {
+      "label": "카테고리",
+      "supported": true,
+      "status": "conditional",
+      "reason": "상품 페이지 .xans-product-headcategory 경로. 2026-12-08 확인 시 경로 표시가 없어 대부분 빈칸."
+    },
+    "main_image": {
+      "label": "대표이미지",
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 갤러리(og:image big 원본·상품 이미지·추가 이미지 extra/big). 공개 접근·500px·비율 1.8·글자 검사. 한 상품 한 색상이면 자동 완료, 여러 색상(BLACK·D/GREY 등)이면 그 상품 사진 전체를 수동 매핑."
+    },
+    "additional_images": {
+      "label": "추가이미지",
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 갤러리(og:image big 원본·상품 이미지·추가 이미지 extra/big). 공개 접근·500px·비율 1.8·글자 검사. 한 상품 한 색상이면 자동 완료, 여러 색상(BLACK·D/GREY 등)이면 그 상품 사진 전체를 수동 매핑."
+    },
+    "detail_page": {
+      "label": "상세페이지",
+      "supported": true,
+      "status": "conditional",
+      "reason": "상세 본문 이미지(공통 배너·배송 안내 제외) + 상품정보제공고시(#desctable, 있을 때). 상세 통이미지는 사진 후보에서 제외(비율 1.8 초과)."
+    }
+  },
+  "column_fields": {
+    "품번": "product_code",
+    "상품명": "product_name",
+    "색상": "color",
+    "상품 링크": "product_url",
+    "색상명": "color",
+    "색상코드": "color",
+    "사이즈": "size",
+    "판매가": "price",
+    "정상가": "regular_price",
+    "카테고리": "category",
+    "대표이미지": "main_image",
+    "추가이미지": "additional_images",
+    "상세페이지 HTML": "detail_page",
+    "원본 상품명": null,
+    "공식 상품코드": null,
+    "색상별 사이즈 재고": null
+  },
+  "code_hash": "f2126809fab2e74c86eab67c14860a0ce283e7125cf186176a7e15fe3a9d357a"
+}
