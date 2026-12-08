@@ -1,0 +1,184 @@
+{
+  "id": "kolping_official_ocr",
+  "name": "콜핑 OCR",
+  "category": "아웃도어",
+  "crawl_source": "공식 홈페이지",
+  "script": "kolping_official_ocr.py",
+  "execution_level": 1,
+  "mapping_mode": "manual",
+  "image_mode": "local",
+  "additional_image_count": 5,
+  "image_color_mapping": "manual",
+  "official_color_codes": false,
+  "output_headers": [
+    "품번",
+    "상품명",
+    "색상",
+    "상품 링크",
+    "색상명",
+    "색상코드",
+    "사이즈",
+    "판매가",
+    "정상가",
+    "카테고리",
+    "대표이미지",
+    "추가이미지",
+    "상세페이지 HTML",
+    "원본 상품명",
+    "OCR 근거",
+    "크롭 원본 이미지",
+    "크롭 좌표"
+  ],
+  "extensions": [],
+  "capabilities": {
+    "size": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "공개 option_stock_data의 색상-사이즈 조합(품절·비노출 포함, 앞자리 0 유지). 모든 색상의 사이즈가 같을 때만 쉼표 구분 공통값, 다르면 빈칸(합집합 출력 안 함)."
+    },
+    "price": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 #span_product_price_sale 또는 #span_product_price_text. 옵션별 가격이 다르면 빈칸."
+    },
+    "regular_price": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 소비자가 #span_product_price_custom 또는 product_custom(Cafe24 표준). 미표시·0·형식오류는 빈칸, 판매가로 대체하지 않음. 상품 링크 간 값이 다르면 빈칸."
+    },
+    "category": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 상품 페이지 .xans-product-headcategory 경로. 상품 링크 간 다르면 빈칸."
+    },
+    "main_image": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "갤러리 사진은 그대로, 상세 통이미지는 배경 여백·가는 흰 선 경계로만 개별 컷을 잘라 로컬 JPEG 저장(500px 미만·비율 1.8 초과 제외, 확대 없음). 사전 매핑(Windows 기본 OCR): ① 색상 옵션 공식 link_image ② 사진과 가장 가까운(위·아래) 색상명 글자가 공식 옵션명과 하나만 일치하면 그 컷 ③ 스와치 추천 — 색상별 라인업(저장 안 함) 아래 색상명 글자(블랙_BLK 등 → 영문 옵션)의 상품 색과 같은 화소가 컷의 20% 이상이고 2위의 2배 이상일 때 그 색상으로 미리 선택. ③은 색감 비교 '추천'이며 매핑 화면에서 자유롭게 수정. 맥·OCR 실패·차이 작음은 수동 매핑."
+    },
+    "additional_images": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "대표와 같은 후보에서 사용자가 선택. 허브가 대표 1장 + 추가 5칸 규칙 적용."
+    },
+    "detail_page": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "전 색상 공통 HTML: #prdDetail 공식 상세 이미지(apparel_top_sp 등 공통 배너·배송·공지·이벤트 이미지 제외) + 상품정보제공고시(#desctable) 2열 표 + 사이즈 머리글이 있는 공식 표(rowspan/colspan 보존). 고시·사이즈표가 없는 상품은 그 부분 없이 완성."
+    }
+  },
+  "guide": {
+    "example": "KVP9610M",
+    "examples": [
+      "KVP9610M"
+    ],
+    "pattern": "^[A-Za-z0-9-]{5,20}$",
+    "format": "모델명(상품 정보 표의 모델명)",
+    "notes": "수집 후 색상 매핑하기에 OCR·스와치 추천으로 미리 선택된 사진이 표시됩니다. 틀린 사진은 클릭해서 바꾸세요.",
+    "method": "공식 검색(/product/search.html?keyword=모델명) 결과 상품을 열어 상세 '모델명'으로 다시 대조합니다(상품명에는 품번이 없음).",
+    "required_columns": [
+      "품번"
+    ],
+    "invalid_examples": [
+      "공백",
+      "KVP9"
+    ],
+    "validation_note": "입력 형식 검사이며 실제 상품 존재 확인은 실행 시 수행"
+  },
+  "notes": "콜핑 OCR 추천 버전. 기존 '콜핑'(kolping_official, URL 방식)은 그대로 두고 별도 브랜드. 레드페이스 OCR과 같은 엔진. 2026-12-08 실조회(KVP9610M 틸로(남)): 옵션 BEIGE/BLACK/NAVY, link_image 없음. 상세 통이미지(…/prodDetail/KVP9610M_spec.jpg, 758x24384)에 색상별 라인업(약 220px)과 바로 아래 '블랙_BLK · 베이지_BEI · 네이비_NVY' 글자 → OCR로 라인업 색상 확정(한글 색상명은 고정 음역표, 약어는 고정 약어표로 영문 옵션과 대조) 후 착용·갤러리 컷을 색감으로 추천(매핑 화면에서 수정 가능). 글자 없는 컷이 1위이거나 차이가 작으면 미매핑. Windows에서만 OCR, 맥은 수동 매핑.",
+  "interface": "portal_v1",
+  "fields": {
+    "product_code": {
+      "label": "품번",
+      "supported": true,
+      "status": "conditional",
+      "reason": "출력 컬럼 지원 · 상품별 누락 가능"
+    },
+    "product_name": {
+      "label": "상품명",
+      "supported": true,
+      "status": "conditional",
+      "reason": "출력 컬럼 지원 · 상품별 누락 가능"
+    },
+    "color": {
+      "label": "색상",
+      "supported": true,
+      "status": "conditional",
+      "reason": "출력 컬럼 지원 · 상품별 누락 가능"
+    },
+    "product_url": {
+      "label": "상품 링크",
+      "supported": true,
+      "status": "conditional",
+      "reason": "출력 컬럼 지원 · 상품별 누락 가능"
+    },
+    "size": {
+      "label": "사이즈",
+      "supported": true,
+      "status": "conditional",
+      "reason": "공개 option_stock_data의 색상-사이즈 조합(품절·비노출 포함, 앞자리 0 유지). 모든 색상의 사이즈가 같을 때만 쉼표 구분 공통값, 다르면 빈칸(합집합 출력 안 함)."
+    },
+    "barcode": {
+      "label": "바코드",
+      "supported": false,
+      "status": "unsupported",
+      "reason": "독립 결과 컬럼 없음"
+    },
+    "price": {
+      "label": "판매가",
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 #span_product_price_sale 또는 #span_product_price_text. 옵션별 가격이 다르면 빈칸."
+    },
+    "regular_price": {
+      "label": "정상가",
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 소비자가 #span_product_price_custom 또는 product_custom(Cafe24 표준). 미표시·0·형식오류는 빈칸, 판매가로 대체하지 않음. 상품 링크 간 값이 다르면 빈칸."
+    },
+    "category": {
+      "label": "카테고리",
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 상품 페이지 .xans-product-headcategory 경로. 상품 링크 간 다르면 빈칸."
+    },
+    "main_image": {
+      "label": "대표이미지",
+      "supported": true,
+      "status": "conditional",
+      "reason": "갤러리 사진은 그대로, 상세 통이미지는 배경 여백·가는 흰 선 경계로만 개별 컷을 잘라 로컬 JPEG 저장(500px 미만·비율 1.8 초과 제외, 확대 없음). 사전 매핑(Windows 기본 OCR): ① 색상 옵션 공식 link_image ② 사진과 가장 가까운(위·아래) 색상명 글자가 공식 옵션명과 하나만 일치하면 그 컷 ③ 스와치 추천 — 색상별 라인업(저장 안 함) 아래 색상명 글자(블랙_BLK 등 → 영문 옵션)의 상품 색과 같은 화소가 컷의 20% 이상이고 2위의 2배 이상일 때 그 색상으로 미리 선택. ③은 색감 비교 '추천'이며 매핑 화면에서 자유롭게 수정. 맥·OCR 실패·차이 작음은 수동 매핑."
+    },
+    "additional_images": {
+      "label": "추가이미지",
+      "supported": true,
+      "status": "conditional",
+      "reason": "대표와 같은 후보에서 사용자가 선택. 허브가 대표 1장 + 추가 5칸 규칙 적용."
+    },
+    "detail_page": {
+      "label": "상세페이지",
+      "supported": true,
+      "status": "conditional",
+      "reason": "전 색상 공통 HTML: #prdDetail 공식 상세 이미지(apparel_top_sp 등 공통 배너·배송·공지·이벤트 이미지 제외) + 상품정보제공고시(#desctable) 2열 표 + 사이즈 머리글이 있는 공식 표(rowspan/colspan 보존). 고시·사이즈표가 없는 상품은 그 부분 없이 완성."
+    }
+  },
+  "column_fields": {
+    "품번": "product_code",
+    "상품명": "product_name",
+    "색상": "color",
+    "상품 링크": "product_url",
+    "색상명": "color",
+    "색상코드": "color",
+    "사이즈": "size",
+    "판매가": "price",
+    "정상가": "regular_price",
+    "카테고리": "category",
+    "대표이미지": "main_image",
+    "추가이미지": "additional_images",
+    "상세페이지 HTML": "detail_page",
+    "원본 상품명": null,
+    "OCR 근거": null,
+    "크롭 원본 이미지": null,
+    "크롭 좌표": null
+  },
+  "code_hash": "4f813361a8fe0d62bc1f0cf9f55e03ea24aab4a0a32502816fa4fb80ebef32ae"
+}
