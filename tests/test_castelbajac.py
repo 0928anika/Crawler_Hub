@@ -116,6 +116,8 @@ class CastelbajacTests(unittest.TestCase):
     with c.browser_session(C(),engine) as actual:
      self.assertIs(actual,context);raise RuntimeError('simulated')
   engine.chromium.connect_over_cdp.assert_called_once()
+  browser.new_browser_cdp_session.return_value.send.assert_called_once_with('Browser.setDownloadBehavior',{'behavior':'default'})
+  browser.new_browser_cdp_session.return_value.detach.assert_called_once()
   engine.chromium.launch.assert_not_called();browser.close.assert_not_called();context.close.assert_not_called()
  def test_429_without_header_does_not_claim_server_provided_wait(self):
   from unittest.mock import Mock
