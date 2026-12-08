@@ -491,8 +491,8 @@ class ThirdBatch(unittest.TestCase):
         with self.assertRaisesRegex(module.CrawlError, '로그인/보안 페이지'):
             module.search(ctx, 'MXUXI905')
 
-    def test_millet_codeless_notice_colour_with_several_colour_pages_keeps_code_only(self):
-        # 2026-12-08: MLVWD24143·MLVWD24116 두 색상 페이지 모두 고시 색상 'BLACK MOSS' → 색상명 추측 안 함
+    def test_millet_codeless_notice_colour_list_maps_each_code(self):
+        # 2026-12-08: 고시 색상은 품번 전체 색상 나열('BLACK MOSS' = BLACK & MOSS) → 코드별 색상명
         module = load('millet_official')
         site = 'https://www.millet.co.kr'
         def page(code):
@@ -506,7 +506,10 @@ class ThirdBatch(unittest.TestCase):
                   site + '/front/product/29525': page('MLVWD24143'), site + '/front/product/29524': page('MLVWD24116')}
         rows, failures, error, net = run(module, 'millet_official', 'MLVWD241', ['price'], routes)
         self.assertIsNone(error, failures)
-        self.assertEqual(sorted((r['색상명'], r['색상코드']) for r in rows), [('', '16'), ('', '43')])
+        self.assertEqual(sorted((r['색상명'], r['색상코드']) for r in rows), [('BLACK', '16'), ('MOSS', '43')])
+        for notice, code, name in [('BLACK, G/KHAKI', '46', 'G/KHAKI'), ('DARK TEAL SAND BEIGE', 'H1', 'SAND BEIGE'), ('AQUA PINK', '70', 'PINK'),
+                                   ('BLACK D/NAVY', '16', 'BLACK'), ('BLACK PURPLE', '77', 'PURPLE'), ('LIGHT BLUE PURPLE', '77', ''), ('', '16', '')]:
+            self.assertEqual(module.notice_name(notice, code), name, (notice, code))
 
     def test_fila_direct_handle_one_color_with_notice(self):
         module = load('fila_official')

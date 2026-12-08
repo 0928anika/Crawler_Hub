@@ -3,7 +3,7 @@ PORTAL_API_VERSION = 1
 
 검증 범위: 사용자 단독 크롤러(millet_crawler.py)에서 운영 확인된 URL·선택자·응답 키를 Crawler Hub SDK 규약으로 이식. 이 코드를 작성한 환경은 해당 사이트 접속이 차단되어 실사이트 실행은 미검증이며, SDK 계약·선택 항목 생략·표 재구성은 오프라인 fixture 테스트(tests/test_oberon_brands.py)로만 확인함.
 """
-REVISION = '2026-12-08-millet-4-csrf-search'
+REVISION = '2026-12-08-millet-5-notice-colour-list'
 
 # ───────────────────────── 공통 도우미 (브랜드 파일마다 동일하게 포함) ─────────────────────────
 import hashlib
@@ -427,6 +427,34 @@ def color_of(code, field):
     return '', ''
 
 
+# 밀레 공식 색상코드 → 색상명. 2026-12-08 실사이트 90여 개 상품의 (상세 품번 끝 코드, 고시 색상) 대조로 확인.
+# 고시 색상은 '이름(코드)' 없이 그 품번의 전체 색상을 나열함(예: 'BLACK MOSS' = BLACK & MOSS, 'BLACK, G/KHAKI').
+COLOR_CODES = {'10': 'WHITE', '13': 'M/GREY', '16': 'BLACK', '19': 'D/GREY', '20': 'IVORY', '22': 'ECRU', '31': 'L/BEIGE',
+               '35': 'G/BEIGE', '43': 'MOSS', '45': 'D/KHAKI', '46': 'G/KHAKI', '50': 'GREEN', '51': 'OLIVE', '55': 'AQUA',
+               '63': 'S/BLUE', '70': 'PINK', '99': 'DENIM', '2H': 'OATMEAL', '4F': 'DARK TEAL', 'A0': 'O/WHITE', 'A8': 'CINDER',
+               'E6': 'CHOCO', 'E9': 'ASPHALT', 'F2': 'O/RED', 'H0': 'FOREST', 'H1': 'SAND BEIGE', 'M6': 'D/NAVY', 'Q7': 'L/GREY',
+               'Z0': 'DARK DENIM'}
+
+
+def notice_name(notice, code):
+    """코드 없는 고시 색상 나열에서 이 색상코드의 색상명.
+    1) 확인된 코드표의 이름이 고시에 있으면 그 이름. 2) 없으면 고시에서 코드표에 있는 다른 색상명을 지우고
+    남은 한 단어(공백 없는 이름, 예 'MOSS')만 사용. 남는 게 여러 단어·여러 개면 확정하지 않음(빈칸)."""
+    text = re.sub(r'\s+', ' ', str(notice or '').upper()).strip()
+    if not text:
+        return ''
+    known = COLOR_CODES.get(code.upper(), '')
+    bounded_name = lambda name: re.search(r'(?<![A-Z/])' + re.escape(name) + r'(?![A-Z/])', text)
+    if known and bounded_name(known):
+        return known
+    rest = text
+    for other in sorted(set(COLOR_CODES.values()), key=len, reverse=True):
+        if other != known:
+            rest = re.sub(r'(?<![A-Z/])' + re.escape(other) + r'(?![A-Z/])', ' ', rest)
+    rest = re.sub(r'[\s,&]+', ' ', rest).strip()
+    return rest if rest and ' ' not in rest else ''
+
+
 def norm_code(value):
     return re.sub(r'[\s\-]+', '', str(value or '')).upper()
 
@@ -474,15 +502,9 @@ def crawl(ctx):
                     style_hint = next((h for h in hints if h and full_code.startswith(h) and re.fullmatch(r'[A-Z0-9]{1,3}', full_code[len(h):])), '')
                     if style_hint:
                         cc = full_code[len(style_hint):]
-                        chips = {m[1] for m in (re.search(r'/front/product/(\d+)', a.get('href', '')) for a in doc.select('.color-items a[href]')) if m}
-                        if notice_color and ',' not in notice_color and len(chips) <= 1:
-                            color_name = notice_color.strip()
-                        else:
-                            # 2026-12-08 확인: 색상 페이지가 여러 개면 고시 색상이 모든 색상에 같은 값으로 복사돼 있음
-                            # (MLVWD24143·MLVWD24116 둘 다 'BLACK MOSS') → 색상명 추측 안 하고 색상코드만 사용
-                            color_name = ''
-                            ctx.log('고시 색상(' + (notice_color or '없음') + ')이 코드 없이 표시되고 색상 페이지가 ' + str(len(chips))
-                                    + '개라 색상명을 확정할 수 없음 → 색상코드 ' + cc + '만 사용: ' + full_code, 'WARNING')
+                        color_name = notice_name(notice_color, cc)
+                        if not color_name:
+                            ctx.log('고시 색상(' + (notice_color or '없음') + ')에서 색상코드 ' + cc + '의 색상명을 확정할 수 없음 → 색상코드만 사용: ' + full_code, 'WARNING')
                 style = full_code[:-len(cc)] if cc else full_code
                 same = bool(full_code) and (raw_input in (style, full_code) or (raw_input.startswith(style) and len(raw_input) - len(style) <= 3)
                                              or (full_code.startswith(raw_input) and re.fullmatch(r'[A-Z0-9]{1,3}', full_code[len(raw_input):]) is not None))
