@@ -34,7 +34,7 @@ from urllib.request import Request, build_opener
 from bs4 import BeautifulSoup
 from PIL import Image, ImageChops, ImageOps
 
-REVISION = '2026-12-08-kolping-ocr-1'
+REVISION = '2026-12-08-kolping-ocr-2'
 ORIGIN = 'https://ekolping.co.kr'
 HOSTS = ('ekolping.co.kr', 'www.ekolping.co.kr', 'm.ekolping.co.kr')
 ALIASES = ('콜핑', 'KOLPING')
@@ -52,7 +52,7 @@ COLOR_TITLE = re.compile(r'색상|컬러|color|colour', re.I)
 SIZE_TITLE = re.compile(r'사이즈|size|치수|호수', re.I)
 SKIP_IMAGE = re.compile(r'shop_top|shop_footer|_top_sp|top_sp\.|/common/|/_d1/img/|/web/upload/icon|icon_|ico_|btn_|logo|banner|bn_|cashreceipt|escrow|allat|noimg|no_img|blank|'
                         r'/_wg/|/skin/|echosting|notice|care_|delivery|shipping|cs_info|배송|교환|반품|event|coupon|gift|사은품', re.I)
-NOTICE_KEYS = re.compile(r'소재|제품소재|혼용|색상|치수|제조자|수입자|제조국|원산지|세탁|취급|제조연월|품질보증|A/S|책임자|종류|중량|사양')
+NOTICE_KEYS = re.compile(r'모델명|구성|문의|소재|제품소재|혼용|색상|치수|제조자|수입자|제조국|원산지|세탁|취급|제조연월|품질보증|A/S|책임자|종류|중량|사양')
 
 POWERSHELL_OCR = r'''
 param([string]$Manifest)
@@ -408,12 +408,14 @@ def detail_tables(area):
     notice, sizes = [], []
     if area is None:
         return '', ''
-    for table in area.select('table'):
+    tables = ([area] if area.name == 'table' else []) + area.select('table')  # #desctable 자체를 넘겨도 읽음
+    for table in tables:
         pairs = []
         for tr in table.select('tr'):
-            th, td = tr.select_one('th'), tr.select_one('td')
-            if th is not None and td is not None and len(tr.find_all(['th', 'td'], recursive=False)) == 2 and text(th) and text(td):
-                pairs.append((text(th), text(td)))
+            # 콜핑 고시표는 th 없이 <td class="td2">모델명</td><td class="td3">값</td> (2026-12-08 BFA3273U 확인)
+            cells = tr.find_all(['th', 'td'], recursive=False)
+            if len(cells) == 2 and text(cells[0]) and text(cells[1]):
+                pairs.append((text(cells[0]), text(cells[1])))
         head = text(table.select_one('tr'))
         if len(pairs) >= 2 and sum(bool(NOTICE_KEYS.search(k)) for k, _ in pairs) >= 2:
             notice = pairs
@@ -443,6 +445,8 @@ def build_detail(ctx, products):
         raise CrawlError('상세 HTML이 엑셀 한 셀 한도를 넘습니다(임의로 자르지 않음)')
     if not notice:
         ctx.log('공식 상세에서 상품정보고시 표를 찾지 못했습니다. 상세는 고시 없이 완성합니다.', 'WARNING')
+    if not images:
+        ctx.log('공식 상세 본문 이미지가 모두 열리지 않음(공식몰 이미지 서버에 파일 없음 등) — 상세는 고시·사이즈 표만', 'WARNING')
     return compact
 
 

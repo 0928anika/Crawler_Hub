@@ -61,8 +61,11 @@ class KolpingOcrRecommend(unittest.TestCase):
                 '<ul option_title="색상">' + ''.join('<li option_value="' + c + '" link_image=""></li>' for c in colors) + '</ul>'
                 '<div id="prdDetail"><img ec-data-src="https://sno525570-sno525570.ktcdn.co.kr/prodDetail/apparel_top_sp.jpg">'
                 '<img ec-data-src="https://sno525570-sno525570.ktcdn.co.kr/prodDetail/KVP9610M_spec.jpg"></div>'
-                '<div id="desctable"><table><tr><th>제품소재</th><td>폴리에스터 100%</td></tr>'
-                '<tr><th>제조국</th><td>베트남</td></tr></table></div></body></html>')
+                # 실사이트 고시표: th 없이 td.td2/td.td3, 첫 줄은 colspan 안내 (2026-12-08 BFA3273U)
+                '<center><table id="desctable"><tbody><tr><td colspan="2" class="td1">※ 상품정보는 상품정보제공고시에 따라 작성되었습니다.</td></tr>'
+                '<tr><td class="td2">모델명</td><td class="td3">' + model + '</td></tr>'
+                '<tr><td class="td2">소재</td><td class="td3">폴리에스터 100%</td></tr>'
+                '<tr><td class="td2">제조국</td><td class="td3">베트남</td></tr></tbody></table></center></body></html>')
         routes = {
             'https://ekolping.co.kr/product/search.html?keyword=KVP9610M':
                 '<ul class="prdList"><li><a href="/product/detail.html?product_no=18982">틸로(남)</a></li></ul>',
@@ -125,6 +128,7 @@ class KolpingOcrRecommend(unittest.TestCase):
         self.assertEqual(picks, ['NAVY', 'BLACK', 'NAVY', 'BEIGE'], (SEEN, widths, [r['OCR 근거'] for r in rows]))
         self.assertTrue(any('한글 표기' in r['OCR 근거'] or '약어' in r['OCR 근거'] for r in rows))
         self.assertIn('제조국', rows[0]['상세페이지 HTML'])
+        self.assertIn('폴리에스터 100%', rows[0]['상세페이지 HTML'])
         self.assertEqual(rows[0]['상품명'], '틸로(남)')
 
     def test_abbreviation_only_still_maps(self):
