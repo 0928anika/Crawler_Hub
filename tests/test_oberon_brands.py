@@ -433,7 +433,8 @@ class ThirdBatch(unittest.TestCase):
                     '<div class="item-img-thumb"><img src="/upload/' + code + '_1.jpg"><img src="/upload/' + code + '_2.jpg"></div>'
                     '<div class="item-datail-cont"><img src="/upload/d_' + code + '.jpg"><div class="swiper-slide"><img src="/upload/rec.jpg"></div></div>'
                     '<table><tr><th>제품소재</th><td>폴리 100%</td></tr><tr><th>색상</th><td>' + notice_color + '</td></tr></table>')
-        routes = {site + '/front/product/product_list.ajax': '<li><a href="/front/product/22864">밀레 티셔츠 MTSSB970</a></li>',
+        routes = {site + '/front/product/search?*': '<meta name="csrf-token" content="tok-1"><meta name="csrf-header" content="X-CSRF-TOKEN">',
+                  site + '/front/product/product_list.ajax': '<li><a href="/front/product/22864">밀레 티셔츠 MTSSB970</a></li>',
                   site + '/front/product/22864': page('MTSSB97016'), site + '/front/product/22863': page('MTSSB97010')}
         rows, failures, error, net = run(module, 'millet_official', 'MTSSB970', ALL, routes)
         self.assertIsNone(error, failures)
@@ -453,7 +454,9 @@ class ThirdBatch(unittest.TestCase):
         module = load('millet_official')
         site = 'https://www.millet.co.kr'
         page = (ROOT / 'tests/fixtures/millet/27297.html').read_text(encoding='utf-8')
-        routes = {site + '/front/product/product_list.ajax': '<li><a href="/front/product/27297"><p>Q-듀랄루민 3단 135스틱세트_MXUXI905</p></a></li>',
+        # 2026-12-08 실제 product_list.ajax 응답(CSRF 헤더 포함 요청): 링크는 썸네일만 감싸고 품번은 옆 .prd-detail 상품명에 있음
+        routes = {site + '/front/product/search?*': '<meta name="csrf-token" content="tok-1"><meta name="csrf-header" content="X-CSRF-TOKEN">',
+                  site + '/front/product/product_list.ajax': ' <div class="prd-cont"> <a href="https://www.millet.co.kr/front/product/27297" target="_self" > <div class="thumb hover"> <img src="//www.millet.co.kr/data/product/list/20250227/1pD8PkSIbnjE1p.1ievjj5grl7w5.jpg" alt="" /> </div> </a> <div class="prd-detail ux-gnb-util-list"> <div class="prd-detail-top"> <p class="cate">MILLET</p> </div> <p class="name">Q-듀랄루민 3단 135스틱세트_MXUXI905</p> <div class="prd-price"> <span class="sale">38%</span> <span class="price">49,000원</span> <span class="price-origin">79,000원</span> </div> </div> </div> ',
                   site + '/front/product/27297': page}
         for code in ('MXUXI905', 'MXUXI90516'):
             rows, failures, error, net = run(module, 'millet_official', code, ALL, routes)
@@ -464,6 +467,46 @@ class ThirdBatch(unittest.TestCase):
             self.assertIn('old.millet.co.kr/data/goods_set/25ss/MXUXI905_d_01.jpg', detail)
             self.assertIn('듀랄루민 6061', detail)
             self.assertNotIn('/data/product/list/', detail)   # 추천상품 슬라이드 제외
+
+    def test_millet_search_sends_csrf_token_and_rejects_login_page(self):
+        # 2026-12-08: 토큰 없이 POST하면 로그인 페이지(200) → 검색 페이지에서 토큰을 받아 X-CSRF-TOKEN 헤더로 전송
+        module = load('millet_official')
+        site = 'https://www.millet.co.kr'
+        sent = []
+
+        def fetch(ctx, url, hosts, **kw):
+            sent.append((url, kw))
+            if '/front/product/search?' in url:
+                return b'<meta name="csrf-token" content="tok-9"><meta name="csrf-header" content="X-CSRF-TOKEN">', url, 'text/html'
+            return self.ajax_body, url, 'text/html; charset=utf-8'
+        module.fetch = fetch
+        ctx = type('C', (), {'checkpoint': lambda s: None, 'log': lambda s, *a: None})()
+        self.ajax_body = '<div class="prd-cont"><a href="/front/product/27297"><img></a><div class="prd-detail"><p class="name">스틱_MXUXI905</p></div></div>'.encode()
+        self.assertEqual(module.search(ctx, 'MXUXI905'), ['27297'])
+        post = sent[1][1]
+        self.assertEqual(post['headers']['X-CSRF-TOKEN'], 'tok-9')
+        self.assertEqual(dict(__import__('urllib.parse').parse.parse_qsl(post['data'].decode(), keep_blank_values=True)),
+                         {'keyword': 'MXUXI905', 'page': '1', 'cateIdx': '0', 'brandIdx': '0', 'keywordRe': '', 'storeNo': '0'})
+        self.ajax_body = '<!DOCTYPE html><html><main>로그인 아이디 저장</main></html>'.encode()
+        with self.assertRaisesRegex(module.CrawlError, '로그인/보안 페이지'):
+            module.search(ctx, 'MXUXI905')
+
+    def test_millet_codeless_notice_colour_with_several_colour_pages_keeps_code_only(self):
+        # 2026-12-08: MLVWD24143·MLVWD24116 두 색상 페이지 모두 고시 색상 'BLACK MOSS' → 색상명 추측 안 함
+        module = load('millet_official')
+        site = 'https://www.millet.co.kr'
+        def page(code):
+            return ('<div class="item-detail-info"><div class="cate"><span>MILLET</span><span>' + code + '</span></div>'
+                    '<div class="item-detail-info-name"><span class="name">ML 스퀘어패턴 경량 다운자켓2_MLVWD241</span></div></div>'
+                    '<div class="color-items"><a href="https://www.millet.co.kr/front/product/29525" class="active"><img></a><a href="https://www.millet.co.kr/front/product/29524"><img></a></div>'
+                    '<div class="item-img-thumb"><img src="/upload/' + code + '_1.jpg"></div>'
+                    '<table><tr><th>제품소재</th><td>폴리 100%</td></tr><tr><th>색상</th><td>BLACK MOSS</td></tr></table>')
+        routes = {site + '/front/product/search?*': '<meta name="csrf-token" content="t">',
+                  site + '/front/product/product_list.ajax': '<div class="prd-cont"><a href="/front/product/29525"><img></a><p class="name">ML 스퀘어패턴 경량 다운자켓2_MLVWD241</p></div>',
+                  site + '/front/product/29525': page('MLVWD24143'), site + '/front/product/29524': page('MLVWD24116')}
+        rows, failures, error, net = run(module, 'millet_official', 'MLVWD241', ['price'], routes)
+        self.assertIsNone(error, failures)
+        self.assertEqual(sorted((r['색상명'], r['색상코드']) for r in rows), [('', '16'), ('', '43')])
 
     def test_fila_direct_handle_one_color_with_notice(self):
         module = load('fila_official')

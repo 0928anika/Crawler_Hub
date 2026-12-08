@@ -3,7 +3,7 @@ PORTAL_API_VERSION = 1
 
 검증 범위: 사용자 단독 크롤러(millet_crawler.py)에서 운영 확인된 URL·선택자·응답 키를 Crawler Hub SDK 규약으로 이식. 이 코드를 작성한 환경은 해당 사이트 접속이 차단되어 실사이트 실행은 미검증이며, SDK 계약·선택 항목 생략·표 재구성은 오프라인 fixture 테스트(tests/test_oberon_brands.py)로만 확인함.
 """
-REVISION = '2026-12-07-millet-3-plain-notice-color'
+REVISION = '2026-12-08-millet-4-csrf-search'
 
 # ───────────────────────── 공통 도우미 (브랜드 파일마다 동일하게 포함) ─────────────────────────
 import hashlib
@@ -13,7 +13,8 @@ import json
 import re
 from urllib.error import HTTPError, URLError
 from urllib.parse import quote, urlencode, urljoin, urlsplit, parse_qs, unquote
-from urllib.request import Request, build_opener
+from http.cookiejar import CookieJar
+from urllib.request import HTTPCookieProcessor, Request, build_opener
 
 from bs4 import BeautifulSoup
 from PIL import Image, UnidentifiedImageError
@@ -33,6 +34,9 @@ SHOT_NEGATIVE = re.compile(r'size[_-]?(?:guide|chart|info)|sizechart|measure|사
                            r'event|coupon|review', re.I)
 
 
+JAR = CookieJar()  # 밀레 검색 ajax는 세션 쿠키 + CSRF 토큰이 짝이 맞아야 함(2026-12-08 확인)
+
+
 class CrawlError(Exception):
     """현재 입력 행의 수집 실패."""
 
@@ -50,7 +54,7 @@ def fetch(ctx, url, hosts, *, data=None, headers=None, limit=8000000, timeout=20
         ctx.checkpoint()
         try:
             req = Request(url, data=data, headers=head, method=method)
-            with build_opener().open(req, timeout=timeout) as response:
+            with build_opener(HTTPCookieProcessor(JAR)).open(req, timeout=timeout) as response:
                 final = response.geturl()
                 if hosts and urlsplit(final).hostname not in hosts:
                     raise CrawlError('공식 출처 밖으로 이동: ' + final)
@@ -373,14 +377,28 @@ SKIP = re.compile(r'/data/editor/|/static/imgs/|no_image|noimg|blank|btn_|icon|i
 
 
 def search(ctx, key):
-    data = {'keyword': key, 'keywordRe': '', 'cateIdx': '0', 'brandIdx': '0', 'storeNo': '0', 'page': '1', 'psort': 'new'}
+    """공식 검색 목록(product_list.ajax). 2026-12-08 확인: 스프링 시큐리티 CSRF 적용 — 토큰 없이 POST하면
+    로그인 페이지(200)가 돌아옴. 검색 페이지를 먼저 열어 세션 쿠키와 <meta name="csrf-token">을 받은 뒤
+    같은 세션으로 X-CSRF-TOKEN 헤더를 붙여 POST(페이지의 jQuery 요청과 같은 필드)."""
+    referer = SITE + '/front/product/search?' + urlencode({'keyword': key})
+    page, _ = get_html(ctx, referer, HOSTS)
+    meta = soup(page).select_one('meta[name="csrf-token"]')
+    header = soup(page).select_one('meta[name="csrf-header"]')
+    token = (meta.get('content') if meta else '') or ''
+    if not token:
+        raise CrawlError('검색 페이지에서 보안 토큰(csrf-token)을 찾지 못했습니다(사이트 구조 변경 가능).')
+    data = {'keyword': key, 'page': '1', 'cateIdx': '0', 'brandIdx': '0', 'keywordRe': '', 'storeNo': '0'}
     body, _, ctype = fetch(ctx, SITE + '/front/product/product_list.ajax', HOSTS, data=urlencode(data).encode(), method='POST',
                            headers={'X-Requested-With': 'XMLHttpRequest', 'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8',
-                                    'Referer': SITE + '/front/product/search?' + urlencode({'keyword': key, 'psort': 'new'})})
+                                    (header.get('content') if header and header.get('content') else 'X-CSRF-TOKEN'): token,
+                                    'Accept': 'text/html, */*; q=0.01', 'Origin': SITE, 'Referer': referer})
+    text = decode(body, ctype)
+    if '<!DOCTYPE' in text[:400].upper() and 'prd-cont' not in text:
+        raise CrawlError('공식 검색 응답이 목록이 아니라 전체 페이지(로그인/보안 페이지)로 왔습니다: ' + key)
     out = []
-    for a in soup(decode(body, ctype)).select('a[href*="/front/product/"]'):
+    for a in soup(text).select('a[href*="/front/product/"]'):
         found = re.search(r'/front/product/(\d+)', a.get('href', ''))
-        box = a.find_parent('li') or a.find_parent('div') or a
+        box = a.find_parent(class_='prd-cont') or a.find_parent('li') or a.find_parent('div') or a
         blob = (box.get_text(' ', strip=True) + ' ' + ' '.join(i.get('alt', '') for i in box.select('img'))).upper().replace('-', '')
         if found and key in blob and found[1] not in out:
             out.append(found[1])
@@ -456,7 +474,15 @@ def crawl(ctx):
                     style_hint = next((h for h in hints if h and full_code.startswith(h) and re.fullmatch(r'[A-Z0-9]{1,3}', full_code[len(h):])), '')
                     if style_hint:
                         cc = full_code[len(style_hint):]
-                        color_name = notice_color.strip() if notice_color and ',' not in notice_color else ''
+                        chips = {m[1] for m in (re.search(r'/front/product/(\d+)', a.get('href', '')) for a in doc.select('.color-items a[href]')) if m}
+                        if notice_color and ',' not in notice_color and len(chips) <= 1:
+                            color_name = notice_color.strip()
+                        else:
+                            # 2026-12-08 확인: 색상 페이지가 여러 개면 고시 색상이 모든 색상에 같은 값으로 복사돼 있음
+                            # (MLVWD24143·MLVWD24116 둘 다 'BLACK MOSS') → 색상명 추측 안 하고 색상코드만 사용
+                            color_name = ''
+                            ctx.log('고시 색상(' + (notice_color or '없음') + ')이 코드 없이 표시되고 색상 페이지가 ' + str(len(chips))
+                                    + '개라 색상명을 확정할 수 없음 → 색상코드 ' + cc + '만 사용: ' + full_code, 'WARNING')
                 style = full_code[:-len(cc)] if cc else full_code
                 same = bool(full_code) and (raw_input in (style, full_code) or (raw_input.startswith(style) and len(raw_input) - len(style) <= 3)
                                              or (full_code.startswith(raw_input) and re.fullmatch(r'[A-Z0-9]{1,3}', full_code[len(raw_input):]) is not None))
