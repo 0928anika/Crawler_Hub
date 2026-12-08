@@ -31,6 +31,13 @@ class CastelbajacTests(unittest.TestCase):
   page.locator.return_value.inner_text.return_value="'BGFFGC001'에 대한 검색 결과가 없습니다. 다른 검색어를 입력해 보시기 바랍니다."
   with patch.object(c,'navigate'),self.assertRaisesRegex(ValueError,'검색 결과 0건'):c.discover(C(),page,'BGFFGC001')
   page.locator.return_value.evaluate_all.assert_not_called()
+ def test_broker_request_sends_health_without_missing_import(self):
+  from unittest.mock import MagicMock as Mock
+  response=Mock();response.read.return_value=b'{"ok":true}'
+  opener=Mock();opener.open.return_value.__enter__.return_value=response
+  with patch.object(c,'build_opener',return_value=opener):
+   self.assertEqual(c.broker_request({'port':12345,'token':'test'},'/health'),{'ok':True})
+  opener.open.assert_called_once()
  def test_model_boundary_and_color_sku(self):
   self.assertTrue(c.matches('BGFWDW702BK','BGFWDW702'));self.assertTrue(c.matches('BGFWDW702BK','BGFWDW702BK'));self.assertFalse(c.matches('BGFWDW7020BK','BGFWDW702'));self.assertFalse(c.matches('XBGFWDW702BK','BGFWDW702'))
  def test_official_single_color_name_code_and_soldout_sizes(self):

@@ -12,6 +12,7 @@ import os,sys,subprocess,tempfile
 from pathlib import Path
 from email.utils import parsedate_to_datetime
 from urllib.parse import parse_qs,urlencode,urlsplit,urljoin,unquote
+from urllib.request import build_opener
 from bs4 import BeautifulSoup
 from PIL import Image
 from crawler_rules import check_public_image,gallery_slots
@@ -176,7 +177,7 @@ def discover(ctx,page,code):
                 body_text=page.locator('body').inner_text()
                 if isinstance(body_text,str) and code.casefold() in body_text.casefold() and '에 대한 검색 결과가 없습니다' in body_text:
                     raise ValueError('[검색 결과 0건] '+code)
-                for entry in page.locator('a[href]').evaluate_all('(ns)=>ns.map(n=>({href:n.href,text:n.innerText||n.textContent||""}))'):
+                for entry in page.locator('a[href]').evaluate_all("(ns)=>ns.map(n=>({href:n.href,text:[n.innerText,n.textContent,n.getAttribute('aria-label'),n.getAttribute('title'),...Array.from(n.querySelectorAll('img'),im=>im.getAttribute('alt')),n.closest('li')?.innerText].filter(Boolean).join(' ')}))"):
                     if not isinstance(entry,dict):continue
                     href=entry.get('href','');label=entry.get('text','')
                     if not re.search(r'(?<![A-Z0-9])'+re.escape(code)+r'(?:[A-Z0-9]{2})?(?![A-Z0-9])',label,re.I):continue
@@ -186,7 +187,7 @@ def discover(ctx,page,code):
                         visible[match[1]]=SITE+'/'+STORE+'/products/'+match[1]
                 if visible:break
                 page.wait_for_timeout(250)
-            if not visible:raise ValueError('검색 화면에서 상품 링크를 확인하지 못했습니다. 검색 결과 미로딩·접근 제한 여부 확인 필요: '+code)
+            if not visible:raise ValueError('검색 화면에서 요청 품번이 확인되는 상품 카드를 찾지 못했습니다: '+code+' / 접근 제한으로 판정한 오류가 아닙니다.')
             if len(visible)>80:raise ValueError('화면 검색 후보 80개 초과: 검색 범위 확인 필요')
             ctx.log('공식 검색 화면 후보 '+str(len(visible))+'개: 상세 모델명으로 요청 품번을 다시 확인합니다.','INFO')
             return visible
@@ -428,7 +429,7 @@ def ensure_broker(ctx):
             health=broker_request(info,'/health')
             if health.get('ok') and health.get('version') in compatible_broker_versions():return info
             broker_request(info,'/stop',{},timeout=5)
-        except Exception:
+        except (OSError,ValueError,TimeoutError):
             if info.get('version') in compatible_broker_versions() and broker_alive(info):
                 raise ValueError('기존 Chrome 수집 연결이 응답 대기 중입니다. 잠시 후 재시도하세요. 중복 연결은 만들지 않습니다.')
     pending=bool(info and not info.get('ready') and not info.get('error') and info.get('version') in compatible_broker_versions() and broker_alive(info))
@@ -454,7 +455,7 @@ def ensure_broker(ctx):
             if info.get('ready'):
                 try:
                     if broker_request(info,'/health').get('ok'):return info
-                except Exception:pass
+                except (OSError,ValueError,TimeoutError):pass
         time.sleep(.2)
     raise ValueError('Chrome 연결 승인 대기 시간이 지났습니다. 연결 허용 창을 확인해주세요. 새 Chrome 창은 열지 않습니다.')
 
