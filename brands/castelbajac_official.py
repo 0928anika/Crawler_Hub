@@ -12,6 +12,7 @@ import os,sys,subprocess,tempfile
 from pathlib import Path
 from email.utils import parsedate_to_datetime
 from urllib.parse import parse_qs,urlencode,urlsplit,urljoin,unquote
+from urllib.request import build_opener
 from bs4 import BeautifulSoup
 from PIL import Image
 from crawler_rules import check_public_image,gallery_slots
@@ -428,7 +429,7 @@ def ensure_broker(ctx):
             health=broker_request(info,'/health')
             if health.get('ok') and health.get('version') in compatible_broker_versions():return info
             broker_request(info,'/stop',{},timeout=5)
-        except Exception:
+        except (OSError,ValueError,TimeoutError):
             if info.get('version') in compatible_broker_versions() and broker_alive(info):
                 raise ValueError('기존 Chrome 수집 연결이 응답 대기 중입니다. 잠시 후 재시도하세요. 중복 연결은 만들지 않습니다.')
     pending=bool(info and not info.get('ready') and not info.get('error') and info.get('version') in compatible_broker_versions() and broker_alive(info))
@@ -454,7 +455,7 @@ def ensure_broker(ctx):
             if info.get('ready'):
                 try:
                     if broker_request(info,'/health').get('ok'):return info
-                except Exception:pass
+                except (OSError,ValueError,TimeoutError):pass
         time.sleep(.2)
     raise ValueError('Chrome 연결 승인 대기 시간이 지났습니다. 연결 허용 창을 확인해주세요. 새 Chrome 창은 열지 않습니다.')
 
