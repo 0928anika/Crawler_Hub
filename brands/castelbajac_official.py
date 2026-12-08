@@ -4,11 +4,11 @@ import base64
 import binascii
 import html
 import io
-from contextlib import contextmanager
+from contextlib import contextmanager,nullcontext
 import json
 import re
 import time
-import os,sys
+import os,sys,subprocess,tempfile
 from pathlib import Path
 from email.utils import parsedate_to_datetime
 from urllib.parse import parse_qs,urlencode,urlsplit,urljoin,unquote
@@ -317,6 +317,9 @@ def chrome_endpoint():
 
 @contextmanager
 def browser_session(ctx,engine):
+    if globals().get('_SHARED_CONTEXT') is not None:
+        yield _SHARED_CONTEXT
+        return
     endpoint=chrome_endpoint()
     ctx.log('까스텔바작 '+REVISION+' / 기존 Chrome 연결: Chrome에 표시되는 허용 버튼을 눌러주세요.','INFO')
     browser=engine.chromium.connect_over_cdp(endpoint,timeout=300000)
@@ -326,12 +329,14 @@ def browser_session(ctx,engine):
 
 
 def crawl(ctx):
+    if not getattr(ctx,'_broker_worker',False):
+        return collect_via_broker(ctx)
     code=str(ctx.product_code).strip().upper()
     if not code:raise ValueError('품번이 비어 있습니다')
     from playwright.sync_api import sync_playwright
     cache={};failures=[];emitted=0
     try:
-        with sync_playwright() as engine:
+        with (nullcontext(None) if globals().get('_SHARED_CONTEXT') is not None else sync_playwright()) as engine:
             with browser_session(ctx,engine) as browser:
                 page=next((p for p in browser.pages if urlsplit(p.url).hostname=='brand.naver.com' and (urlsplit(p.url).path.rstrip('/')=='/'+STORE or urlsplit(p.url).path.startswith('/'+STORE+'/'))),None)
                 if page is None:raise ValueError('연결된 Chrome에서 까스텔바작 공식스토어 탭을 먼저 열어주세요. 다른 탭은 변경하지 않습니다.')
@@ -362,3 +367,159 @@ def crawl(ctx):
         if failures:raise RuntimeError('일부 상품 수집 미완료: '+' / '.join(failures))
         if not emitted:raise ValueError('공식 동일 품번 수집 결과 없음')
     except Exception as exc:ctx.fail_item(str(exc));raise
+
+
+def broker_folder():
+    home=Path(os.environ.get('CRAWLER_HUB_HOME') or (Path(os.environ.get('LOCALAPPDATA',str(Path.home()))) / 'CrawlerHub'))
+    return home/'browser-profiles/castelbajac_official/existing-connection'
+
+
+def broker_version():return 'castelbajac-persistent-'+hashlib.sha256(Path(__file__).read_bytes()).hexdigest()[:12]
+
+
+def compatible_broker_versions():return {broker_version()}
+
+
+def broker_info():
+    try:
+        data=json.loads((broker_folder()/'connection.json').read_text('utf-8'))
+        if not isinstance(data.get('port'),int) or not 1<=data['port']<=65535 or not re.fullmatch(r'[A-Za-z0-9_-]{24,100}',data.get('token','')):return None
+        return data
+    except (OSError,ValueError,TypeError):return None
+
+
+def broker_request(info,path,payload=None,timeout=5):
+    from urllib.request import Request,ProxyHandler
+    url='http://127.0.0.1:'+str(info['port'])+path
+    data=json.dumps(payload).encode('utf-8') if payload is not None else None
+    req=Request(url,data=data,headers={'X-Crawler-Connection':info['token'],'Content-Type':'application/json'})
+    with build_opener(ProxyHandler({})).open(req,timeout=timeout) as response:
+        raw=response.read(10000000)
+    return json.loads(raw)
+
+
+def broker_alive(info):
+    pid=info.get('pid')
+    if not isinstance(pid,int) or pid<=0:return False
+    try:
+        if os.name=='nt':
+            import ctypes
+            kernel=ctypes.windll.kernel32;kernel.OpenProcess.restype=ctypes.c_void_p
+            handle=kernel.OpenProcess(0x1000,False,pid)
+            if not handle:return False
+            try:
+                code=ctypes.c_ulong()
+                return bool(kernel.GetExitCodeProcess(ctypes.c_void_p(handle),ctypes.byref(code))) and code.value==259
+            finally:kernel.CloseHandle(ctypes.c_void_p(handle))
+        os.kill(pid,0);return True
+    except (OSError,ValueError):return False
+
+
+def ensure_broker(ctx):
+    folder=broker_folder();folder.mkdir(parents=True,exist_ok=True);version=broker_version();info=broker_info();launched_at=None
+    if info and info.get('ready'):
+        try:
+            health=broker_request(info,'/health')
+            if health.get('ok') and health.get('version') in compatible_broker_versions():return info
+            broker_request(info,'/stop',{},timeout=5)
+        except Exception:
+            if info.get('version') in compatible_broker_versions() and broker_alive(info):
+                raise ValueError('기존 Chrome 수집 연결이 응답 대기 중입니다. 잠시 후 재시도하세요. 중복 연결은 만들지 않습니다.')
+    pending=bool(info and not info.get('ready') and not info.get('error') and info.get('version') in compatible_broker_versions() and broker_alive(info))
+    if not pending:
+        lock=folder/'starting.lock'
+        try:
+            handle=os.open(str(lock),os.O_CREAT|os.O_EXCL|os.O_WRONLY);os.close(handle)
+        except FileExistsError:
+            if time.time()-lock.stat().st_mtime>350:lock.unlink(missing_ok=True);raise ValueError('이전 연결 시작 대기가 만료됐습니다. 다시 실행하세요.')
+        else:
+            try:
+                launched_at=time.time()
+                flags=getattr(subprocess,'DETACHED_PROCESS',0)|getattr(subprocess,'CREATE_NEW_PROCESS_GROUP',0)
+                env=dict(os.environ);sdk_dir=str(Path(sys.modules['crawler_rules'].__file__).resolve().parent);env['PYTHONPATH']=sdk_dir+(os.pathsep+env['PYTHONPATH'] if env.get('PYTHONPATH') else '')
+                subprocess.Popen([sys.executable,'-B',str(Path(__file__).resolve()),'--existing-chrome-broker'],stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,creationflags=flags,start_new_session=os.name!='nt',env=env)
+            finally:lock.unlink(missing_ok=True)
+    ctx.stage('기존 Chrome 연결 승인 대기 · 허용 후 다음 품번에도 같은 연결을 유지합니다')
+    deadline=time.monotonic()+330
+    while time.monotonic()<deadline:
+        ctx.checkpoint();info=broker_info()
+        if info and info.get('version') in compatible_broker_versions() and (launched_at is None or info.get('started',0)>=launched_at):
+            if info.get('error'):raise ValueError('기존 Chrome 연결 실패: '+info['error'])
+            if info.get('ready'):
+                try:
+                    if broker_request(info,'/health').get('ok'):return info
+                except Exception:pass
+        time.sleep(.2)
+    raise ValueError('Chrome 연결 승인 대기 시간이 지났습니다. 연결 허용 창을 확인해주세요. 새 Chrome 창은 열지 않습니다.')
+
+
+
+def collect_via_broker(ctx):
+    info=ensure_broker(ctx)
+    from concurrent.futures import ThreadPoolExecutor
+    fields=[f for f in ('size','price','regular_price','category','main_image','additional_images','detail_page') if ctx.enabled(f)]
+    pool=ThreadPoolExecutor(max_workers=1)
+    future=pool.submit(broker_request,info,'/collect',dict(code=ctx.product_code,fields=fields),600)
+    try:
+        while not future.done():ctx.checkpoint();time.sleep(.15)
+        result=future.result()
+    finally:pool.shutdown(wait=False,cancel_futures=True)
+    for message,level in result.get('logs',[]):ctx.log(message,level)
+    for row in result.get('rows',[]):ctx.emit_result(row)
+    if not result.get('ok'):
+        error=result.get('error','기존 Chrome 수집 실패');ctx.fail_item(error);raise ValueError(error)
+
+
+def run_broker():
+    global _SHARED_CONTEXT
+    from http.server import HTTPServer,BaseHTTPRequestHandler
+    from playwright.sync_api import sync_playwright
+    import secrets
+    folder=broker_folder();folder.mkdir(parents=True,exist_ok=True)
+    token=secrets.token_urlsafe(32);version=broker_version();started=time.time()
+    class Control:
+        _broker_worker=True
+        def __init__(self):self.rows=[];self.logs=[];self.fields=[];self.product_code=''
+        def enabled(self,key):return key in self.fields
+        def checkpoint(self):pass
+        def stage(self,message):pass
+        def log(self,message,level='INFO'):self.logs.append((str(message),level))
+        def fail_item(self,message):self.log(message,'ERROR')
+        def emit_result(self,row):self.rows.append(row)
+    class Handler(BaseHTTPRequestHandler):
+        stop=False
+        def log_message(self,*args):pass
+        def send(self,data):
+            raw=json.dumps(data,ensure_ascii=False).encode();self.send_response(200);self.send_header('Content-Type','application/json');self.send_header('Content-Length',str(len(raw)));self.end_headers()
+            try:self.wfile.write(raw)
+            except (BrokenPipeError,ConnectionResetError):pass
+        def authorized(self):return self.headers.get('X-Crawler-Connection')==token and self.headers.get('Host')=='127.0.0.1:'+str(server.server_port)
+        def do_GET(self):
+            if not self.authorized():self.send_error(403);return
+            self.send(dict(ok=bool(globals().get('_SHARED_CONTEXT')),version=version))
+        def do_POST(self):
+            if not self.authorized():self.send_error(403);return
+            length=int(self.headers.get('Content-Length','0'))
+            if not 0<length<10000:self.send_error(400);return
+            data=json.loads(self.rfile.read(length))
+            if self.path=='/stop':Handler.stop=True;self.send(dict(ok=True));return
+            if self.path!='/collect':self.send_error(404);return
+            ctx=Control();ctx.product_code=str(data.get('code',''));ctx.fields=data.get('fields',[])
+            try:crawl(ctx);self.send(dict(ok=True,rows=ctx.rows,logs=ctx.logs))
+            except Exception as exc:self.send(dict(ok=False,error=str(exc),rows=ctx.rows,logs=ctx.logs))
+    server=HTTPServer(('127.0.0.1',0),Handler);server.timeout=1
+    info=dict(port=server.server_port,token=token,version=version,started=started,pid=os.getpid(),ready=False)
+    def save():
+        target=folder/'connection.json';temp=target.with_suffix('.tmp');temp.write_text(json.dumps(info),encoding='utf-8');temp.replace(target)
+    save()
+    try:
+        with sync_playwright() as engine:
+            with browser_session(Control(),engine) as context:
+                _SHARED_CONTEXT=context;info['ready']=True;save()
+                while not Handler.stop:server.handle_request()
+    except Exception as exc:info.update(ready=False,error=str(exc));save()
+    finally:_SHARED_CONTEXT=None;server.server_close()
+
+
+if __name__=='__main__' and sys.argv[1:]==['--existing-chrome-broker']:
+    run_broker()

@@ -16,6 +16,14 @@ class CastelbajacTests(unittest.TestCase):
   page.locator.return_value.evaluate_all.return_value=['https://brand.naver.com/castelbajac/products/123456789','https://brand.naver.com/other/products/999999999']
   with patch.object(c,'navigate'):
    self.assertEqual(c.discover(C(),page,'BGFFJP004'),{'123456789':'https://brand.naver.com/castelbajac/products/123456789'})
+ def test_shared_connection_reused_without_another_permission_request(self):
+  from unittest.mock import Mock
+  engine=Mock();context=Mock()
+  with patch.object(c,'_SHARED_CONTEXT',context,create=True):
+   for _ in range(2):
+    with c.browser_session(C(),engine) as actual:self.assertIs(actual,context)
+  engine.chromium.connect_over_cdp.assert_not_called()
+  context.close.assert_not_called()
  def test_model_boundary_and_color_sku(self):
   self.assertTrue(c.matches('BGFWDW702BK','BGFWDW702'));self.assertTrue(c.matches('BGFWDW702BK','BGFWDW702BK'));self.assertFalse(c.matches('BGFWDW7020BK','BGFWDW702'));self.assertFalse(c.matches('XBGFWDW702BK','BGFWDW702'))
  def test_official_single_color_name_code_and_soldout_sizes(self):
