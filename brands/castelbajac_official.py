@@ -173,7 +173,13 @@ def discover(ctx,page,code):
                 current=urlsplit(page.url)
                 if current.hostname!='brand.naver.com' or current.path.rstrip('/')!='/'+STORE+'/search' or parse_qs(current.query).get('q')!=[code]:
                     raise ValueError('공식 품번 검색 화면 주소 불일치')
-                for href in page.locator('a[href]').evaluate_all('(ns)=>ns.map(n=>n.href)'):
+                body_text=page.locator('body').inner_text()
+                if isinstance(body_text,str) and code.casefold() in body_text.casefold() and '에 대한 검색 결과가 없습니다' in body_text:
+                    raise ValueError('[검색 결과 0건] '+code)
+                for entry in page.locator('a[href]').evaluate_all('(ns)=>ns.map(n=>({href:n.href,text:n.innerText||n.textContent||""}))'):
+                    if not isinstance(entry,dict):continue
+                    href=entry.get('href','');label=entry.get('text','')
+                    if not re.search(r'(?<![A-Z0-9])'+re.escape(code)+r'(?:[A-Z0-9]{2})?(?![A-Z0-9])',label,re.I):continue
                     parsed=urlsplit(href)
                     match=re.fullmatch('/'+STORE+r'/products/([0-9]+)/?',parsed.path)
                     if parsed.hostname=='brand.naver.com' and match:

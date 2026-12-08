@@ -13,7 +13,7 @@ class CastelbajacTests(unittest.TestCase):
   from unittest.mock import Mock
   page=Mock();page.url='https://brand.naver.com/castelbajac/search?q=BGFFJP004'
   page.content.return_value='<script>window.__PRELOADED_STATE__='+json.dumps({'channel':{'brandUrl':c.STORE,'channelUid':c.CHANNEL_UID},'keywordSearch':{}})+';</script>'
-  page.locator.return_value.evaluate_all.return_value=['https://brand.naver.com/castelbajac/products/123456789','https://brand.naver.com/other/products/999999999']
+  page.locator.return_value.evaluate_all.return_value=[{'href':'https://brand.naver.com/castelbajac/products/123456789','text':'점퍼 BGFFJP004BK'},{'href':'https://brand.naver.com/castelbajac/products/999999999','text':'추천 다른 상품 BGFFGC001'}]
   with patch.object(c,'navigate'):
    self.assertEqual(c.discover(C(),page,'BGFFJP004'),{'123456789':'https://brand.naver.com/castelbajac/products/123456789'})
  def test_shared_connection_reused_without_another_permission_request(self):
@@ -24,6 +24,13 @@ class CastelbajacTests(unittest.TestCase):
     with c.browser_session(C(),engine) as actual:self.assertIs(actual,context)
   engine.chromium.connect_over_cdp.assert_not_called()
   context.close.assert_not_called()
+ def test_visible_zero_results_does_not_open_recommendations(self):
+  from unittest.mock import Mock
+  page=Mock();page.url='https://brand.naver.com/castelbajac/search?q=BGFFGC001'
+  page.content.return_value='<script>window.__PRELOADED_STATE__='+json.dumps({'channel':{'brandUrl':c.STORE,'channelUid':c.CHANNEL_UID},'keywordSearch':{}})+';</script>'
+  page.locator.return_value.inner_text.return_value="'BGFFGC001'에 대한 검색 결과가 없습니다. 다른 검색어를 입력해 보시기 바랍니다."
+  with patch.object(c,'navigate'),self.assertRaisesRegex(ValueError,'검색 결과 0건'):c.discover(C(),page,'BGFFGC001')
+  page.locator.return_value.evaluate_all.assert_not_called()
  def test_model_boundary_and_color_sku(self):
   self.assertTrue(c.matches('BGFWDW702BK','BGFWDW702'));self.assertTrue(c.matches('BGFWDW702BK','BGFWDW702BK'));self.assertFalse(c.matches('BGFWDW7020BK','BGFWDW702'));self.assertFalse(c.matches('XBGFWDW702BK','BGFWDW702'))
  def test_official_single_color_name_code_and_soldout_sizes(self):
