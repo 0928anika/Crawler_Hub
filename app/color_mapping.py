@@ -451,8 +451,11 @@ def final_items(job,view):
                 record[header]=values[0] if len(values)==1 else '\n'.join(str(v) for v in values) if values else None
             entries=local_plan[(group['id'],color['id'])] if local_plan is not None else None
             urls=[e['filename'] for e in entries] if entries is not None else [i['url'] for i in images]
-            extras=urls[:count] if entries is not None and 'main_image' not in job.selected else urls[1:count+1] or urls[:1]
-            if entries is None and job.brand.get('export_all_additional_images'):extras=(urls[1:] if 'main_image' in job.selected else urls) or urls[:1]
+            extra_entries=local_images.additional_entries(entries,job.selected,count) if entries is not None else None
+            if extra_entries is not None:extras=[e['filename'] for e in extra_entries] or urls[:1]  # 로컬 파일: 대표와 다른 파일명, 5칸
+            else:
+                extras=urls[1:count+1] or urls[:1]
+                if job.brand.get('export_all_additional_images'):extras=(urls[1:] if 'main_image' in job.selected else urls) or urls[:1]
             while len(extras)<5:extras.append(extras[-1])
             values=[]
             for header in headers:
@@ -469,7 +472,7 @@ def final_items(job,view):
                 folder=state.get('file_export',{}).get('folder') if state.get('finalized') else None
                 role_layout=folder and state.get('file_export',{}).get('layout')=='roles-v1'
                 paths={e['filename']:folder+('/대표이미지/' if role_layout else '/')+e['filename'] if folder else e['asset_path'] for e in entries}
-                extra_paths={e['filename']:folder+('/추가이미지/' if role_layout else '/')+e['filename'] if folder else e['asset_path'] for e in entries}
+                extra_paths={e['filename']:folder+('/추가이미지/' if role_layout else '/')+e['filename'] if folder else e['asset_path'] for e in extra_entries or entries}
                 local_images.decorate(job,item,urls[0] if 'main_image' in job.selected else '',extras if 'additional_images' in job.selected else [],paths,extra_paths)
             if detail:
                 exported=state.get('file_export',{}).get('folder') if state.get('finalized') else None

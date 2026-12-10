@@ -128,14 +128,37 @@ def plan(view,selected=None,additional_count=9):
     return result
 
 
+SLOTS=5  # 추가이미지 최소 칸 수(사진이 모자라면 같은 사진을 반복해 채움 — schema '추가이미지 5슬롯')
+
+
+def additional_entries(entries,selected,count=9):
+    """추가이미지 파일 목록. 사진이 모자라 대표 사진을 다시 쓰거나 같은 사진으로 5칸을 채울 때도
+    파일명은 대표이미지·다른 추가이미지와 겹치지 않게 새 이름(품번_색상_01.jpg …)의 복사본으로 만든다.
+    쿠팡 이미지 등록은 대표/추가 파일명이 같으면 중복 오류(2026-12-10 사용자 확인)."""
+    if 'additional_images' not in selected or not entries:return []
+    main='main_image' in selected
+    source=(entries[1:count+1] if main else entries[:count]) or entries[:1]
+    base=entries[0]['filename'][:-4]
+    taken={e['filename'].casefold() for e in entries}
+    used={entries[0]['filename'].casefold()} if main else set()
+    result=[];number=1
+    for index in range(max(SLOTS,len(source))):
+        entry=source[index%len(source)];name=entry['filename']
+        if name.casefold() in used:
+            while True:
+                name=base+'_'+str(number).zfill(2)+'.jpg';number+=1
+                if name.casefold() not in used and name.casefold() not in taken:break
+        used.add(name.casefold());result.append(dict(entry,filename=name))
+    return result
+
+
 def prepare_export(job,view,revision):
     roles={}
-    for entries in plan(view,job.selected,additional_count(job)).values():
+    count=additional_count(job)
+    for entries in plan(view,job.selected,count).values():
         if not entries:continue
         if 'main_image' in job.selected:roles['대표이미지/'+entries[0]['filename']]=entries[0]
-        if 'additional_images' in job.selected:
-            extras=(entries[1:] or entries[:1]) if 'main_image' in job.selected else entries
-            for entry in extras:roles['추가이미지/'+entry['filename']]=entry
+        for entry in additional_entries(entries,job.selected,count):roles['추가이미지/'+entry['filename']]=entry
     for group in view['groups']:
         if not any(i.get('assigned_to') for i in group['images']):continue
         entry=detail_entry(job,group['code'])
