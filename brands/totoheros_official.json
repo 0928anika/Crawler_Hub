@@ -1,0 +1,181 @@
+{
+  "id": "totoheros_official",
+  "name": "토토헤로스",
+  "category": "아동복",
+  "crawl_source": "공식 홈페이지",
+  "script": "totoheros_official.py",
+  "execution_level": 1,
+  "interface": "portal_v1",
+  "mapping_mode": "manual",
+  "image_mode": "url",
+  "hybrid_mapping": true,
+  "image_color_mapping": "hybrid",
+  "official_color_codes": false,
+  "output_headers": [
+    "품번",
+    "상품명",
+    "색상",
+    "상품 링크",
+    "색상명",
+    "색상코드",
+    "사이즈",
+    "판매가",
+    "정상가",
+    "카테고리",
+    "대표이미지",
+    "추가이미지",
+    "상세페이지 HTML",
+    "원본 상품명",
+    "공식 상품코드",
+    "색상별 사이즈 재고"
+  ],
+  "extensions": [],
+  "capabilities": {
+    "size": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "option_stock_data 색상·사이즈 옵션(품절·숨김 포함, 옵션 순서는 이름으로 구분). 색상별 재고는 별도 열."
+    },
+    "price": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "#span_product_price_sale 우선, 없으면 #span_product_price_text·product_price."
+    },
+    "regular_price": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 소비자가 #span_product_price_custom 또는 product_custom(regular_price cafe24 프로필). 미표시·0·형식오류는 빈칸, 판매가로 대체하지 않음."
+    },
+    "category": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "검색 결과 cate_no로 연 상세의 분류 경로(예: Outerwear). 기획전 경로 회피."
+    },
+    "main_image": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 갤러리(상품 이미지 big·추가 이미지 extra/big·small 원본). 공개 접근·500px·비율 1.8·글자 검사. 한 상품 한 색상이면 자동, 여러 색상이면 수동 매핑."
+    },
+    "additional_images": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 갤러리(상품 이미지 big·추가 이미지 extra/big·small 원본). 공개 접근·500px·비율 1.8·글자 검사. 한 상품 한 색상이면 자동, 여러 색상이면 수동 매핑."
+    },
+    "detail_page": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "#detail1 .cont 본문 통이미지(품번_01.jpg). 공통 notice.jpg·CS_01.jpg 제외. 고시 정보는 통이미지 안에 있음."
+    }
+  },
+  "guide": {
+    "example": "12672122021",
+    "examples": [
+      "12672122021"
+    ],
+    "pattern": "^(?:[A-Za-z0-9-]{3,20}|[0-9]{1,7}|https?://\\S+)$",
+    "format": "11자리 숫자 품번(상세 이미지 파일명) 또는 상품번호·상품 URL",
+    "notes": "한 상품에 여러 색상(옵션 사진 연결 없음) → 사진 수동 매핑. 한 색상 상품은 자동.",
+    "method": "공식 검색(품번) 후 각 상품 상세 이미지 파일명의 품번이 정확히 같은 상품만. 같은 품번 중복 상품은 한 묶음.",
+    "required_columns": [
+      "품번"
+    ],
+    "invalid_examples": [
+      ""
+    ],
+    "validation_note": "입력 형식 검사이며 실제 상품 존재 확인은 실행 시 수행"
+  },
+  "notes": "토토헤로스 공식몰(totoheros.co.kr, Cafe24 아동복) — 한 상품 여러 색상 → 수동 매핑, 한 색상 → 자동(혼합).  2026-12-10 실사이트 확인(브라우저, 상품 14개 표본): - 상품명에 품번이 없음(TH하티롱점퍼). 품번 = 상세 통이미지 파일명의 11자리 숫자   (/2026/detail/12672122021_01.jpg → 12672122021). 사이트 검색이 이 숫자로 상품을 찾아줌(상세 본문 색인)   → 검색 후 각 상품 상세의 파일명 품번이 정확히 같은 상품만(검색 결과에 다른 품번이 섞여 나옴: 12472110062 → 5946·5944·5941). - 색상·사이즈: option_stock_data 색상#$%사이즈(블랙/베이지/아이보리 × 100~150, L베이지·D그레이 등 한글 색상명, 스키복 S/M/L).   대부분 한 상품에 2~3색이고 옵션 link_image 없음 → 그 상품 사진 전체를 수동 매핑.   같은 품번이 상품 2개로 중복 등록된 경우(12472122042 → 5931·5927)는 한 묶음으로 합쳐 사진 중복 없이 한 번만. - 사진: 상품 이미지 big + 추가 이미지(extra/small → extra/big 1000x1000, small 750x750). og:image는 비어 있음(문구). - 상세: #detail1 .cont 본문(/2026/detail/품번_01.jpg, 860px 폭 통이미지). 공통 /notice.jpg·/CS_01.jpg 제외.   상품정보제공고시 표는 HTML에 없음(통이미지 안에 있음). - 카테고리: 상세 경로가 접속 경로를 따름(번호만 열면 '기획전 > 해비아우터' 같은 기획전 경로) →   검색 결과 링크의 cate_no(24 Outerwear, 26 Bottoms …)로 상세를 열어 실제 분류 경로(Outerwear) 사용.",
+  "fields": {
+    "product_code": {
+      "label": "품번",
+      "supported": true,
+      "status": "conditional",
+      "reason": "출력 컬럼 지원 · 상품별 누락 가능"
+    },
+    "product_name": {
+      "label": "상품명",
+      "supported": true,
+      "status": "conditional",
+      "reason": "출력 컬럼 지원 · 상품별 누락 가능"
+    },
+    "color": {
+      "label": "색상",
+      "supported": true,
+      "status": "conditional",
+      "reason": "출력 컬럼 지원 · 상품별 누락 가능"
+    },
+    "product_url": {
+      "label": "상품 링크",
+      "supported": true,
+      "status": "conditional",
+      "reason": "출력 컬럼 지원 · 상품별 누락 가능"
+    },
+    "size": {
+      "label": "사이즈",
+      "supported": true,
+      "status": "conditional",
+      "reason": "option_stock_data 색상·사이즈 옵션(품절·숨김 포함, 옵션 순서는 이름으로 구분). 색상별 재고는 별도 열."
+    },
+    "barcode": {
+      "label": "바코드",
+      "supported": false,
+      "status": "unsupported",
+      "reason": "독립 결과 컬럼 없음"
+    },
+    "price": {
+      "label": "판매가",
+      "supported": true,
+      "status": "conditional",
+      "reason": "#span_product_price_sale 우선, 없으면 #span_product_price_text·product_price."
+    },
+    "regular_price": {
+      "label": "정상가",
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 소비자가 #span_product_price_custom 또는 product_custom(regular_price cafe24 프로필). 미표시·0·형식오류는 빈칸, 판매가로 대체하지 않음."
+    },
+    "category": {
+      "label": "카테고리",
+      "supported": true,
+      "status": "conditional",
+      "reason": "검색 결과 cate_no로 연 상세의 분류 경로(예: Outerwear). 기획전 경로 회피."
+    },
+    "main_image": {
+      "label": "대표이미지",
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 갤러리(상품 이미지 big·추가 이미지 extra/big·small 원본). 공개 접근·500px·비율 1.8·글자 검사. 한 상품 한 색상이면 자동, 여러 색상이면 수동 매핑."
+    },
+    "additional_images": {
+      "label": "추가이미지",
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 갤러리(상품 이미지 big·추가 이미지 extra/big·small 원본). 공개 접근·500px·비율 1.8·글자 검사. 한 상품 한 색상이면 자동, 여러 색상이면 수동 매핑."
+    },
+    "detail_page": {
+      "label": "상세페이지",
+      "supported": true,
+      "status": "conditional",
+      "reason": "#detail1 .cont 본문 통이미지(품번_01.jpg). 공통 notice.jpg·CS_01.jpg 제외. 고시 정보는 통이미지 안에 있음."
+    }
+  },
+  "column_fields": {
+    "품번": "product_code",
+    "상품명": "product_name",
+    "색상": "color",
+    "상품 링크": "product_url",
+    "색상명": "color",
+    "색상코드": "color",
+    "사이즈": "size",
+    "판매가": "price",
+    "정상가": "regular_price",
+    "카테고리": "category",
+    "대표이미지": "main_image",
+    "추가이미지": "additional_images",
+    "상세페이지 HTML": "detail_page",
+    "원본 상품명": null,
+    "공식 상품코드": null,
+    "색상별 사이즈 재고": null
+  },
+  "code_hash": "51ad149cfeb4afffa25c885d02729f8eaa8fb20526a4c590dec27d4918f033f5"
+}
