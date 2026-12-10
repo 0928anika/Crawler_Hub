@@ -1,0 +1,198 @@
+{
+  "id": "13881889941",
+  "name": "[팜스프링스] 남성 로고디자인 집업 니트_SKZM264353",
+  "category": {
+    "categoryId": "50002797",
+    "categoryName": "니트",
+    "category1Id": "50000007",
+    "category2Id": "50000029",
+    "category3Id": "50001104",
+    "category4Id": "50002797",
+    "category1Name": "스포츠/레저",
+    "category2Name": "골프",
+    "category3Name": "골프의류",
+    "category4Name": "니트",
+    "wholeCategoryId": "50000007>50000029>50001104>50002797",
+    "wholeCategoryName": "스포츠/레저>골프>골프의류>니트",
+    "categoryLevel": 4,
+    "lastLevel": true,
+    "sortOrder": 2,
+    "validCategory": true,
+    "receiptIssue": true,
+    "exceptionalCategoryTypes": [
+      "MANUFACTURE_DEFINE_NO",
+      "FREE_RETURN_INSURANCE",
+      "GROUP_PRODUCT_MAX",
+      "REGULAR_SUBSCRIPTION"
+    ],
+    "pointAccumulationYn": false
+  },
+  "naverShoppingSearchInfo": {
+    "manufacturerName": "㈜네오피에스",
+    "brandName": "팜스프링스",
+    "brandId": 207298,
+    "modelName": "SKZM264353"
+  },
+  "options": [
+    {
+      "id": 11972931944,
+      "optionType": "COMBINATION",
+      "groupName": "색상"
+    },
+    {
+      "id": 11972931945,
+      "optionType": "COMBINATION",
+      "groupName": "사이즈"
+    }
+  ],
+  "optionStandards": [],
+  "optionCombinations": [
+    {
+      "id": 60789786927,
+      "optionName1": "LIGHT GREY(LG)",
+      "optionName2": "095",
+      "stockQuantity": 1,
+      "price": 0,
+      "regOrder": 0,
+      "registerDate": "2026-11-18T02:52:59.578+00:00",
+      "sellerManagerCode": "SKZM264353LG095"
+    },
+    {
+      "id": 60789786928,
+      "optionName1": "LIGHT GREY(LG)",
+      "optionName2": "100",
+      "stockQuantity": 2,
+      "price": 0,
+      "regOrder": 1,
+      "registerDate": "2026-11-18T02:52:59.579+00:00",
+      "sellerManagerCode": "SKZM264353LG100"
+    },
+    {
+      "id": 60789786929,
+      "optionName1": "LIGHT GREY(LG)",
+      "optionName2": "105",
+      "stockQuantity": 1,
+      "price": 0,
+      "regOrder": 2,
+      "registerDate": "2026-11-18T02:52:59.580+00:00",
+      "sellerManagerCode": "SKZM264353LG105"
+    },
+    {
+      "id": 60789786930,
+      "optionName1": "LIGHT GREY(LG)",
+      "optionName2": "110",
+      "stockQuantity": 1,
+      "price": 0,
+      "regOrder": 3,
+      "registerDate": "2026-11-18T02:52:59.581+00:00",
+      "sellerManagerCode": "SKZM264353LG110"
+    },
+    {
+      "id": 60789786931,
+      "optionName1": "NAVY(NA)",
+      "optionName2": "095",
+      "stockQuantity": 1,
+      "price": 0,
+      "regOrder": 4,
+      "registerDate": "2026-11-18T02:52:59.582+00:00",
+      "sellerManagerCode": "SKZM264353NA095"
+    },
+    {
+      "id": 60789786932,
+      "optionName1": "NAVY(NA)",
+      "optionName2": "100",
+      "stockQuantity": 2,
+      "price": 0,
+      "regOrder": 5,
+      "registerDate": "2026-11-18T02:52:59.584+00:00",
+      "sellerManagerCode": "SKZM264353NA100"
+    },
+    {
+      "id": 60789786933,
+      "optionName1": "NAVY(NA)",
+      "optionName2": "105",
+      "stockQuantity": 1,
+      "price": 0,
+      "regOrder": 6,
+      "registerDate": "2026-11-18T02:52:59.585+00:00",
+      "sellerManagerCode": "SKZM264353NA105"
+    },
+    {
+      "id": 60789786934,
+      "optionName1": "NAVY(NA)",
+      "optionName2": "110",
+      "stockQuantity": 1,
+      "price": 0,
+      "regOrder": 7,
+      "registerDate": "2026-11-18T02:52:59.586+00:00",
+      "sellerManagerCode": "SKZM264353NA110"
+    }
+  ],
+  "productImages": [
+    {
+      "order": 1,
+      "url": "https://shop-phinf.pstatic.net/20261209_244/1796807598713ob3dU_JPEG/72575900826446979_870372538.jpg",
+      "width": 1000,
+      "height": 1000,
+      "imageType": "REPRESENTATIVE"
+    },
+    {
+      "order": 1,
+      "url": "https://shop-phinf.pstatic.net/20261118_225/1794970375449jNRg8_JPEG/39571910853252819_888884404.jpg",
+      "width": 1000,
+      "height": 1000,
+      "imageType": "OPTIONAL"
+    },
+    {
+      "order": 2,
+      "url": "https://shop-phinf.pstatic.net/20261209_114/1796807599501K3R10_JPEG/8603614292536734_1366530144.jpg",
+      "width": 1500,
+      "height": 1904,
+      "imageType": "OPTIONAL"
+    },
+    {
+      "order": 3,
+      "url": "https://shop-phinf.pstatic.net/20261209_244/1796807598713ob3dU_JPEG/72575900826446979_870372538.jpg",
+      "width": 1000,
+      "height": 1000,
+      "imageType": "OPTIONAL"
+    }
+  ],
+  "salePrice": 438000,
+  "discountedSalePrice": 175200,
+  "benefitsView": {
+    "discountedSalePrice": 175200,
+    "dispDiscountedSalePrice": 175200,
+    "sellerImmediateDiscountAmount": 262800,
+    "managerImmediateDiscountAmount": 0,
+    "specialDiscountAmount": {},
+    "discountedRatio": 60,
+    "dispDiscountedRatio": 60,
+    "sellerPurchasePoint": 0,
+    "sellerCustomerManagementPoint": 0,
+    "managerPurchasePoint": 1752,
+    "managerPurchaseExtraPoint": 0,
+    "managerPaymoneyAccumulatePoint": 2628,
+    "managerBankbookAccumulatePoint": 876,
+    "managerArrivalGuaranteePoint": 0,
+    "managerMembershipArrivalGuaranteePoint": 0,
+    "generalPurchaseReviewPoint": 0,
+    "premiumPurchaseReviewPoint": 0,
+    "managerGeneralPurchaseReviewPoint": 50,
+    "managerPremiumPurchaseReviewPoint": 150,
+    "textReviewPoint": 0,
+    "photoVideoReviewPoint": 0,
+    "afterUseTextReviewPoint": 0,
+    "afterUsePhotoVideoReviewPoint": 0,
+    "storeMemberReviewPoint": 0,
+    "managerTextReviewPoint": 50,
+    "managerPhotoVideoReviewPoint": 150,
+    "managerAfterUseTextReviewPoint": 0,
+    "managerAfterUsePhotoVideoReviewPoint": 0,
+    "givePresent": false
+  },
+  "channel": {
+    "channelUid": "2zzSqBx7eUOc9TIlYvKFC",
+    "channelSiteUrl": "palmsprings_"
+  }
+}

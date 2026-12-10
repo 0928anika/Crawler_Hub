@@ -1,0 +1,174 @@
+{
+  "id": "palmsprings_naver_official",
+  "name": "팜스프링스",
+  "category": "골프 의류",
+  "crawl_source": "네이버 공식 스토어",
+  "script": "palmsprings_naver_official.py",
+  "execution_level": 1,
+  "mapping_mode": "manual",
+  "image_mode": "url",
+  "output_headers": [
+    "품번",
+    "상품명",
+    "색상",
+    "상품 링크",
+    "색상명",
+    "색상코드",
+    "사이즈",
+    "판매가",
+    "정상가",
+    "카테고리",
+    "대표이미지",
+    "추가이미지",
+    "상세페이지 HTML",
+    "원본 상품명",
+    "상품번호"
+  ],
+  "extensions": [],
+  "official_color_codes": true,
+  "image_color_mapping": "manual",
+  "capabilities": {
+    "size": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 색상별 사이즈 조합 전체. 품절 포함, 095 등 앞자리 0 보존."
+    },
+    "price": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 즉시할인 판매가와 전 옵션 공통 추가금. 옵션별 가격이 다르면 공백."
+    },
+    "regular_price": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 salePrice가 실제 즉시할인 판매가보다 클 때만 정상가로 수집."
+    },
+    "category": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 상품 category.wholeCategoryName."
+    },
+    "main_image": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "사은품이 겹친 상단 사진은 사용하지 않음. 공식 품번별 본문 개별 상품컷의 색상 표기를 URL 크롭하고 실제 응답의 크기·내용 검증 후 수동 매핑."
+    },
+    "additional_images": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "대표와 동일한 사은품 없는 본문 개별컷. 사진 순서로 색상을 추측하지 않음."
+    },
+    "detail_page": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 본문 상품 사진·고시·사이즈표 유지. 공통 상단의 사은품 패널만 URL 크롭으로 제거, 배송·판매자 배너 제외. 별도 표 생성 없음."
+    }
+  },
+  "guide": {
+    "example": "SKZM264353",
+    "examples": [
+      "SKZM264353",
+      "13881889941"
+    ],
+    "pattern": "^(?:[A-Za-z0-9][A-Za-z0-9_-]{1,59}|https://brand\\.naver\\.com/palmsprings_/products/[1-9][0-9]{5,19}/?(?:\\?.*)?)$",
+    "format": "기본 품번, 네이버 상품번호 또는 공식 상품 링크",
+    "method": "공식 스토어 내부 검색 후 채널·모델명 검증. 상품번호는 직접 조회.",
+    "required_columns": [
+      "품번"
+    ],
+    "invalid_examples": [
+      "타 스토어 상품 링크"
+    ],
+    "validation_note": "네이버 접근 제한·검색 결과 0건·본문 미로딩·안전한 크롭 실패를 구분합니다.",
+    "notes": "기존 Chrome 연결 허용 방식. 팜스프링스 공식 스토어 상품만 수집합니다. 사은품 상단 사진 대신 본문 개별 상품컷을 URL 크롭하여 수동 매핑합니다. 크롭 경계·응답을 검증하지 못하면 사은품 원본으로 대체하지 않습니다. 변환 URL은 외부 wsrv.nl 서비스의 가용성에 영향을 받습니다."
+  },
+  "notes": "기존 Chrome 연결 허용 방식. 팜스프링스 공식 스토어 상품만 수집합니다. 사은품 상단 사진 대신 본문 개별 상품컷을 URL 크롭하여 수동 매핑합니다. 크롭 경계·응답을 검증하지 못하면 사은품 원본으로 대체하지 않습니다. 변환 URL은 외부 wsrv.nl 서비스의 가용성에 영향을 받습니다.",
+  "additional_image_count": 5,
+  "interface": "portal_v1",
+  "fields": {
+    "product_code": {
+      "label": "품번",
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 스토어 채널·상품번호·모델명 검증."
+    },
+    "product_name": {
+      "label": "상품명",
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 스토어 채널·상품번호·모델명 검증."
+    },
+    "color": {
+      "label": "색상",
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 스토어 채널·상품번호·모델명 검증."
+    },
+    "product_url": {
+      "label": "상품 링크",
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 스토어 채널·상품번호·모델명 검증."
+    },
+    "size": {
+      "label": "사이즈",
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 색상별 사이즈 조합 전체. 품절 포함, 095 등 앞자리 0 보존."
+    },
+    "price": {
+      "label": "판매가",
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 즉시할인 판매가와 전 옵션 공통 추가금. 옵션별 가격이 다르면 공백."
+    },
+    "regular_price": {
+      "label": "정상가",
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 salePrice가 실제 즉시할인 판매가보다 클 때만 정상가로 수집."
+    },
+    "category": {
+      "label": "카테고리",
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 상품 category.wholeCategoryName."
+    },
+    "main_image": {
+      "label": "대표이미지",
+      "supported": true,
+      "status": "conditional",
+      "reason": "사은품이 겹친 상단 사진은 사용하지 않음. 공식 품번별 본문 개별 상품컷의 색상 표기를 URL 크롭하고 실제 응답의 크기·내용 검증 후 수동 매핑."
+    },
+    "additional_images": {
+      "label": "추가이미지",
+      "supported": true,
+      "status": "conditional",
+      "reason": "대표와 동일한 사은품 없는 본문 개별컷. 사진 순서로 색상을 추측하지 않음."
+    },
+    "detail_page": {
+      "label": "상세페이지",
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 본문 상품 사진·고시·사이즈표 유지. 공통 상단의 사은품 패널만 URL 크롭으로 제거, 배송·판매자 배너 제외. 별도 표 생성 없음."
+    }
+  },
+  "column_fields": {
+    "품번": "product_code",
+    "상품명": "product_name",
+    "색상": "color",
+    "상품 링크": "product_url",
+    "색상명": "color",
+    "색상코드": "color",
+    "사이즈": "size",
+    "판매가": "price",
+    "정상가": "regular_price",
+    "카테고리": "category",
+    "대표이미지": "main_image",
+    "추가이미지": "additional_images",
+    "상세페이지 HTML": "detail_page",
+    "원본 상품명": null,
+    "상품번호": null
+  },
+  "code_hash": "d3e24ba12408279559b4f28f9a1d517b813ddf7bdaf496911b7db08e9ec68d35"
+}
