@@ -1,0 +1,183 @@
+{
+  "id": "sergius_official",
+  "name": "세르지오",
+  "category": "남성 의류",
+  "crawl_source": "공식 홈페이지",
+  "script": "sergius_official.py",
+  "execution_level": 1,
+  "interface": "portal_v1",
+  "mapping_mode": "manual",
+  "image_mode": "url",
+  "hybrid_mapping": true,
+  "image_color_mapping": "hybrid",
+  "official_color_codes": true,
+  "output_headers": [
+    "품번",
+    "상품명",
+    "색상",
+    "상품 링크",
+    "색상명",
+    "색상코드",
+    "사이즈",
+    "판매가",
+    "정상가",
+    "카테고리",
+    "대표이미지",
+    "추가이미지",
+    "상세페이지 HTML",
+    "원본 상품명",
+    "공식 상품코드",
+    "색상별 사이즈 재고"
+  ],
+  "extensions": [],
+  "capabilities": {
+    "size": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "option_stock_data 색상·사이즈 옵션(품절·숨김 포함, 옵션 순서는 이름으로 구분). 색상별 재고는 별도 열."
+    },
+    "price": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "#span_product_price_sale 우선, 없으면 #span_product_price_text·product_price."
+    },
+    "regular_price": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 소비자가 #span_product_price_custom 또는 product_custom(regular_price cafe24 프로필). 미표시·0·형식오류는 빈칸, 판매가로 대체하지 않음."
+    },
+    "category": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "상품 페이지 .xans-product-headcategory 경로(HOME 제외). 예: 셔츠 > 베이직 셔츠"
+    },
+    "main_image": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 갤러리(상품 이미지 big·추가 이미지 small 원본) + 상세 본문 사진(같은 색상 상품). 공개 접근·500px·비율 1.8·글자 검사. 색상별 상품이면 자동, 한 상품 여러 색상이면 수동 매핑."
+    },
+    "additional_images": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 갤러리(상품 이미지 big·추가 이미지 small 원본) + 상세 본문 사진(같은 색상 상품). 공개 접근·500px·비율 1.8·글자 검사. 색상별 상품이면 자동, 한 상품 여러 색상이면 수동 매핑."
+    },
+    "detail_page": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "#prdDetail 본문 이미지(스킨 아이콘 제외) + 상세 SPECIFICATION 표(모델명·소재·제조사·원산지 등)를 2열 표로."
+    }
+  },
+  "guide": {
+    "example": "SJKURM1D7305",
+    "examples": [
+      "SJKURM1D7305",
+      "SJPURM1D8506",
+      "SJPURM1D8506BL"
+    ],
+    "pattern": "^(?:[A-Za-z0-9-]{3,20}|[0-9]{1,7}|https?://\\S+)$",
+    "format": "상품명 끝 품번(기본 코드 또는 색상 약자 포함) 또는 상품번호·상품 URL",
+    "notes": "색상마다 별도 상품 → 색상별 행 자동 완료. 한 상품에 여러 색상이면 수동 매핑.",
+    "method": "공식 검색(색상 약자 뺀 기본 코드) 후 상품명 끝 코드로 대조.",
+    "required_columns": [
+      "품번"
+    ],
+    "invalid_examples": [
+      ""
+    ],
+    "validation_note": "입력 형식 검사이며 실제 상품 존재 확인은 실행 시 수행"
+  },
+  "notes": "세르지오 공식몰(sergius.kr, Cafe24) — 색상별 상품을 품번으로 모아 자동 수집, 한 상품에 여러 색상이면 수동 매핑(혼합).  2026-12-10 실사이트 확인(브라우저): - 품번 = 상품명 끝 코드(세르지오 기모셔츠 SJKURM1D7305). 색상마다 별도 상품이고 색상 옵션은 1개   · 같은 품번 여러 상품: SJKURM1D7305 → 124 GREY, 125 NAVY, 174 …   · 품번 뒤 색상 약자: SJPURM1D8506BL / SJPURM1D8506DBR, SPTUR1D8315BL / SPTUR1D8315NA - 사이트 검색: 색상 약자 붙은 코드(SJPURM1D8506BL)는 0건, 기본 코드(SJPURM1D8506)는 전 색상이 나옴   → 기본 코드로 검색 후 상품명 코드로 대조. 입력이 기본 코드면 전 색상, 약자까지 넣으면 그 색상만. - 출력: 품번 = 기본 코드, 색상코드 = 색상 약자(BL·DBR, 없으면 빈칸), 공식 상품코드 = 상품명 코드 전체. - 사진: 상품 이미지 big(576x1024) + 추가 이미지(small 원본 576x1024, big 없음) + 상세 본문 사진(NNEditor 1080x1920,   색상별 상품이라 같은 색상) → 대표·추가 이미지. og:image는 사이트 공통 이미지라 사용 안 함. - 상세: #prdDetail 본문 이미지(스마트디자인 글 영역은 스타일 없이 깨져 보여 넣지 않음). SPECIFICATION 표(.csd-spec-item)를 2열 표로 추가. - 카테고리: 상품 경로(HOME 제외, 셔츠 > 베이직 셔츠). 판매가/소비자가 Cafe24 표준.",
+  "fields": {
+    "product_code": {
+      "label": "품번",
+      "supported": true,
+      "status": "conditional",
+      "reason": "출력 컬럼 지원 · 상품별 누락 가능"
+    },
+    "product_name": {
+      "label": "상품명",
+      "supported": true,
+      "status": "conditional",
+      "reason": "출력 컬럼 지원 · 상품별 누락 가능"
+    },
+    "color": {
+      "label": "색상",
+      "supported": true,
+      "status": "conditional",
+      "reason": "출력 컬럼 지원 · 상품별 누락 가능"
+    },
+    "product_url": {
+      "label": "상품 링크",
+      "supported": true,
+      "status": "conditional",
+      "reason": "출력 컬럼 지원 · 상품별 누락 가능"
+    },
+    "size": {
+      "label": "사이즈",
+      "supported": true,
+      "status": "conditional",
+      "reason": "option_stock_data 색상·사이즈 옵션(품절·숨김 포함, 옵션 순서는 이름으로 구분). 색상별 재고는 별도 열."
+    },
+    "barcode": {
+      "label": "바코드",
+      "supported": false,
+      "status": "unsupported",
+      "reason": "독립 결과 컬럼 없음"
+    },
+    "price": {
+      "label": "판매가",
+      "supported": true,
+      "status": "conditional",
+      "reason": "#span_product_price_sale 우선, 없으면 #span_product_price_text·product_price."
+    },
+    "regular_price": {
+      "label": "정상가",
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 소비자가 #span_product_price_custom 또는 product_custom(regular_price cafe24 프로필). 미표시·0·형식오류는 빈칸, 판매가로 대체하지 않음."
+    },
+    "category": {
+      "label": "카테고리",
+      "supported": true,
+      "status": "conditional",
+      "reason": "상품 페이지 .xans-product-headcategory 경로(HOME 제외). 예: 셔츠 > 베이직 셔츠"
+    },
+    "main_image": {
+      "label": "대표이미지",
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 갤러리(상품 이미지 big·추가 이미지 small 원본) + 상세 본문 사진(같은 색상 상품). 공개 접근·500px·비율 1.8·글자 검사. 색상별 상품이면 자동, 한 상품 여러 색상이면 수동 매핑."
+    },
+    "additional_images": {
+      "label": "추가이미지",
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 갤러리(상품 이미지 big·추가 이미지 small 원본) + 상세 본문 사진(같은 색상 상품). 공개 접근·500px·비율 1.8·글자 검사. 색상별 상품이면 자동, 한 상품 여러 색상이면 수동 매핑."
+    },
+    "detail_page": {
+      "label": "상세페이지",
+      "supported": true,
+      "status": "conditional",
+      "reason": "#prdDetail 본문 이미지(스킨 아이콘 제외) + 상세 SPECIFICATION 표(모델명·소재·제조사·원산지 등)를 2열 표로."
+    }
+  },
+  "column_fields": {
+    "품번": "product_code",
+    "상품명": "product_name",
+    "색상": "color",
+    "상품 링크": "product_url",
+    "색상명": "color",
+    "색상코드": "color",
+    "사이즈": "size",
+    "판매가": "price",
+    "정상가": "regular_price",
+    "카테고리": "category",
+    "대표이미지": "main_image",
+    "추가이미지": "additional_images",
+    "상세페이지 HTML": "detail_page",
+    "원본 상품명": null,
+    "공식 상품코드": null,
+    "색상별 사이즈 재고": null
+  },
+  "code_hash": "21c83d7495d8a0eceef8ee84725842cd39c23a55e959a876159f5624453daaa9"
+}
