@@ -116,6 +116,12 @@
       "status": "conditional",
       "reason": "색상 행: 공식 option_stock_data의 해당 색상 사이즈 전체(품절 포함, 숨김 옵션 제외). 수동 후보는 모든 색상의 사이즈가 같을 때만 공통값, 다르면 빈칸."
     },
+    "barcode": {
+      "label": "바코드",
+      "supported": false,
+      "status": "unsupported",
+      "reason": "독립 결과 컬럼 없음"
+    },
     "price": {
       "label": "판매가",
       "supported": true,
@@ -169,5 +175,5 @@
     "상세페이지 HTML": "detail_page",
     "원본 상품명": null
   },
-  "code_hash": "198c85865f05ab1530f5a5ec6c58502ee2d5f56cfb5fde97f5df833912eff877"
+  "code_hash": "f85d14ef009ef23e4de5eece9c2c87fda3b3e17fdaaafcf283a3db18fca574e8"
 }

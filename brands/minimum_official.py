@@ -3,14 +3,16 @@ PORTAL_API_VERSION = 1
 
 검증 범위: 사용자 단독 크롤러(미니멈 크롤러)에서 운영 확인된 URL·선택자·응답 키를 Crawler Hub SDK 규약으로 이식. 이 코드를 작성한 환경은 해당 사이트 접속이 차단되어 실사이트 실행은 미검증이며, SDK 계약·선택 항목 생략·표 재구성은 오프라인 fixture 테스트(tests/test_oberon_brands.py)로만 확인함.
 """
-REVISION = '2026-11-12-oberon-1'
+REVISION = '2026-12-10-minimum-2'
 CONFIG = {'site': 'https://minimummall.com',
  'hosts': ('minimummall.com', 'www.minimummall.com'),
  'brand': '미니멈',
  'aliases': ['미니멈', 'MINIMUM'],
  'notice': '#desctable tr',
  'zoom': True,
- 'detail_skip': '/intro_|/EZ_studio/|detail_notice|/web/upload/',
+ # 2026-12-10: '/EZ_studio/' 전체를 빼던 규칙이 MZ 라인 상품의 상세 본문(EZ_studio/MZCAWJ8080.jpg)까지 지움
+ # → 공용 안내 이미지(EZ_studio/detail_notice.jpg)만 제외. 표본 90개 중 4개가 상세 이미지 0장이었고 수정 후 0개.
+ 'detail_skip': '/intro_|/EZ_studio/detail_notice|detail_notice|/web/upload/',
  'detail_tiers': ['#prdDetail'],
  'input': '([A-Z0-9][A-Z0-9-]{2,24}?)(?:_([A-Z0-9]{1,4}))?',
  'format': '색상코드를 제외한 기본 품번(영문 대문자·숫자). 자체상품코드에 색상코드가 있는 상품만 품번_색상코드 지정 가능'}
@@ -593,6 +595,14 @@ def detail_parts(ctx, doc, final, style):
                     pairs.append((key, value))
         if doc.select(CONFIG['notice']) and not pairs:
             raise CrawlError('공식 상품정보고시 표가 있으나 항목을 읽지 못했습니다(파싱 실패).')
+    # 미니멈 상세 하단 'Product Information'(<div><dd>소재</dd><dl>값</dl></div>) = 상품정보고시. #desctable 표는 없음.
+    for box in doc.select('#prdDetail .product_info div'):
+        label, value = box.find('dd'), box.find('dl')
+        if label is None or value is None or label.find_parent('div') is not box:
+            continue
+        key, text = label.get_text(' ', strip=True), re.sub(r'\s+', ' ', value.get_text(' ', strip=True))
+        if key and text and key not in dict(pairs):
+            pairs.append((key, text))
     return images, pairs, size_blocks
 
 
