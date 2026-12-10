@@ -1,6 +1,6 @@
 import sys,json,tempfile,unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import patch,Mock
 ROOT=Path(__file__).resolve().parents[1];sys.path[:0]=[str(ROOT/'app'),str(ROOT/'brands')]
 import roem_official as c
 from crawler_sdk import CrawlContext
@@ -25,6 +25,60 @@ class Tests(unittest.TestCase):
   urls=c.detail_urls(self.doc,c.SITE,'RMJHG4VA11');self.assertEqual(len(urls),4)
   self.assertTrue(any('RMJHG4VA11_800.jpg' in u for u in urls));self.assertFalse(any('notice.svg' in u for u in urls))
   self.assertTrue(all(u.startswith('https://') for u in urls));self.assertTrue(c.gallery_urls(self.doc,c.SITE))
+ def test_actual_elandrs_uuid_body_images_are_not_dropped(self):
+  doc=c.soup((ROOT/'tests/fixtures/roem/RMBLG12R02.html').read_text('utf-8'))
+  urls=c.detail_urls(doc,c.SITE,'RMBLG12R02')
+  self.assertEqual(len(urls),3)
+  self.assertTrue(all('item.elandrs.com/r/image/item/' in u for u in urls))
+  self.assertTrue(any('54671ba5-b265-4f3d-b6b4-ac50c4b4dff4.jpg' in u for u in urls))
+  self.assertTrue(any('267c58df-c50b-4531-808d-db75fac09abe.jpg' in u for u in urls))
+  self.assertTrue(c.identity(doc,'RMBLG12R02'))
+ def test_other_actual_official_body_formats_keep_all_three_images(self):
+  for code in ('RMBLG4TR12','RMYWG38R13'):
+   doc=c.soup((ROOT/('tests/fixtures/roem/'+code+'-detail.html')).read_text('utf-8'))
+   urls=c.detail_urls(doc,c.SITE,code)
+   self.assertEqual(len(urls),3)
+   self.assertTrue(any('%EC%83%81%EC%84%B8_800' in u for u in urls))
+   self.assertTrue(any('-MODEL' in u for u in urls));self.assertTrue(any('-BASE' in u for u in urls))
+ def test_detail_accepts_declared_cdn_extensionless_urls_and_lazy_sources(self):
+  doc=c.soup('<img src="https://outside.example/header.jpg"><div id="prdDetail"><div class="cont"></div><p><img data-original="https://cdn.example/product/banner-detail?id=5"></p><img ec-data-src="data:image/gif;base64,AAA" data-lazy-src="//item.elandrs.com/photo.gif"><img src="https://item.elandrs.com/photo.gif"><div class="qna_box"><img src="https://cdn.example/support.jpg"></div></div>')
+  self.assertEqual(c.detail_urls(doc,c.SITE,'MODEL'),['https://cdn.example/product/banner-detail?id=5','https://item.elandrs.com/photo.gif'])
+ def test_detail_excludes_non_http_and_local_images(self):
+  doc=c.soup('<div id="prdDetail"><img src="javascript:alert(1)"><img src="http://127.0.0.1/a.jpg"><img src="https://localhost/a.jpg"><img src="https://name:pass@cdn.example/a.jpg"><img src="/morenvyimg/notice.svg"></div>')
+  self.assertEqual(c.detail_urls(doc,c.SITE,'MODEL'),[])
+ def test_detail_does_not_apply_gallery_minimum_size_or_aspect(self):
+  ctx=Mock();result=dict(status='accessible',format='JPEG',width=800,height=97,data=b'image')
+  with patch.object(c,'check_public_image',return_value=result):
+   self.assertEqual(c.checked(ctx,'https://item.elandrs.com/a.jpg',{},True),result)
+   with self.assertRaisesRegex(c.CrawlError,'갤러리'):c.checked(ctx,'https://item.elandrs.com/a.jpg',{})
+  result.update(format='GIF',height=10032)
+  with patch.object(c,'check_public_image',return_value=result):self.assertEqual(c.checked(ctx,'https://item.elandrs.com/a',{},True),result)
+ def test_empty_detail_returns_empty_string_for_next_product_retry(self):
+  self.assertEqual(c.detail(Mock(),c.soup('<div id="prdDetail"><div class="cont"></div></div>'),c.SITE,'MODEL',{}),'')
+ def test_failed_image_does_not_remove_the_rest_of_the_official_body(self):
+  doc=c.soup('<div id="prdDetail"><img src="https://item.elandrs.com/a.jpg"><img src="https://item.elandrs.com/b.jpg"></div>')
+  with patch.object(c,'checked',side_effect=[c.CrawlError('HTTP 404'),{}]):markup=c.detail(Mock(),doc,c.SITE,'MODEL',{})
+  self.assertNotIn('/a.jpg',markup);self.assertIn('/b.jpg',markup)
+  with patch.object(c,'checked',side_effect=c.CrawlError('HTTP 404')):self.assertEqual(c.detail(Mock(),doc,c.SITE,'MODEL',{}),'')
+ def test_crawl_retries_empty_first_detail_and_does_not_merge_sources(self):
+  ctx=Mock();ctx.product_code='RMJHG4VA11';ctx.enabled.side_effect=lambda key:key=='detail_page'
+  with patch.object(c,'search',return_value=[c.SITE+'/product/detail.html?product_no=1',c.SITE+'/product/detail.html?product_no=2',c.SITE+'/product/detail.html?product_no=3']),patch.object(c,'fetch',return_value=self.source),patch.object(c,'detail',side_effect=['','<p><img src="https://item.elandrs.com/body.jpg"></p>']) as detail:
+   c.crawl(ctx)
+  self.assertEqual(detail.call_count,2)
+  self.assertTrue(all(call.args[0]['detail_page']=='<p><img src="https://item.elandrs.com/body.jpg"></p>' for call in ctx.emit_result.call_args_list))
+ def test_all_empty_details_are_reported_as_missing_instead_of_success(self):
+  ctx=Mock();ctx.product_code='RMJHG4VA11';ctx.enabled.side_effect=lambda key:key=='detail_page'
+  with patch.object(c,'search',return_value=[c.SITE+'/product/detail.html?product_no=1']),patch.object(c,'fetch',return_value=self.source),patch.object(c,'detail',return_value=''):
+   with self.assertRaisesRegex(c.CrawlError,'상세페이지 미수집'):c.crawl(ctx)
+  ctx.emit_result.assert_not_called();ctx.emit_unmapped.assert_not_called();ctx.fail_item.assert_called_once()
+ def test_unselected_detail_does_not_trigger_body_collection(self):
+  ctx=Mock();ctx.product_code='RMJHG4VA11';ctx.enabled.return_value=False
+  with patch.object(c,'search',return_value=[c.SITE+'/product/detail.html?product_no=1']),patch.object(c,'fetch',return_value=self.source),patch.object(c,'detail') as detail:c.crawl(ctx)
+  detail.assert_not_called()
+ def test_published_script_hash_matches_definition(self):
+  import hashlib
+  meta=json.loads((ROOT/'brands/roem_official.json').read_text('utf-8'))
+  self.assertEqual(meta['code_hash'],hashlib.sha256((ROOT/'brands/roem_official.py').read_bytes()).hexdigest())
  def test_crawl_merges_photos_and_uses_one_detail_source(self):
   meta=json.loads((ROOT/'brands/roem_official.json').read_text(encoding='utf-8'));events=[]
   with tempfile.TemporaryDirectory() as folder:

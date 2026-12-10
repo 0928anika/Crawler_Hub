@@ -61,7 +61,7 @@
     "detail_page": {
       "supported": true,
       "status": "conditional",
-      "reason": "공식 #prdDetail 본문 이미지·실제 표 보존, 한 상품만 사용. 별도 공통 SVG 안내 제외."
+      "reason": "공식 #prdDetail에 등록된 원본 이미지·실제 표 보존. CDN 호스트·파일명·확장자로 제한하지 않고 실제 이미지 응답 확인. 빈 본문은 같은 품번의 다음 상품에서 재확인. 한 상품의 본문만 사용, 공통 SVG 안내 제외."
     }
   },
   "guide": {
@@ -81,31 +81,31 @@
     ],
     "validation_note": "실제 상품 존재는 공식몰 조회 시 확인"
   },
-  "notes": "로엠 roem.com 공식몰. 기존 로엠 이랜드몰과 별개. 공식 영문 Color/Size 옵션에서 색상 코드·이름·품절 포함 사이즈 수집. 옵션의 link_image가 없어 사진은 수동 매핑. 같은 품번의 공식 상품 갤러리를 취합하고 상세 본문은 한 곳만 사용. 일반 판매가와 별도 소비자가 수집, 최적할인가/쿠폰가는 사용하지 않음. 본문 이미지와 실제 표 보존, 공통 SVG 안내·배송·쿠폰 배너 제외.",
+  "notes": "로엠 roem.com 공식몰. 기존 로엠 이랜드몰과 별개. 공식 영문 Color/Size 옵션에서 색상 코드·이름·품절 포함 사이즈 수집. 사진은 수동 매핑. 같은 품번의 공식 갤러리를 취합하고 상세 본문은 한 곳만 사용. 일반 판매가와 별도 소비자가 수집, 최적할인가/쿠폰가는 사용하지 않음. 상세는 공식 본문에 실제로 선언된 원본 이미지를 CDN 호스트나 파일명으로 제외하지 않으며, 이랜드 UUID 이미지·확장자 없는 이미지·추가 지연 로딩 속성도 지원. 공통 SVG 안내만 제외. 본문이 비면 다음 동일 품번 상품에서 재확인하고 끝까지 없으면 상세 미수집 사유를 표시.",
   "fields": {
     "product_code": {
       "label": "품번",
       "supported": true,
       "status": "conditional",
-      "reason": "오가닉맘 공식 상품명/옵션/상품정보 이미지 원문 확인"
+      "reason": "로엠 공식 상품명/옵션/상품정보 이미지 원문 확인"
     },
     "product_name": {
       "label": "상품명",
       "supported": true,
       "status": "conditional",
-      "reason": "오가닉맘 공식 상품명/옵션/상품정보 이미지 원문 확인"
+      "reason": "로엠 공식 상품명/옵션/상품정보 이미지 원문 확인"
     },
     "color": {
       "label": "색상",
       "supported": true,
       "status": "conditional",
-      "reason": "오가닉맘 공식 상품명/옵션/상품정보 이미지 원문 확인"
+      "reason": "로엠 공식 상품명/옵션/상품정보 이미지 원문 확인"
     },
     "product_url": {
       "label": "상품 링크",
       "supported": true,
       "status": "conditional",
-      "reason": "오가닉맘 공식 상품명/옵션/상품정보 이미지 원문 확인"
+      "reason": "로엠 공식 상품명/옵션/상품정보 이미지 원문 확인"
     },
     "size": {
       "label": "사이즈",
@@ -147,7 +147,7 @@
       "label": "상세페이지",
       "supported": true,
       "status": "conditional",
-      "reason": "공식 #prdDetail 본문 이미지·실제 표 보존, 한 상품만 사용. 별도 공통 SVG 안내 제외."
+      "reason": "공식 #prdDetail에 등록된 원본 이미지·실제 표 보존. CDN 호스트·파일명·확장자로 제한하지 않고 실제 이미지 응답 확인. 빈 본문은 같은 품번의 다음 상품에서 재확인. 한 상품의 본문만 사용, 공통 SVG 안내 제외."
     }
   },
   "column_fields": {
@@ -166,7 +166,7 @@
     "상세페이지 HTML": "detail_page",
     "원본 상품명": null
   },
-  "code_hash": "18898304b602714fb72840015146b01f0c03de08af6e3d06992fdac97b160c1a",
+  "code_hash": "71acde18f15913e00b2bbd4809474df4f03578aceb1598ab220d334832ca8f92",
   "hybrid_mapping": false,
   "additional_image_count": 9
 }

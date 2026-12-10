@@ -4,6 +4,7 @@ import ast
 from pathlib import Path
 import hashlib
 import html
+import ipaddress
 import json
 import re
 from urllib.parse import quote, urlencode, urljoin, urlsplit, parse_qs, unquote
@@ -14,7 +15,7 @@ from crawler_rules import check_public_image
 
 SITE='https://roem.com'
 HOSTS=('roem.com','www.roem.com')
-REVISION='2026-11-23-roem-v1'
+REVISION='2026-12-10-roem-v2'
 IMAGE_HOSTS=('roem.com','www.roem.com','cafe24.poxo.com','cafe24img.poxo.com','item-imghub.eland.co.kr')
 
 class CrawlError(ValueError):pass
@@ -143,17 +144,27 @@ def gallery_urls(doc,final):
     return unique
 
 def detail_urls(doc,final,code):
-    area=doc.select_one('#prdDetail .cont') or doc.select_one('#prdDetail')
+    area=doc.select_one('#prdDetail')
     if area is None:raise CrawlError('공식 상품 상세 영역 없음')
     urls=[]
     for node in area.select('img'):
-        raw=node.get('ec-data-src') or node.get('data-src') or node.get('src')
-        if not raw or str(raw).startswith('data:'):continue
-        url=public_image_url(final,raw);parsed=urlsplit(url);path=unquote(parsed.path)
-        if parsed.hostname not in IMAGE_HOSTS:continue
-        if not re.search(r'\.(?:jpe?g|png|webp)$',path,re.I):continue
-        if re.search(r'banner|shipping|delivery|coupon|/morenvyimg/|배송|교환|반품|쿠폰',path,re.I):continue
-        if url not in urls:urls.append(url)
+        if node.find_parent(class_='qna_box'):continue
+        for attr in ('ec-data-src','data-src','data-original','data-lazy-src','src'):
+            raw=node.get(attr)
+            if not raw or str(raw).strip().startswith('data:'):continue
+            url=public_image_url(final,raw);parsed=urlsplit(url);path=unquote(parsed.path)
+            # The verified official product body is the source of authority.
+            # Eland uses several CDNs and UUIDs without a model in the filename.
+            # Check actual image bytes instead of restricting its host or suffix.
+            host=(parsed.hostname or '').lower()
+            if parsed.scheme not in ('http','https') or not host or parsed.username or parsed.password:continue
+            if host=='localhost' or host.endswith(('.localhost','.local','.internal')):continue
+            try:
+                if not ipaddress.ip_address(host).is_global:continue
+            except ValueError:pass
+            if '/morenvyimg/' in path or re.search(r'\.svg$',path,re.I):continue
+            if url not in urls:urls.append(url)
+            break
     return urls
 
 
@@ -162,7 +173,7 @@ def checked(ctx,url,cache,detail=False):
     if key not in cache:cache[key]=check_public_image(url,timeout=25,retries=2,max_bytes=64*1024*1024 if detail else 10_000_000,checkpoint=ctx.checkpoint)
     result=cache[key]
     if result['status']!='accessible':raise CrawlError('이미지 조회 미완료: '+url+' / '+', '.join(result.get('reasons',[])))
-    if result.get('format') not in ('JPEG','PNG','WEBP'):raise CrawlError('지원하지 않는 이미지 형식: '+url)
+    if result.get('format') not in (('JPEG','PNG','WEBP','GIF') if detail else ('JPEG','PNG','WEBP')):raise CrawlError('지원하지 않는 이미지 형식: '+url)
     if not detail and (min(result['width'],result['height'])<500 or max(result['width'],result['height'])/min(result['width'],result['height'])>1.8):raise CrawlError('갤러리 이미지 크기/비율 기준 미달: '+url)
     return result
 
@@ -177,10 +188,13 @@ def gallery(ctx,doc,final,cache):
     return photos
 
 def detail(ctx,doc,final,code,cache,photos=()):
-    parts=[]
-    for url in detail_urls(doc,final,code):
-        checked(ctx,url,cache,True)
+    parts=[];urls=detail_urls(doc,final,code)
+    for url in urls:
+        try:checked(ctx,url,cache,True)
+        except CrawlError as exc:
+            ctx.log('상세 이미지 접근 실패: '+str(exc),'WARNING');continue
         parts.append('<p><img src="'+html.escape(url,quote=True)+'" alt="상품 상세정보"></p>')
+    if urls and not parts:return ''
     table=doc.select_one('#prdDetail #desctable')
     if table:
         rows=[]
@@ -190,6 +204,7 @@ def detail(ctx,doc,final,code,cache,photos=()):
                 key,value=(cell.get_text(' ',strip=True) for cell in cells)
                 if key and value:rows.append('<tr><th>'+html.escape(key)+'</th><td>'+html.escape(value)+'</td></tr>')
         if rows:parts.append('<table style="width:100%;border-collapse:collapse"><tbody>'+''.join(rows)+'</tbody></table>')
+    if not parts:return ''
     markup='<div>'+''.join(parts)+'</div>'
     if len(markup.encode('utf-16-le'))//2>32767:raise CrawlError('상세 HTML 엑셀 셀 한도 초과')
     return markup
@@ -237,8 +252,11 @@ def crawl(ctx):
                     digest=hashlib.sha256(checked(ctx,url,cache)['data']).hexdigest()
                     if digest not in digests:digests.add(digest);photos.append(url)
             if ctx.enabled('detail_page') and not body:
-                body=detail(ctx,doc,link,code,cache)
+                try:body=detail(ctx,doc,link,code,cache)
+                except CrawlError as exc:ctx.log('이 상품의 상세 확인 실패, 같은 품번의 다음 상품에서 확인합니다: '+str(exc),'WARNING')
+                if not body:ctx.log('공식 상세 본문이 비어 있어 같은 품번의 다음 상품에서 확인합니다: '+link,'WARNING')
         if not record or not colors:raise CrawlError('검색 결과는 있으나 정확한 품번의 공식 단품 없음: '+code)
+        if ctx.enabled('detail_page') and not body:raise CrawlError('[상세페이지 미수집] 같은 품번의 공식 상품에서 접근 가능한 상세 이미지·표를 확인하지 못했습니다: '+code)
         values=list(colors.values())
         if ctx.enabled('detail_page'):record['detail_page']=body
         if ctx.enabled('price'):
