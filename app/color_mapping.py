@@ -35,7 +35,7 @@ def is_hybrid(job):
 def automatic_items(job):
     if not is_hybrid(job):return []
     items=successful_items(job)
-    if automatic_photo_review.enabled(job):return [item for item in items if not automatic_photo_review.image_urls(item)]
+    if automatic_photo_review.enabled(job):return [item for item in items if not automatic_photo_review.review_urls(job,item)]
     pending={str(item['code']).strip().upper() for item in items if item.get('unmapped')}
     return [item for item in items if not item.get('unmapped') and str(item['code']).strip().upper() not in pending]
 
@@ -84,7 +84,7 @@ def source_groups(job):
             if match and match['id'] not in ids:ids.append(match['id'])
             group['review_required']=True
     if automatic_photo_review.enabled(job):
-        for group in automatic_photo_review.groups(successful_items(job)):groups[group['id']]=group
+        for group in automatic_photo_review.groups(successful_items(job),job=job):groups[group['id']]=group
     if is_hybrid(job):
         # Include existing official mappings only for product codes that need review.
         for item in successful_items(job):
@@ -143,6 +143,7 @@ def view_stamp(job):
     # Real jobs increment revision on row edits. File replacement captures
     # mapping saves, option edits, resets, deletions and external reloads.
     if not hasattr(job,'revision'):return None
+    automatic_photo_review.refresh_view_cache(job)
     path=job.dir/'color_mapping.json'
     try:
         stat=path.stat();mapping=(stat.st_mtime_ns,stat.st_ctime_ns,stat.st_size)
@@ -619,7 +620,7 @@ def visible_items(job):
 def _visible_items(job):
     if not is_manual(job):return job.items
     view=snapshot(job)
-    if view['finalized']:return final_items(job,view)
+    if view['finalized'] or (automatic_photo_review.enabled(job) and read_state(job).get('photo_review_confirmed')):return final_items(job,view)
     if job.brand.get('group_manual_pending'):
         rows=grouped_pending_items(job)
         if is_hybrid(job):
@@ -658,7 +659,8 @@ def export_sheet(job):
         # Opening trash does not change the old automatic export or add a
         # mapping-status column. Only a confirmed review rebuilds its rows.
         headers=result_headers(job)
-        return [headers]+[[item['raw'].get(h) for h in headers] for item in kept_items(job,job.items)]
+        items=visible_items(job) if read_state(job).get('photo_review_confirmed') else kept_items(job,job.items)
+        return [headers]+[[item['raw'].get(h) for h in headers] for item in items]
     if job.brand.get('group_manual_pending'):
         headers=result_headers(job)
         return [headers]+[[item['raw'].get(h) for h in headers] for item in visible_items(job)]

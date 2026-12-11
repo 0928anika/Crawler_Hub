@@ -5,11 +5,127 @@ The same adapter reads rows arriving from a worker that was already running.
 """
 import hashlib
 import html
+import io
+import json
 import re
-from urllib.parse import urlsplit
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
+from functools import lru_cache
+from urllib.parse import urljoin,urlsplit
 from bs4 import BeautifulSoup
+from PIL import Image
 from color_palette import normalize_palette
 from schema import field_for
+from storage import atomic_json
+from crawler_rules import check_public_image
+
+DETAIL_CACHE='brentwood-detail-photos.json'
+DETAIL_CACHE_VERSION=1
+_DETAIL_LOCKS=[threading.Lock() for _ in range(16)]
+_NON_PHOTO=re.compile(r'size.?chart|size.?guide|diagram|measure|notice|banner|coupon|shipping|delivery|color.?chip|swatch|logo|icon|사이즈|실측|고시|배송|반품|쿠폰',re.I)
+
+
+def cache_stamp(job):
+    try:
+        stat=(job.dir/DETAIL_CACHE).stat()
+        return stat.st_mtime_ns,stat.st_ctime_ns,stat.st_size
+    except FileNotFoundError:return None
+
+
+def refresh_view_cache(job):
+    if not enabled(job):return
+    stamp=cache_stamp(job)
+    if getattr(job,'_brentwood_detail_photo_stamp',None)==stamp:return
+    job._brentwood_detail_photo_stamp=stamp
+    for name in ('_mapping_view_cache','_mapping_result_cache','_photo_thumbnail_sources'):
+        if hasattr(job,name):delattr(job,name)
+
+
+def detail_cache(job):
+    stamp=cache_stamp(job);cached=getattr(job,'_brentwood_detail_photo_cache',None)
+    if cached and cached[0]==stamp:return cached[1]
+    try:
+        path=job.dir/DETAIL_CACHE
+        if path.stat().st_size>4_000_000:raise ValueError('cache too large')
+        data=json.loads(path.read_text('utf-8'))
+        if data.get('version')!=DETAIL_CACHE_VERSION or not isinstance(data.get('images'),dict):raise ValueError('cache version')
+    except (OSError,ValueError,AttributeError):data={'version':DETAIL_CACHE_VERSION,'images':{}}
+    job._brentwood_detail_photo_cache=(stamp,data)
+    return data
+
+
+def info_heading(node):
+    return node.name in ('h2','h3','h4') and re.sub(r'\s+','',node.get_text()) in ('상품정보고시','상품정보제공고시','사이즈정보','사이즈표')
+
+
+@lru_cache(maxsize=512)
+def body_image_urls(markup,base_url):
+    urls=[]
+    for node in BeautifulSoup(markup,'html.parser').find_all(['img','h2','h3','h4']):
+        if info_heading(node):break
+        if node.name!='img':continue
+        raw=node.get('data-src') or node.get('src') or ''
+        url=urljoin(base_url,raw);parsed=urlsplit(url)
+        if parsed.scheme not in ('http','https') or not parsed.hostname or parsed.username or parsed.password:continue
+        if _NON_PHOTO.search(parsed.path+' '+node.get('alt','')):continue
+        if url not in urls:urls.append(url)
+    return tuple(urls)
+
+
+def detail_urls(item):
+    base=value(item,'상품링크') or item.get('source_url') or 'https://www.kolonmall.com/'
+    return body_image_urls(original_detail(item),base)
+
+
+def checked_detail_photo(url):
+    try:
+        result=check_public_image(url,timeout=8,retries=0,max_bytes=10_000_000)
+        status=result.get('status')
+        if status!='accessible':return dict(status='unknown' if status=='unknown' else 'rejected',checked=time.time())
+        data=result['data'];width,height=result['width'],result['height']
+        passed=result.get('format') in ('JPEG','PNG','WEBP') and min(width,height)>=500 and max(width,height)/min(width,height)<=1.8 and len(data)<=10_000_000
+        with Image.open(io.BytesIO(data)) as opened:passed=passed and not getattr(opened,'is_animated',False)
+        if any('서명' in warning for warning in result.get('warnings',[])):passed=False
+        return dict(status='eligible' if passed else 'rejected',width=width,height=height,checked=time.time())
+    except Exception:return dict(status='unknown',checked=time.time())
+
+
+def prepare_detail_photos(job,items):
+    """Check only saved image URLs; never search or fetch a product page again."""
+    if not enabled(job):return
+    with _DETAIL_LOCKS[hash(str(job.dir))%len(_DETAIL_LOCKS)]:
+        stored=detail_cache(job);entries=dict(stored['images']);urls=[]
+        for item in items:
+            originals=set(image_urls(item))
+            urls.extend(url for url in detail_urls(item) if url not in originals and url not in urls)
+        pending=[]
+        for url in urls:
+            cached=entries.get(url,{})
+            if not isinstance(cached,dict):cached={}
+            checked=cached.get('checked',0)
+            status=cached.get('status');age=time.time()-(checked if isinstance(checked,(int,float)) else 0)
+            if status not in ('eligible','rejected','unknown') or age>12*3600 or (status=='unknown' and age>30):pending.append(url)
+        if not pending:return
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            for url,result in zip(pending,pool.map(checked_detail_photo,pending)):entries[url]=result
+        atomic_json(job.dir/DETAIL_CACHE,dict(version=DETAIL_CACHE_VERSION,images=entries))
+        count=sum(entries[url].get('status')=='eligible' for url in urls)
+        rejected=sum(entries[url].get('status')=='rejected' for url in urls)
+        unknown=sum(entries[url].get('status')=='unknown' for url in urls)
+        if callable(getattr(job,'log',None)):job.log('기존 상세 이미지 확인: 대표·추가 후보 '+str(count)+'장 / 규격·접근 제외 '+str(rejected)+'장 / 응답 확인 대기 '+str(unknown)+'장 · 상품 페이지 재수집 없음','INFO')
+
+
+def review_urls(job,item):
+    originals=image_urls(item)
+    if job is None:return originals
+    entries=detail_cache(job)['images']
+    return originals+[url for url in detail_urls(item) if url not in originals and isinstance(entries.get(url),dict) and entries[url].get('status')=='eligible']
+
+
+def pending_detail_photo(group,image,state):
+    # A new candidate must not silently change a previously confirmed review.
+    return bool(image.get('source_detail') and state.get('photo_review_confirmed') and group['id']+':'+image['id'] not in state.get('photo_review_known',[]))
 
 
 def enabled(job):
@@ -50,11 +166,11 @@ def image_urls(item):
     return urls
 
 
-def groups(items):
+def groups(items,job=None):
     result={}
     for item in items:
         if item.get('unmapped'):continue
-        urls=image_urls(item);color=palette(item)
+        originals=image_urls(item);urls=review_urls(job,item);color=palette(item)
         if not urls or color is None:continue
         code=str(item['code']).strip().upper();gid=key(code)
         group=result.setdefault(gid,dict(id=gid,code=code,name=item['name'],colors=[],images=[],review_required=True))
@@ -64,7 +180,9 @@ def groups(items):
             iid=key(url);image=next((entry for entry in group['images'] if entry['id']==iid),None)
             if image is None:
                 image=dict(id=iid,url=url,item_id=item['id'],preassigned_color_id=match['id'],preassigned_color_ids=[],mapping_evidence='기존 브렌우드 공식 자동 매핑 결과의 대표·추가 이미지')
+                if url not in originals:image.update(source_detail=True,mapping_evidence='기존 색상별 상세에 저장된 이미지 · 사용자 검수 후 사용')
                 group['images'].append(image)
+            elif url in originals:image.pop('source_detail',None)
             if match['id'] not in image['preassigned_color_ids']:image['preassigned_color_ids'].append(match['id'])
     return list(result.values())
 
@@ -84,7 +202,7 @@ def notice_and_sizes(markup):
     photographs, and never fetch products again to reconstruct old jobs.
     """
     doc=BeautifulSoup(markup,'html.parser')
-    heading=next((node for node in doc.find_all(['h2','h3','h4']) if re.sub(r'\s+','',node.get_text()) in ('상품정보고시','상품정보제공고시','사이즈정보','사이즈표')) ,None)
+    heading=next((node for node in doc.find_all(['h2','h3','h4']) if info_heading(node)),None)
     if heading is None:return ''
     return str(heading)+''.join(str(node) for node in heading.next_siblings)
 
@@ -93,7 +211,7 @@ def detail(group,color,images,items):
     original=original_detail(source_item(items,color))
     # Use the validated proposed view: a trash save builds output before its
     # state is committed to disk, and restoration must work in that same step.
-    affected=any(color['id'] in image.get('preassigned_color_ids',[image.get('preassigned_color_id')]) and color['id'] not in image.get('assigned_colors',[]) for image in group['images'])
+    affected=any(not image.get('pending_detail_review') and color['id'] in image.get('preassigned_color_ids',[image.get('preassigned_color_id')]) and color['id'] not in image.get('assigned_colors',[]) for image in group['images'])
     if not affected:return original
     urls=list(dict.fromkeys(image['url'] for image in images))
     shots=''.join('<p><img src="'+html.escape(url,quote=True)+'" alt="상품 사진" style="display:block;width:100%;height:auto;margin:0 auto"></p>' for url in urls)

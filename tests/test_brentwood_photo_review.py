@@ -1,11 +1,13 @@
 import copy
 import hashlib
+import io
 import json
 import sys
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import Mock
+from unittest.mock import Mock,patch
+from PIL import Image
 
 ROOT=Path(__file__).resolve().parents[1]
 sys.path[:0]=[str(ROOT/'app'),str(ROOT/'brands')]
@@ -19,6 +21,14 @@ from openpyxl import load_workbook
 
 
 class BrentwoodPhotoReviewTests(unittest.TestCase):
+    def setUp(self):
+        self.image_patch=patch.object(adapter,'check_public_image',return_value=dict(status='inaccessible',reasons=['HTTP 404']))
+        self.images=self.image_patch.start();self.addCleanup(self.image_patch.stop)
+
+    def eligible_image(self,size=(800,1000)):
+        buf=io.BytesIO();Image.new('RGB',size,'#7a6045').save(buf,'JPEG')
+        return dict(status='accessible',data=buf.getvalue(),width=size[0],height=size[1],format='JPEG',warnings=[])
+
     def old_job(self,folder):
         path=Path(folder)/('b'*32);path.mkdir()
         meta=json.loads((ROOT/'brands/brentwood_official.json').read_text('utf-8'))
@@ -126,6 +136,86 @@ class BrentwoodPhotoReviewTests(unittest.TestCase):
         body='<div><img src="https://img.kolonmall.com/model.jpg"></div>'
         self.assertEqual(adapter.notice_and_sizes(body),'')
         self.assertFalse(adapter.enabled(Mock(brand={'id':'giordano_official','mapping_mode':'manual'})))
+
+    def test_saved_detail_shots_can_replace_all_model_gallery_photos_without_recrawling(self):
+        with tempfile.TemporaryDirectory() as folder:
+            job=self.old_job(folder);original=copy.deepcopy(job.items);self.images.return_value=self.eligible_image()
+            view=photos.gallery(job);self.assertEqual(len(view['photos']),8)
+            self.assertEqual(self.images.call_count,2)
+            self.assertTrue(all('original-detail.jpg' in call.args[0] for call in self.images.call_args_list))
+            removed=[photo['id'] for photo in view['photos'] if 'original-detail.jpg' not in photo['url']]
+            saved=photos.save(job,dict(expected_revision=0,excluded_ids=removed));self.assertEqual(saved['rows'],2)
+            for row in mapping.visible_items(job):
+                raw=row['raw'];code=raw['색상코드']
+                self.assertEqual(raw['대표이미지'],'https://img.kolonmall.com/'+code+'-original-detail.jpg')
+                self.assertIn(code+'-original-detail.jpg',raw['추가이미지']);self.assertIn(code+'-diagram.jpg',raw['상세페이지 HTML'])
+                for suffix in ('-model.jpg','-front.jpg','-back.jpg'):self.assertNotIn(suffix,str(raw))
+            self.assertEqual(job.items,original)
+            reopened=Job.load(job.dir)
+            self.assertEqual(len(photos.gallery(reopened)['photos']),8);self.assertEqual(self.images.call_count,2)
+            self.assertTrue(all('original-detail.jpg' in row['raw']['대표이미지'] for row in mapping.visible_items(reopened)))
+
+    def test_detail_candidates_omit_notice_diagrams_banners_and_long_images(self):
+        with tempfile.TemporaryDirectory() as folder:
+            job=self.old_job(folder)
+            raw=job.items[0]['raw'];raw['상세페이지 HTML']='<div><img src="https://img.kolonmall.com/banner-sale.jpg"><img src="https://img.kolonmall.com/long.jpg"><img src="https://img.kolonmall.com/tiny.jpg">'+raw['상세페이지 HTML']+'</div>'
+            def check(url,**kwargs):
+                self.assertNotIn('diagram',url);self.assertNotIn('banner',url)
+                return self.eligible_image((1000,9000) if 'long.jpg' in url else (200,300) if 'tiny.jpg' in url else (800,1000))
+            self.images.side_effect=check
+            view=photos.gallery(job)
+            self.assertEqual(len(view['photos']),8)
+            self.assertTrue(any('long.jpg' in call.args[0] for call in self.images.call_args_list))
+            self.assertTrue(any('tiny.jpg' in call.args[0] for call in self.images.call_args_list))
+            self.assertFalse(any('diagram' in call.args[0] or 'banner' in call.args[0] for call in self.images.call_args_list))
+            self.assertFalse(any('long.jpg' in photo['url'] or 'tiny.jpg' in photo['url'] or 'diagram' in photo['url'] for photo in view['photos']))
+            calls=self.images.call_count;photos.gallery(job);self.assertEqual(self.images.call_count,calls)
+
+    def test_adding_detail_candidates_preserves_an_existing_confirmed_exclusion(self):
+        with tempfile.TemporaryDirectory() as folder:
+            job=self.old_job(folder);group=mapping.snapshot(job)['groups'][0]
+            excluded=[photos.photo_key(group,image) for image in group['images'] if 'BK-model' in image['url']]
+            photos.save(job,dict(expected_revision=0,excluded_ids=excluded))
+            original_grey=job.items[1]['raw']['상세페이지 HTML']
+            self.images.return_value=self.eligible_image();view=photos.gallery(job)
+            self.assertEqual(sum(photo['excluded'] for photo in view['photos']),3)  # old model + two new pending candidates
+            rows={row['raw']['색상코드']:row['raw'] for row in mapping.visible_items(job)}
+            self.assertNotIn('BK-model',str(rows['BK']));self.assertNotIn('BK-original-detail',str(rows['BK']))
+            self.assertEqual(rows['GR']['상세페이지 HTML'],original_grey)
+            self.assertNotIn('BK-model',str(mapping.export_sheet(job)))
+            restored=[photo['id'] for photo in view['photos'] if photo['excluded'] and 'BK-original-detail' not in photo['url']]
+            photos.save(job,dict(expected_revision=view['revision'],excluded_ids=restored))
+            black=next(row['raw'] for row in mapping.visible_items(job) if row['raw']['색상코드']=='BK')
+            self.assertIn('BK-original-detail',black['추가이미지']);self.assertNotIn('BK-model',str(black))
+
+    def test_excluded_detail_candidate_does_not_remain_in_original_detail(self):
+        with tempfile.TemporaryDirectory() as folder:
+            job=self.old_job(folder);self.images.return_value=self.eligible_image()
+            view=photos.gallery(job);excluded=[photo['id'] for photo in view['photos'] if 'BK-original-detail' in photo['url']]
+            photos.save(job,dict(expected_revision=0,excluded_ids=excluded))
+            black=next(row['raw'] for row in mapping.visible_items(job) if row['raw']['색상코드']=='BK')
+            self.assertNotIn('BK-original-detail',str(black));self.assertIn('BK-diagram',black['상세페이지 HTML'])
+
+    def test_detail_photo_timeout_is_unknown_and_can_be_rechecked(self):
+        with tempfile.TemporaryDirectory() as folder:
+            job=self.old_job(folder);self.images.return_value=dict(status='unknown',reasons=['timeout'])
+            self.assertEqual(len(photos.gallery(job)['photos']),6)
+            data=adapter.detail_cache(job)
+            for entry in data['images'].values():entry['checked']=0
+            from storage import atomic_json
+            atomic_json(job.dir/adapter.DETAIL_CACHE,data)
+            self.images.return_value=self.eligible_image()
+            self.assertEqual(len(photos.gallery(job)['photos']),8)
+
+    def test_new_detail_candidates_invalidate_existing_mapping_and_thumbnail_indexes(self):
+        import photo_thumbnails
+        with tempfile.TemporaryDirectory() as folder:
+            job=self.old_job(folder)
+            self.assertEqual(len(photo_thumbnails.sources(job)),6)
+            self.assertEqual(len(mapping.snapshot(job)['groups'][0]['images']),6)
+            self.images.return_value=self.eligible_image();photos.gallery(job)
+            self.assertEqual(len(mapping.snapshot(job)['groups'][0]['images']),8)
+            self.assertEqual(len(photo_thumbnails.sources(job)),8)
 
 
 if __name__=='__main__':unittest.main()
