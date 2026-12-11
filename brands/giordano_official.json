@@ -6,7 +6,7 @@
   "script": "giordano_official.py",
   "execution_level": 1,
   "interface": "portal_v1",
-  "mapping_mode": "automatic",
+  "mapping_mode": "manual",
   "image_mode": "url",
   "output_headers": [
     "품번",
@@ -51,17 +51,17 @@
     "main_image": {
       "supported": true,
       "status": "conditional",
-      "reason": "공식 STYLE/색상 SKU 대조 후 색상별 공개 갤러리 수집. 사람 이름 상품은 첫 컷 제외, 한 컷뿐이면 유지. 추가 배경 필터 없음."
+      "reason": "공식 STYLE·색상 SKU와 option ID별 갤러리 전체를 공식 색상에 연결해 사진 제외 화면에 표시. 쓰레기통에 보낸 모델컷을 제외한 첫 사진을 대표로 사용."
     },
     "additional_images": {
       "supported": true,
       "status": "conditional",
-      "reason": "동일 색상 갤러리의 실제 공개 사진. 첫 컷 제외 규칙 적용 후 부족한 추가 슬롯은 남은 컷 반복."
+      "reason": "사진 제외 저장 후 남은 해당 색상 갤러리 사진을 공식 순서대로 사용. 제외 사진은 반복 슬롯에도 재유입되지 않음."
     },
     "detail_page": {
       "supported": true,
       "status": "conditional",
-      "reason": "공식 상세 본문·실측 사이즈·상품정보고시 원본 이미지. 별도 표 생성 없음. 소재관리·배송·리뷰 제외."
+      "reason": "사진 제외 저장 후 남은 해당 색상 갤러리 사진 전체 + 공홈에서 별도로 제공한 사이즈표·상품정보고시 원본 이미지를 구성. 원본 긴 본문·소재관리·배송·리뷰는 포함하지 않음."
     }
   },
   "guide": {
@@ -73,7 +73,7 @@
     ],
     "pattern": "^\\d{8}(?:[_-]\\d{2})?$",
     "format": "앞자리 0을 포함한 품번 8자리. 지정 색상은 _ 또는 - 뒤 공식 숫자 코드 2자리.",
-    "notes": "기본 품번은 전체 색상. 엑셀 품번 열을 텍스트로 입력해 앞자리 0을 보존하세요.",
+    "notes": "기본 품번은 전체 색상. 엑셀 품번 열을 텍스트로 입력해 앞자리 0을 보존하세요. 사진 수집 후 사진 제외 화면에서 모델컷을 쓰레기통으로 옮기고 저장하면 대표·추가·상세에서 함께 제외됩니다. 상세 수집에는 대표이미지 또는 추가이미지도 선택해주세요.",
     "method": "공식 STYLE 품번과 색상칩 전체 SKU를 대조하고 색상 option ID별 갤러리 연결.",
     "required_columns": [
       "품번"
@@ -84,7 +84,7 @@
     ],
     "validation_note": "실제 상품과 색상 존재는 실행 시 검증."
   },
-  "notes": "공식 STYLE/색상 SKU 검증. 사람 이름 제거, 원본 상품명 보존. 이름 있는 상품은 갤러리/상세 본문 각각 첫 사진 제외(한 장뿐이면 유지). 사이즈/고시는 제외 대상 아님. 고장난 연도/확장자는 검증 후 보정, 공식 오류페이지 원본만 경고 후 제외. 통신 실패/로그인 HTML은 실패 유지.",
+  "notes": "공식 STYLE/색상 SKU와 색상 option ID를 검증하고 갤러리 원본 전체를 공식 순서로 색상에 연결합니다. 사진 제외 화면에서 모델컷을 쓰레기통으로 보낸 뒤 저장하며 복원도 가능합니다. 첫 사진·제목의 인명·배경만으로 모델 여부를 추측해 제거하지 않습니다. 상세는 남은 해당 색상 갤러리 사진 전체와 별도 사이즈표·상품정보고시 원본 이미지로만 구성해 제외 모델컷이 원래 본문에서 재유입되지 않습니다. 공홈이 필요한 표만 담긴 이미지를 별도 제공하므로 크롭·표 재작성 없이 원문을 보존합니다. 사진 미선택 시에는 정보만 자동 수집합니다.",
   "fields": {
     "product_code": {
       "label": "품번",
@@ -138,19 +138,19 @@
       "label": "대표이미지",
       "supported": true,
       "status": "conditional",
-      "reason": "공식 STYLE/색상 SKU 대조 후 색상별 공개 갤러리 수집. 사람 이름 상품은 첫 컷 제외, 한 컷뿐이면 유지. 추가 배경 필터 없음."
+      "reason": "공식 STYLE·색상 SKU와 option ID별 갤러리 전체를 공식 색상에 연결해 사진 제외 화면에 표시. 쓰레기통에 보낸 모델컷을 제외한 첫 사진을 대표로 사용."
     },
     "additional_images": {
       "label": "추가이미지",
       "supported": true,
       "status": "conditional",
-      "reason": "동일 색상 갤러리의 실제 공개 사진. 첫 컷 제외 규칙 적용 후 부족한 추가 슬롯은 남은 컷 반복."
+      "reason": "사진 제외 저장 후 남은 해당 색상 갤러리 사진을 공식 순서대로 사용. 제외 사진은 반복 슬롯에도 재유입되지 않음."
     },
     "detail_page": {
       "label": "상세페이지",
       "supported": true,
       "status": "conditional",
-      "reason": "공식 상세 본문·실측 사이즈·상품정보고시 원본 이미지. 별도 표 생성 없음. 소재관리·배송·리뷰 제외."
+      "reason": "사진 제외 저장 후 남은 해당 색상 갤러리 사진 전체 + 공홈에서 별도로 제공한 사이즈표·상품정보고시 원본 이미지를 구성. 원본 긴 본문·소재관리·배송·리뷰는 포함하지 않음."
     }
   },
   "column_fields": {
@@ -169,5 +169,11 @@
     "상세페이지 HTML": "detail_page",
     "원본 상품명": null
   },
-  "code_hash": "b5aea49009b1b9b15f7b16383f6174c061cf261923aded9e46ab50d480e88734"
+  "code_hash": "2a08f7bc425afdf46392085a9829f0d513d595bc729fb8c25e261b25ba1cba58",
+  "hybrid_mapping": true,
+  "photo_exclusion": true,
+  "mapping_detail_mode": "selected_images_with_tail",
+  "mapping_tail_scope": "color",
+  "mapping_image_order": "source",
+  "export_all_additional_images": true
 }

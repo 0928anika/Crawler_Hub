@@ -17,7 +17,7 @@ from crawler_rules import check_public_image, validate_gallery_image, gallery_sl
 
 SITE = 'https://www.giordano.co.kr'
 HOSTS = ('www.giordano.co.kr', 'giordano.co.kr')
-REVISION = '2026-11-20-giordano-8'
+REVISION = '2026-12-11-giordano-9'
 # Official long-form detail originals can exceed the 10 MB gallery limit.
 DETAIL_MAX_BYTES = 64_000_000
 # 인명 표기 상품의 갤러리 전용 보수적 휴리스틱. 사람 신원/AI 여부 판별 아님.
@@ -206,7 +206,7 @@ def skip_first_campaign_image(urls, has_person):
     return urls[1:] if has_person and len(urls)>1 else urls
 
 
-def detail_urls(doc, final, exclude_first=False, include_extras=True):
+def detail_urls(doc, final, exclude_first=False, include_extras=True, include_body=True):
     def gather(nodes):
         result=[]
         for node in nodes:
@@ -220,8 +220,11 @@ def detail_urls(doc, final, exclude_first=False, include_extras=True):
     body=skip_first_campaign_image(body,exclude_first)
     extra=list(doc.select('#det_size_info .size_img img'))
     extra.extend(n for n in doc.select('.prd_detail_content_gio img') if '상품정보고시' in n.get('data-layer_title',''))
-    urls=list(dict.fromkeys(body+(gather(extra) if include_extras else [])))
-    years=list(dict.fromkeys(re.findall(r'/_gio_on/(\d{4})/', ' '.join(urls))))
+    extras=gather(extra) if include_extras else []
+    urls=list(dict.fromkeys((body if include_body else [])+extras))
+    # The page's declared body path can repair a missing year in a notice URL,
+    # without collecting or inserting that body image (which may contain models).
+    years=list(dict.fromkeys(re.findall(r'/_gio_on/(\d{4})/', ' '.join(body+extras))))
     if len(years)==1:
         urls=[u.replace('/_gio_on//','/_gio_on/'+years[0]+'/') for u in urls]
     return list(dict.fromkeys(urls))
@@ -293,7 +296,7 @@ def uniform_background(data):
     return passed, f'가장자리 배경 질감={noise:.1f}/8, 좌우 색차={difference:.1f}/32'
 
 
-def gallery(ctx, urls, code, cache, filter_background=False):
+def gallery_candidates(ctx, urls, code, cache, filter_background=False):
     accepted, seen = [], set()
     for url in urls:
         ctx.checkpoint()
@@ -315,7 +318,11 @@ def gallery(ctx, urls, code, cache, filter_background=False):
             accepted.append(dict(url=url, validation=validation))
         elif not validation['passed']:
             ctx.log('갤러리 제외: ' + url + ' / ' + ', '.join(validation['reasons']), 'WARNING')
-    return gallery_slots(accepted)
+    return accepted
+
+
+def gallery(ctx, urls, code, cache, filter_background=False):
+    return gallery_slots(gallery_candidates(ctx, urls, code, cache, filter_background))
 
 
 def detail(ctx, urls, cache):
@@ -353,30 +360,19 @@ def detail(ctx, urls, cache):
     return result
 
 
-def detail_with_gallery(ctx, original, body_urls, main, extras):
-    present = {n.get('src') for n in parse(original).select('img[src]')}
-    if present.intersection(body_urls):
-        return original
-    photos = [u for u in dict.fromkeys([main] + extras) if u and u not in present]
-    if not photos:
-        return original
-    prefix = ''.join('<p><img src="' + html.escape(u, quote=True) + '" alt="상품 이미지"></p>' for u in photos)
-    result = '<div>' + prefix + original + '</div>'
-    if len(result.encode('utf-16-le')) // 2 > 32767:
-        raise ValueError('상세 HTML Excel 셀 한도 초과')
-    ctx.log('상세 본문 없음: 해당 색상의 대표·추가 이미지를 사이즈표/고시 위에 삽입', 'INFO')
-    return result
-
-
 def collect(ctx, doc, final, base, requested, emitted, cache):
     common = identity(doc, base)
     if common is None:
         return []
     options = [c for c in colors(doc, base) if not requested or c['color_code'] == requested]
-    # 선택된 데이터만 파싱/요청. 공통 상세는 품번당 한 번 확인한다.
-    has_person=named_campaign(common['원본 상품명'])
-    details = detail_urls(doc, final, exclude_first=has_person) if ctx.enabled('detail_page') else []
-    body_urls = detail_urls(doc, final, exclude_first=has_person, include_extras=False) if ctx.enabled('detail_page') else []
+    wants_photos = ctx.enabled('main_image') or ctx.enabled('additional_images')
+    if ctx.enabled('detail_page') and not wants_photos:
+        message='모델컷을 사진 제외 화면에서 고를 수 있도록 대표이미지 또는 추가이미지도 선택해주세요.'
+        ctx.fail_item(message)
+        return [message]
+    # Only the site's separate size/notice assets form the immutable tail.
+    # The original long body must not bring discarded model photos back.
+    details = detail_urls(doc, final, include_body=False) if ctx.enabled('detail_page') else []
     if ctx.enabled('detail_page'):
         if not doc.select('#det_size_info .size_img img'):
             ctx.log('공식 실측 사이즈 이미지 없음: 별도 표 생성 없이 진행', 'WARNING')
@@ -398,25 +394,24 @@ def collect(ctx, doc, final, base, requested, emitted, cache):
                 record['regular_price'] = price(ctx, doc, regular=True)
             if ctx.enabled('category'):
                 record['category'] = ' > '.join(n.get_text(' ', strip=True) for n in doc.select('.navi a[class^="prdpath"]') if '/shop/big_section.php' in n.get('href', ''))
-            if ctx.enabled('detail_page') and detail_html is None:
-                prefetch(ctx, details, cache)
-                detail_html = detail(ctx, details, cache)
-            needs_body = ctx.enabled('detail_page') and not {n.get('src') for n in parse(detail_html).select('img[src]')}.intersection(body_urls)
-            photos = gallery_urls(ctx, doc, option['option_id']) if ctx.enabled('main_image') or ctx.enabled('additional_images') or needs_body else []
-            photos=skip_first_campaign_image(photos,has_person)
+            photos = gallery_urls(ctx, doc, option['option_id']) if wants_photos else []
             prefetch(ctx, photos + details, cache)
-            main, extras = '', []
-            if ctx.enabled('main_image') or ctx.enabled('additional_images') or needs_body:
-                main, extras, warning = gallery(ctx, photos, code, cache, filter_background=False)
-                if warning:
-                    ctx.log(warning, 'WARNING')
-                if ctx.enabled('main_image'):
-                    record['main_image'] = main or ''
-                if ctx.enabled('additional_images'):
-                    record['additional_images'] = ','.join(extras)
-            if ctx.enabled('detail_page'):
-                record['detail_page'] = detail_with_gallery(ctx, detail_html, body_urls, main, extras)
-            ctx.emit_result(record)
+            if wants_photos:
+                accepted = gallery_candidates(ctx, photos, code, cache)
+                if not accepted:
+                    raise ValueError('사진 제외 화면에 표시할 공식 갤러리 사진이 없습니다. 이미지 접근·규격 제외 로그를 확인하세요.')
+                if ctx.enabled('detail_page'):
+                    if detail_html is None:detail_html = detail(ctx, details, cache)
+                    record['detail_page'] = detail_html
+                palette = [dict(color_name=option['color_name'], color_code=code, **({'size':record['size']} if 'size' in record else {}))]
+                for photo in accepted:
+                    ctx.emit_unmapped(record, palette, photo['url'], shared_detail_html=detail_html or '', mapped_color=palette[0],
+                        mapping_evidence='지오다노 STYLE '+base+' / 공식 색상 option ID '+option['option_id']+' getAddImgList 갤러리')
+                ctx.log(base+'_'+code+': 공식 색상 연결 '+str(len(accepted))+'장 · 사진 제외에서 모델컷을 쓰레기통으로 보낸 뒤 저장하세요.', 'INFO')
+            else:
+                # Metadata-only collection remains automatic; no photo review.
+                ctx.allow_automatic_results = True
+                ctx.emit_result(record)
             emitted.add(code)
         except Exception as exc:
             message = base + '_' + code + ': ' + str(exc)

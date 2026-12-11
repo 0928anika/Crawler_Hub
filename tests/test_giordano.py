@@ -18,40 +18,44 @@ class Context:
     def stage(self, message): return None
     def log(self, message, level='INFO'): self.logs.append((level, message))
     def emit_result(self, row): self.rows.append(row)
+    def emit_unmapped(self, row, palette, url, **kwargs):
+        self.rows.append(dict(row, _photo=url, _palette=palette, _mapping=kwargs))
     def fail_item(self, message): self.failures.append(message)
 
 
 class GiordanoTests(unittest.TestCase):
-    def test_missing_body_inserts_unique_color_photos_before_size(self):
+    def test_collected_detail_is_only_the_tail_and_all_gallery_photos_are_reviewable(self):
         doc = c.parse(str(self.doc))
         for node in doc.select('#detail .detail_info .wing-detail-more-contents img'):
             node.decompose()
         size = c.SITE + '/_gio_on/2026/size.jpg'
-        ctx = Context(('detail_page',))
+        ctx = Context(('main_image','detail_page'))
         original = '<div><p><img src="' + size + '"></p></div>'
         with patch.object(c, 'detail', return_value=original), \
              patch.object(c, 'prefetch'), \
              patch.object(c, 'gallery_urls', return_value=['source']), \
-             patch.object(c, 'gallery', side_effect=[('main1', ['extra1', 'main1'] * 2, ''),
-                                                     ('main2', ['extra2'] * 5, '')]):
+             patch.object(c, 'gallery_candidates', side_effect=[[{'url':'main1'},{'url':'extra1'}],
+                                                     [{'url':'main2'},{'url':'extra2'}]]):
             options = c.colors(doc, '05586901')[:2]
             with patch.object(c, 'colors', return_value=options):
                 self.assertFalse(c.collect(ctx, doc, c.SITE, '05586901', None, set(), {}))
-        for index, row in enumerate(ctx.rows, 1):
+        self.assertEqual([row['_photo'] for row in ctx.rows],['main1','extra1','main2','extra2'])
+        for row in ctx.rows:
             urls = [n['src'] for n in c.parse(row['detail_page']).select('img')]
-            self.assertEqual(urls, ['main' + str(index), 'extra' + str(index), size])
+            self.assertEqual(urls, [size])
+            self.assertEqual(row['_mapping']['shared_detail_html'],original)
+            self.assertEqual(row['_mapping']['mapped_color'],row['_palette'][0])
             self.assertNotIn('main_image', row)
 
-    def test_existing_body_never_gets_gallery_appended(self):
-        body = c.SITE + '/_gio_on/2026/05326930.jpg'
-        original = '<div><img src="' + body + '"><img src="size"></div>'
-        self.assertEqual(c.detail_with_gallery(Context(), original, [body], 'main', ['extra']), original)
+    def test_original_body_is_excluded_even_when_present_and_repairs_notice_year(self):
+        doc=c.parse('<div id="detail"><div class="detail_info"><div class="wing-detail-more-contents"><img src="/_gio_on/2026/model.jpg"></div></div></div><div class="prd_detail_content_gio"><img data-layer_title="상품정보고시" src="/_gio_on//notice.jpg"><img data-layer_title="소재정보" src="/_gio_on/2026/care.jpg"></div><div id="det_size_info"><div class="size_img"><img src="/_gio_on/2026/size.jpg"></div></div>')
+        self.assertEqual(c.detail_urls(doc,c.SITE,include_body=False),[c.SITE+'/_gio_on/2026/size.jpg',c.SITE+'/_gio_on/2026/notice.jpg'])
 
-    def test_missing_body_and_no_valid_gallery_preserves_size(self):
-        original = '<div><img src="size"></div>'
-        self.assertEqual(c.detail_with_gallery(Context(), original, [], '', []), original)
-        with self.assertRaises(ValueError):
-            c.detail_with_gallery(Context(), original, [], 'x' * 32767, [])
+    def test_detail_only_requires_a_photo_field_for_trash_review(self):
+        ctx=Context(('detail_page',))
+        with patch.object(c,'ajax') as ajax:
+            failures=c.collect(ctx,self.doc,c.SITE,'05586901',None,set(),{})
+        self.assertTrue(failures);self.assertIn('대표이미지 또는 추가이미지',failures[0]);ajax.assert_not_called()
 
     def test_large_detail_original_uses_separate_bounded_limit_and_cache(self):
         url = c.SITE + '/_gio_on/2026/05326930.jpg'
@@ -190,9 +194,9 @@ class GiordanoTests(unittest.TestCase):
                 self.assertEqual(row['원본 상품명'], raw)
         self.doc.select_one('input[name=product_name]')['value'] = 'NEW [박현지] 울캐시 발마칸 코트'
         ctx = Context(('main_image',))
-        with patch.object(c, 'gallery_urls', return_value=[]), patch.object(c, 'gallery', return_value=('', [], '')) as gallery:
+        with patch.object(c, 'gallery_urls', return_value=[]), patch.object(c, 'gallery_candidates', return_value=[{'url':'photo'}]) as gallery:
             c.collect(ctx, self.doc, c.SITE + '/shop/detail.php?pno=verified', '05586901', '01', set(), {})
-            self.assertFalse(gallery.call_args.kwargs['filter_background'])
+            self.assertNotIn('filter_background',gallery.call_args.kwargs)
         self.assertEqual(ctx.rows[0]['product_name'], '울캐시 발마칸 코트')
 
     def test_real_scene_backgrounds_are_rejected_and_plain_shots_remain(self):
@@ -250,15 +254,17 @@ class GiordanoTests(unittest.TestCase):
             self.assertTrue(c.named_campaign(raw))
         self.assertFalse(c.named_campaign('[남성] 기모 테리 맨투맨'))
 
-    def test_campaign_first_gallery_is_skipped_only_when_multiple(self):
+    def test_campaign_first_gallery_stays_available_for_manual_trash_review(self):
         self.assertEqual(c.skip_first_campaign_image(['first','second'],True),['second'])
         self.assertEqual(c.skip_first_campaign_image(['first'],True),['first'])
         self.assertEqual(c.skip_first_campaign_image(['first','second'],False),['first','second'])
         self.doc.select_one('input[name=product_name]')['value']='[변우석] 기모 맨투맨'
         urls=[c.SITE+'/_data/attach/first.jpg',c.SITE+'/_data/attach/second.jpg']
-        with patch.object(c,'gallery_urls',return_value=urls),patch.object(c,'gallery',return_value=('second',['second']*5,'')) as gallery:
-            c.collect(Context(('main_image','additional_images')),self.doc,c.SITE+'/shop/detail.php?pno=x','05586901','01',set(),{})
-        self.assertEqual(gallery.call_args.args[1],urls[1:])
+        ctx=Context(('main_image','additional_images'))
+        with patch.object(c,'gallery_urls',return_value=urls),patch.object(c,'gallery_candidates',return_value=[{'url':url} for url in urls]) as gallery:
+            c.collect(ctx,self.doc,c.SITE+'/shop/detail.php?pno=x','05586901','01',set(),{})
+        self.assertEqual(gallery.call_args.args[1],urls)
+        self.assertEqual([row['_photo'] for row in ctx.rows],urls)
 
     def test_campaign_detail_keeps_single_body_plus_size_and_notice(self):
         def doc(count):
