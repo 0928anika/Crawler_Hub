@@ -534,6 +534,27 @@ class Job:
                 if q['status'] in ('RUNNING','WAITING'):q['status']='CANCELLED';q['error']='이전 실행이 종료되었습니다.'
         return self
 
+TRASH_DAYS=30
+
+
+def trash_job(job_dir):
+    """작업 이력 삭제: 작업 폴더(결과 엑셀·이미지·로그)를 jobs-trash로 옮긴다(30일 보관 후 정리).
+    바로 지우지 않아 실수로 지운 작업은 폴더를 jobs로 다시 옮기면 복구된다."""
+    jobs=(HOME/'jobs').resolve();source=Path(job_dir).resolve()
+    if source.parent!=jobs or not (source/'progress.json').is_file():raise ValueError('작업 이력 폴더가 아닙니다.')
+    trash=HOME/'jobs-trash';trash.mkdir(parents=True,exist_ok=True)
+    stamp=datetime.now().strftime('%Y%m%d%H%M%S');target=trash/(source.name+'-'+stamp)
+    shutil.move(str(local_images.fs_path(source)),str(local_images.fs_path(target)))
+    cutoff=time.time()-TRASH_DAYS*86400
+    for old in trash.iterdir():
+        found=re.fullmatch(r'[a-f0-9]{32}-(\d{14})',old.name)
+        if not found:continue
+        try:
+            if datetime.strptime(found[1],'%Y%m%d%H%M%S').timestamp()<cutoff:shutil.rmtree(local_images.fs_path(old),ignore_errors=True)
+        except ValueError:continue
+    return target
+
+
 def history():
     records=[]
     for path in sorted((HOME/'jobs').glob('*/progress.json'),key=lambda x:x.stat().st_mtime,reverse=True):

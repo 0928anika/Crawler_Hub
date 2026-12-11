@@ -14,7 +14,7 @@ from urllib.parse import urlparse,parse_qs,quote
 from registry import ROOT,brands,get_brand,brand_root
 from schema import preview,FIELDS,REQUIRED,OPTIONAL,review_result
 from storage import HOME,VERSION,validate_local,settings,save_settings,validate_input
-from tasks import Job,ACTIVE,safe_cell,history
+from tasks import Job,ACTIVE,safe_cell,history,trash_job
 from execution_limits import MAX_JOBS,resource_profile,blocked_reason
 import admin
 import color_mapping
@@ -340,6 +340,14 @@ class Handler(BaseHTTPRequestHandler):
                 raise ValueError('지원하지 않는 매핑 작업입니다.')
             if len(parts)!=4 or parts[:2]!=['api','jobs']:raise ValueError('지원하지 않는 요청입니다.')
             job=job_for(parts[2]);action=parts[3]
+            if action=='delete':
+                if not self.is_local():raise ValueError('작업 이력 삭제는 PC에서만 할 수 있습니다.')
+                with LOCK:
+                    if job.state in ACTIVE:raise ValueError('진행 중인 작업은 삭제할 수 없습니다. 중지한 뒤 삭제하세요.')
+                    if ai_mapping.status(job).get('state')=='running':raise ValueError('AI 색상 매핑이 진행 중입니다. 끝난 뒤 삭제하세요.')
+                    with job.save_lock,job.data_lock:target=trash_job(job.dir)
+                    JOBS.pop(job.id,None);ai_mapping.RUNS.pop(job.id,None)
+                return self.send({'ok':True,'trash':str(target),'days':30})
             if action=='targets':
                 result=job.edit_targets(data)
                 return self.send(dict(result,job=job.summary(),rows=job.target_rows()))
