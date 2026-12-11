@@ -18,6 +18,7 @@ from tasks import Job,ACTIVE,safe_cell,history
 from execution_limits import MAX_JOBS,resource_profile,blocked_reason
 import admin
 import color_mapping
+import ai_mapping
 import request_list
 import local_images
 import zipfile
@@ -188,6 +189,9 @@ class Handler(BaseHTTPRequestHandler):
         if path=='/api/settings':
             phone=dict(phone_urls=getattr(REMOTE,'urls',[]),phone_pin=REMOTE.pin) if REMOTE is not None and self.is_local() else {}
             return self.send(dict(settings(),directory=str(HOME/'jobs'),runtime=str(Path(sys.executable).resolve()),version=VERSION,local_only=REMOTE is None,remote=REMOTE is not None,level=1,**phone))
+        if path=='/api/ai-mapping/settings':
+            if not self.is_local():raise ValueError('AI 설정은 PC에서만 볼 수 있습니다.')
+            return self.send(ai_mapping.public_settings())
         if path=='/api/history':
             rows=history();seen={x['id'] for x in rows}
             rows=[JOBS[x['id']].summary() if x['id'] in JOBS else x for x in rows]
@@ -214,6 +218,7 @@ class Handler(BaseHTTPRequestHandler):
             if action in ('download','export','original'):
                 job.save();file=job.dir/'result.xlsx'
                 return self.send(file.read_bytes(),'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',attachment=request_list.result_filename(job.brand.get('name','')))
+            if action=='mapping' and len(parts)==5 and parts[4]=='ai':return self.send(ai_mapping.status(job))
             if action=='mapping':
                 with job.data_lock:
                     if len(parts)==5 and parts[4]=='detail':return self.send(color_mapping.detail_preview(job,query.get('group_id',[''])[0]))
@@ -287,6 +292,9 @@ class Handler(BaseHTTPRequestHandler):
             if self.path=='/api/admin/save':return self.send(admin.save_brand(data))
             if self.path=='/api/admin/notes':return self.send(admin.save_notes(data))
             if self.path=='/api/settings':return self.send(save_settings(data))
+            if self.path=='/api/ai-mapping/settings':
+                if not self.is_local():raise ValueError('AI 설정(API 키)은 PC에서만 바꿀 수 있습니다.')
+                return self.send(ai_mapping.save_settings(data))
             if self.path=='/api/deduplicate':
                 from storage import deduplicate_input
                 return self.send(deduplicate_input(data,get_brand(data['brand'])))
@@ -328,6 +336,7 @@ class Handler(BaseHTTPRequestHandler):
                 if parts[4]=='images':return self.send(color_mapping.edit_images(job,data))
                 if parts[4]=='am-preview':return self.send(color_mapping.preview_am(job,data))
                 if parts[4]=='am-import':return self.send(color_mapping.import_am(job,data))
+                if parts[4]=='ai':return self.send(ai_mapping.start(job))
                 raise ValueError('지원하지 않는 매핑 작업입니다.')
             if len(parts)!=4 or parts[:2]!=['api','jobs']:raise ValueError('지원하지 않는 요청입니다.')
             job=job_for(parts[2]);action=parts[3]

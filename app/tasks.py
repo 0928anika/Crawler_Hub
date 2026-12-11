@@ -395,6 +395,17 @@ class Job:
             except Exception:
                 self.state='error'
                 self.checkpoint()
+            if self.state=='completed' and not self.demo:self.auto_ai_mapping()
+    def auto_ai_mapping(self):
+        """수집이 끝나면(API 키 저장 + 자동 실행 켬) AI 색상 매핑을 바로 시작."""
+        try:
+            if not color_mapping.is_manual(self):return
+            import ai_mapping
+            if not ai_mapping.enabled_for_auto():return
+            if not any(item.get('unmapped') for item in color_mapping.successful_items(self)):return
+            self.log('수집 완료 → AI 색상 자동 매핑 시작','INFO');ai_mapping.start(self,origin='auto')
+        except Exception as e:
+            self.log('AI 색상 자동 매핑을 시작하지 못했습니다: '+str(e),'WARNING')
     def run_demo(self,i,row):
         if color_mapping.is_manual(self):return self.run_manual_demo(i,row)
         heads=self.brand.get('output_headers',['품번','상품명','색상','대표이미지','추가이미지','상세페이지 HTML'])

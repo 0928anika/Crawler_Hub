@@ -163,7 +163,7 @@ function mappingProduct(group){
  const box=el('section',undefined,'mapping-product panel');box.id='mapping-product-'+group.id;box.dataset.mappingGroup=group.id;
  let cid=S.mappingActive[group.id]||group.colors.find(c=>!group.confirmed.includes(c.id))?.id||group.colors[0]?.id;S.mappingActive[group.id]=cid;
  const chosen=mappingDisplayColors(group).find(c=>c.id===cid),draft=chosen?mappingDraft(group,cid):new Set();
- const head=el('div',undefined,'mapping-product-head'),title=el('div',undefined,'mapping-product-title');title.append(el('span',group.code,'eyebrow'),el('h2',group.name),el('p',group.images.length+'장 · '+group.confirmed.length+'/'+group.colors.length+'개 색상 저장','description'));head.append(title);if(S.mapping.image_mode==='local')head.append(el('p','이미지 저장 · 대표: 품번_색상코드.jpg / 추가: _02부터. 색상코드가 없으면 색상명을 사용합니다. 사전 매핑된 사진은 저장된 선택으로 표시되며 직접 수정할 수 있습니다.','description'));
+ const head=el('div',undefined,'mapping-product-head'),title=el('div',undefined,'mapping-product-title');title.append(el('span',group.code,'eyebrow'),el('h2',group.name),el('p',group.images.length+'장 · '+group.confirmed.length+'/'+group.colors.length+'개 색상 저장','description'));if(group.ai_note)title.append(el('p','🤖 '+group.ai_note,'ai-note'+(group.ai_auto?' is-auto':'')));head.append(title);if(S.mapping.image_mode==='local')head.append(el('p','이미지 저장 · 대표: 품번_색상코드.jpg / 추가: _02부터. 색상코드가 없으면 색상명을 사용합니다. 사전 매핑된 사진은 저장된 선택으로 표시되며 직접 수정할 수 있습니다.','description'));
  const colors=el('div',undefined,'mapping-colors');
  const optionPill=(color,reference=false)=>{const key=mappingKey(group.id,color.id),enabled=group.colors.some(c=>c.id===color.id),saved=group.confirmed.includes(color.id)&&!S.mappingDirty.has(key),inactive=reference&&!group.confirmed.includes(color.id),b=button(color.label+' · '+mappingDraft(group,color.id).size+'장',()=>{S.mappingActive[group.id]=color.id;refreshMappingProduct(group.id)},'mapping-color '+(inactive?'is-reference':saved?'is-saved':group.confirmed.includes(color.id)?'is-modified':'is-unsaved')+(color.id===cid?' selected':''));b.setAttribute('aria-pressed',String(color.id===cid));if(inactive)b.title='사진을 선택하고 저장하면 활성화됩니다.';const pill=el('div',undefined,'mapping-option');pill.append(b);if(enabled&&(!reference||!(group.am_options||[]).some(c=>c.id===color.id))){const remove=button('×',()=>changeMappingOptions(group.id,'delete',{color_id:color.id}),'mapping-option-remove');remove.setAttribute('aria-label',color.label+' 삭제');pill.append(remove);}return pill;};
  if(group.am_mode){
@@ -312,3 +312,20 @@ $('requestJob').onchange=()=>{$('requestAddJob').disabled=!$('requestJob').value
 $('requestFiles').onchange=run(async e=>{try{await addRequestFiles(e.target.files)}finally{e.target.value=''}});$('requestBuild').onclick=run(buildRequest);$('requestClear').onclick=()=>{R.files=[];renderRequest()};
 $('requestDrop').ondragover=e=>{e.preventDefault();$('requestDrop').classList.add('over')};$('requestDrop').ondragleave=()=>$('requestDrop').classList.remove('over');$('requestDrop').ondrop=run(async e=>{e.preventDefault();$('requestDrop').classList.remove('over');await addRequestFiles(e.dataTransfer.files)});
 renderRequest();
+
+// ───────── AI 색상 자동 매핑 (Claude API, 키는 이 PC에만 저장) ─────────
+async function aiSettingsDialog(){const s=await api('/api/ai-mapping/settings');
+ const key=prompt(s.has_key?'저장된 Claude API 키: '+s.key_hint+'\n바꾸려면 새 키를 붙여넣고, 그대로 쓰려면 비워둔 채 확인':'Claude API 키(sk-ant-로 시작)를 붙여넣으세요. 이 PC에만 저장되고 화면에는 끝 4자리만 보입니다.','');if(key===null)return s;
+ const model=prompt('모델 ('+s.models.join(' / ')+')\n정확도·비용: opus > sonnet > haiku. 기본은 sonnet',s.model);if(model===null)return s;
+ const auto=confirm('수집이 끝나면 AI 자동 매핑을 바로 실행할까요?\n확인 = 자동 실행 / 취소 = 버튼을 눌렀을 때만');
+ const r=await api('/api/ai-mapping/settings',{api_key:key.trim(),model:model.trim(),auto});toast('AI 설정 저장'+(r.has_key?' · 키 '+r.key_hint+' · '+r.model+(r.auto?' · 수집 후 자동 실행':''):' · 키 없음'));return r}
+async function pollAiMapping(){if(S.aiPolling)return;S.aiPolling=true;const button=$('mappingAi');button.disabled=true;
+ try{for(;;){const st=await api('/api/jobs/'+S.jobId+'/mapping/ai');if(st.state==='idle')break;$('mappingSaveState').textContent='🤖 '+(st.message||'AI 판정 중')+(st.total?' · '+st.done+'/'+st.total:'');
+  if(st.state!=='running'){S.job=await api('/api/jobs/'+S.jobId);renderHeader();await loadMapping();toast('🤖 '+st.message+(st.errors?.length?' · '+st.errors.slice(0,2).join(' / '):''),st.state==='error');break}
+  await new Promise(r=>setTimeout(r,2000))}}
+ finally{S.aiPolling=false;button.disabled=false}}
+$('mappingAiSettings').onclick=run(aiSettingsDialog);
+$('mappingAi').onclick=run(async()=>{let s=await api('/api/ai-mapping/settings');if(!s.has_key){s=await aiSettingsDialog();if(!s.has_key)return}
+ await saveMappingDrafts();await api('/api/jobs/'+S.jobId+'/mapping/ai',{});pollAiMapping()});
+// 수집 직후 자동 실행 중이면 매핑 화면을 열었을 때 진행 상황을 이어서 보여줌
+const _loadMappingAi=loadMapping;loadMapping=async function(){await _loadMappingAi();if(!S.aiPolling&&S.jobId)api('/api/jobs/'+S.jobId+'/mapping/ai').then(st=>{if(st.state==='running')pollAiMapping()}).catch(()=>{})};

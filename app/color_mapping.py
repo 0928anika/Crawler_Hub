@@ -173,6 +173,7 @@ def _snapshot(job, *, groups=None, state=None):
         group['orders']={} if job.brand.get('mapping_image_order')=='source' else {cid:[iid for iid in ids if iid in valid_images and cid in assignments.get(iid,[])]
                          for cid,ids in saved.get('orders',{}).items() if cid in valid_colors}
         group['complete']=len(confirmed)==len(valid_colors)
+        if saved.get('ai'):group['ai_note']=saved['ai'].get('note','');group['ai_auto']=bool(saved['ai'].get('auto'))
         total+=len(valid_colors);done+=len(confirmed)
     finalized=bool(state.get('finalized') and state.get('fingerprint')==fingerprint and groups and all(g['complete'] for g in groups))
     if is_hybrid(job) and not groups and automatic_items(job):finalized=True
