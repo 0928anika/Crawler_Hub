@@ -6,6 +6,26 @@ from openpyxl import Workbook,load_workbook
 from schema import FIELDS,REQUIRED,field_for
 from detail_store import excel_detail
 
+SLOTS=5
+
+
+def pad_additional(record):
+    """검수·결과 단계 규칙: 추가이미지는 최소 5칸. 모자라면 마지막 사진을 반복하고, 추가 사진이 없으면 대표이미지를 재사용.
+    (색상 매핑 후보 단계에는 적용하지 않음 — 매핑 후 결과 재구성 때 color_mapping.final_items가 같은 규칙으로 채움.)"""
+    def key_of(field):
+        return next((k for k in record if k==field or field_for(k)==field),None)
+    extra_key=key_of('additional_images') or 'additional_images';main_key=key_of('main_image')
+    value=record.get(extra_key)
+    items=[str(v).strip() for v in (value if isinstance(value,(list,tuple)) else str(value or '').split(','))]
+    extras=[v for v in items if v.startswith(('https://','http://'))]
+    if not extras:
+        main=str(record.get(main_key) or '').strip() if main_key else ''
+        if not main.startswith(('https://','http://')):return
+        extras=[main]
+    while len(extras)<SLOTS:extras.append(extras[-1])
+    record[extra_key]=','.join(extras)
+
+
 class CrawlContext:
     def __init__(self,input_path,output_path,index,selected,headers,checkpoint,emit,input_item=None,mapping_mode='automatic',image_mode='url',asset_dir=None):
         self.input_path=Path(input_path)
@@ -134,6 +154,7 @@ class CrawlContext:
             if canonical and canonical not in self.selected and value not in ('',None,[]):
                 raise ValueError('미선택 항목을 결과에 넣을 수 없습니다: '+key)
             if canonical is None and (not isinstance(key,str) or not key.strip()):raise ValueError('추가 열 이름은 비어 있지 않은 문자열이어야 합니다.')
+        if self._unmapped is None and 'additional_images' in self.selected:pad_additional(record)
         additions=[key for key in record if key not in FIELDS and key not in ('color_name','color_code') and field_for(key) is None and key not in self.headers]
         if additions:
             self.headers.extend(additions)
