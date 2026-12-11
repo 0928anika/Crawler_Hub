@@ -417,6 +417,16 @@ def first_product_link(job,code,items=None):
 def final_items(job,view):
     by_id={item['id']:item for item in job.items};result=deepcopy(automatic_items(job))
     headers=result_headers(job)
+    if 'additional_images' in job.selected:
+        # 바로 완료된 행(혼합 매핑)도 검수·결과에서는 추가이미지 5칸 — 예전에 수집한 작업도 '결과 다시 저장'으로 채워짐
+        from crawler_sdk import pad_additional
+        for index,item in enumerate(result):
+            raw=dict(item['raw']);before=[raw.get(h) for h in headers];pad_additional(raw)
+            values=[raw.get(h) for h in headers]
+            if values==before:continue
+            rebuilt=preview(headers,values,job.selected,allow_empty_product_name=bool(getattr(job,'brand',{}).get('allow_empty_product_name',False)))
+            rebuilt.update({k:v for k,v in item.items() if k not in rebuilt and k!='raw'},raw=dict(zip(headers,values)))
+            result[index]=rebuilt
     count=local_images.additional_count(job)
     local_plan=local_images.plan(view,job.selected,count) if local_images.enabled(job) else None
     state=read_state(job)

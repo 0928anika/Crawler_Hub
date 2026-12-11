@@ -36,5 +36,30 @@ class FiveSlots(unittest.TestCase):
         self.assertEqual(record['additional_images'], '')
 
 
+class ResaveOldHybridJob(unittest.TestCase):
+    """예전에 수집한 혼합 매핑 작업: 바로 완료된 행(추가 1장)도 '결과 다시 저장' 때 5칸으로."""
+    def test_automatic_rows_are_padded_on_finalize(self):
+        import tempfile
+        sys.path.insert(0, str(ROOT / 'tests'))
+        import test_hybrid_mapping as helper
+        import color_mapping as m
+        with tempfile.TemporaryDirectory(dir=ROOT / 'tests') as folder:
+            auto = helper.item(0, 'AUTO', '60', 'https://img/auto.jpg')
+            auto['raw']['추가이미지'] = 'https://img/auto-extra.jpg'  # 예전 크롤러 결과: 추가 1장
+            manual = helper.item(1, 'MAP', '60', 'https://img/map.jpg', True)
+            job = helper.HybridMappingTests().job(folder, [auto, manual])
+            view = m.snapshot(job)
+            group = view['groups'][0]
+            for color in group['colors']:
+                if color['color_code'] != '60':
+                    view = m.edit_options(job, dict(expected_revision=view['revision'], group_id=group['id'], action='delete', color_id=color['id']))
+                    continue
+                view = m.save_color(job, dict(expected_revision=view['revision'], group_id=group['id'], color_id=color['id'], image_ids=[group['images'][0]['id']]))
+            view = m.finalize(job, dict(expected_revision=view['revision']))
+            rows = {r['raw']['품번']: r['raw'] for r in m.final_items(job, view)}
+            self.assertEqual(rows['AUTO']['추가이미지'].split(','), ['https://img/auto-extra.jpg'] * 5)
+            self.assertEqual(rows['MAP']['추가이미지'].split(','), ['https://img/map.jpg'] * 5)
+
+
 if __name__ == '__main__':
     unittest.main()
