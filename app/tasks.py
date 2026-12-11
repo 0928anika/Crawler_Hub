@@ -259,6 +259,7 @@ class Job:
                             heads=output_headers(rows[0],self.selected)
                             output=[heads]+[[dict(zip(rows[0],r)).get(h) for h in heads] for r in rows[1:]]
                         for index,row in enumerate(output):
+                            row=color_mapping.photo_exclusion.limit_row(self,output[0],row) if index and not is_log else row
                             ws.append([safe_cell(excel_detail(v)[0] if not mapped_detail and index and i<len(output[0]) and field_for(output[0][i])=='detail_page' else v) for i,v in enumerate(row)])
                     if '작업처리로그' not in book.sheetnames:
                         ws=book.create_sheet('작업처리로그');ws.append(['입력 행','품번','상태','처리 시간(초)','오류/주의'])

@@ -56,7 +56,7 @@
     "additional_images": {
       "supported": true,
       "status": "conditional",
-      "reason": "사진 제외 저장 후 남은 해당 색상 갤러리 사진을 공식 순서대로 사용. 제외 사진은 반복 슬롯에도 재유입되지 않음."
+      "reason": "사진 제외 후 남은 동일 색상 갤러리·상품컷으로 추가이미지 5칸 고정. 5장 초과는 앞의 5장만 사용하고 부족하면 마지막 컷을 반복. 기존 작업·미리보기·최종 엑셀에서도 같은 기준 적용."
     },
     "detail_page": {
       "supported": true,
@@ -144,7 +144,7 @@
       "label": "추가이미지",
       "supported": true,
       "status": "conditional",
-      "reason": "사진 제외 저장 후 남은 해당 색상 갤러리 사진을 공식 순서대로 사용. 제외 사진은 반복 슬롯에도 재유입되지 않음."
+      "reason": "사진 제외 후 남은 동일 색상 갤러리·상품컷으로 추가이미지 5칸 고정. 5장 초과는 앞의 5장만 사용하고 부족하면 마지막 컷을 반복. 기존 작업·미리보기·최종 엑셀에서도 같은 기준 적용."
     },
     "detail_page": {
       "label": "상세페이지",
@@ -175,5 +175,6 @@
   "mapping_detail_mode": "selected_images_with_tail",
   "mapping_tail_scope": "color",
   "mapping_image_order": "source",
-  "export_all_additional_images": true
+  "export_all_additional_images": true,
+  "additional_image_count": 5
 }

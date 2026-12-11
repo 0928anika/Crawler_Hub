@@ -7,10 +7,66 @@ import color_mapping as mapping
 from storage import atomic_json
 from photo_thumbnails import preview_url
 import automatic_photo_review
+from schema import field_for,urls,slots
 
 
 def enabled(job):
     return job.brand.get('id')=='phantom_official_no_model' or automatic_photo_review.enabled(job) or bool(job.brand.get('photo_exclusion'))
+
+
+def five_slots(values,fallback=''):
+    values=[str(value).strip() for value in (values if isinstance(values,(list,tuple)) else str(values or '').split(',')) if str(value).strip()][:5]
+    if not values and fallback:values=[str(fallback)]
+    while values and len(values)<5:values.append(values[-1])
+    return values
+
+
+def limit_row(job,headers,row):
+    """Final export guard, including old automatic rows before a review save."""
+    output=list(row)
+    if not enabled(job) or 'additional_images' not in job.selected:return output
+    main=next((value for header,value in zip(headers,row) if field_for(header)=='main_image' and value),'')
+    for index,header in enumerate(headers):
+        if field_for(header)=='additional_images' and index<len(output):output[index]=','.join(five_slots(output[index],main))
+    return output
+
+
+def limit_sheet(job,sheet):
+    if not enabled(job) or not sheet:return sheet
+    return [list(sheet[0])]+[limit_row(job,sheet[0],row) for row in sheet[1:]]
+
+
+def limit_items(job,items):
+    """Keep previews and raw export values aligned without mutating originals.
+
+    Cached rows can have been built under the former nine-slot policy. Update
+    their image metadata directly; do not format full detail HTML a second time.
+    """
+    if not enabled(job) or 'additional_images' not in job.selected:return items
+    result=[]
+    for item in items:
+        if item.get('unmapped'):
+            result.append(item);continue
+        raw=item.get('raw',{});headers=list(raw)
+        updated=dict(zip(headers,limit_row(job,headers,[raw[header] for header in headers])))
+        labels=[header for header in headers if field_for(header)=='additional_images']
+        if not labels:
+            result.append(item);continue
+        record=dict(item,raw=updated,normalized=dict(item.get('normalized',{})),fields=dict(item.get('fields',{})))
+        text=updated[labels[0]]
+        for label in labels:record['fields'][label]=updated[label]
+        if text:record['normalized']['additional_images']=text
+        else:record['normalized'].pop('additional_images',None)
+        names=five_slots(text)
+        if job.brand.get('image_mode','url')=='local':
+            previews=five_slots(item.get('additional_images',[]),next(iter(item.get('main_images',[])),''))
+        else:previews=urls(text)
+        record.update(additional_images=previews,additional_slots=slots(previews),images=list(item.get('main_images',[]))+previews,
+                      unique_additional=len(set(names)),duplicate_count=len(names)-len(set(names)))
+        if any('filename' in slot for slot in item.get('additional_slots',[])):
+            for slot,name in zip(record['additional_slots'],names):slot['filename']=name
+        result.append(record)
+    return result
 
 
 def photo_key(group,image):

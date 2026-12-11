@@ -113,6 +113,8 @@ def token(value):
 
 
 def additional_count(job):
+    from photo_exclusion import enabled as photo_review_enabled
+    if photo_review_enabled(job):return 5
     value=job.brand.get('additional_image_count',9)
     if type(value) is not int or value not in (5,9):raise ValueError('additional_image_count는 5 또는 9여야 합니다.')
     return value

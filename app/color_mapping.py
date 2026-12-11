@@ -528,7 +528,7 @@ def final_items(job,view):
             extras=urls[:count] if include_first else urls[1:count+1] or urls[:1]
             if entries is None and job.brand.get('export_all_additional_images'):extras=(urls[1:] if 'main_image' in job.selected else urls) or urls[:1]
             extras=extras[:9]
-            if automatic_photo_review.enabled(job):extras=((urls[1:] if 'main_image' in job.selected else urls) or urls[:1])[:5]
+            if photo_exclusion.enabled(job):extras=((urls[1:] if 'main_image' in job.selected else urls) or urls[:1])[:5]
             while len(extras)<5:extras.append(extras[-1])
             values=[]
             for header in headers:
@@ -553,7 +553,7 @@ def final_items(job,view):
                 local_images.decorate_detail(job,item,relative,detail['filename'])
             item.update(id=str(len(result)),index=len(result),task_id=base.get('task_id'),raw=dict(zip(headers,values)))
             result.append(item)
-    return merge_hybrid(job,result,headers) if is_hybrid(job) else result
+    return photo_exclusion.limit_items(job,merge_hybrid(job,result,headers) if is_hybrid(job) else result)
 
 
 def merge_hybrid(job,items,headers):
@@ -612,8 +612,8 @@ def finalize(job,data):
 
 def visible_items(job):
     stamp=view_stamp(job);cached=getattr(job,'_mapping_result_cache',None)
-    if stamp is not None and cached is not None and cached[0]==stamp:return deepcopy(cached[1])
-    result=_visible_items(job)
+    if stamp is not None and cached is not None and cached[0]==stamp:return photo_exclusion.limit_items(job,deepcopy(cached[1]))
+    result=photo_exclusion.limit_items(job,_visible_items(job))
     if stamp is not None:job._mapping_result_cache=(stamp,deepcopy(result))
     return result
 
@@ -652,6 +652,10 @@ def grouped_pending_items(job):
 
 
 def export_sheet(job):
+    return photo_exclusion.limit_sheet(job,_export_sheet(job))
+
+
+def _export_sheet(job):
     view=snapshot(job)
     if view['finalized']:
         rows=visible_items(job);headers=result_headers(job)
