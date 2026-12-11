@@ -62,7 +62,7 @@ class FashionplusScriptSkuTests(unittest.TestCase):
         with self.assertRaisesRegex(crawler.CollectionError, 'SKU'):
             crawler.product_info(source, '445254825')
 
-    def test_empty_soldout_options_keep_available_photos_and_detail_in_excel(self):
+    def test_empty_soldout_options_keep_photo_candidates_and_detail_in_excel(self):
         meta = json.loads((ROOT / 'brands/fashionplus_item.json').read_text('utf-8'))
         for number, sku in CASES.items():
             with self.subTest(number=number), tempfile.TemporaryDirectory() as folder:
@@ -89,7 +89,10 @@ class FashionplusScriptSkuTests(unittest.TestCase):
                 self.assertEqual(result['색상'], '옵션 미표시')
                 self.assertIsNone(result['사이즈'])
                 self.assertIsNone(result['판매가'])
-                self.assertEqual(result['추가이미지'].split(','), [result['대표이미지']] * 5)
+                candidate = next(e['unmapped'] for e in events if e['kind'] == 'row' and e.get('unmapped'))
+                self.assertEqual(candidate['image_url'], result['대표이미지'])
+                self.assertEqual(BeautifulSoup(candidate['shared_detail_html'], 'html.parser').get_text(), BeautifulSoup(result['상세페이지 HTML'], 'html.parser').get_text())
+                self.assertEqual([i['src'] for i in BeautifulSoup(candidate['shared_detail_html'], 'html.parser').select('img')], [i['src'] for i in BeautifulSoup(result['상세페이지 HTML'], 'html.parser').select('img')])
                 self.assertIn('원래 상품 설명', result['상세페이지 HTML'])
                 self.assertTrue(any(e['kind'] == 'log' and e.get('level') == 'WARNING' and '옵션' in e.get('message', '') for e in events))
 

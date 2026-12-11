@@ -24,16 +24,21 @@ def key(value):
 
 
 
+def fashionplus_review(job):
+    return job.brand.get('id')=='fashionplus_item' and any(field in job.selected for field in ('main_image','additional_images'))
+
+
 def is_manual(job):
-    return job.brand.get('mapping_mode')=='manual' or automatic_photo_review.enabled(job)
+    return job.brand.get('mapping_mode')=='manual' or automatic_photo_review.enabled(job) or fashionplus_review(job)
 
 
 def is_hybrid(job):
-    return is_manual(job) and (bool(job.brand.get('hybrid_mapping')) or automatic_photo_review.enabled(job))
+    return is_manual(job) and (bool(job.brand.get('hybrid_mapping')) or automatic_photo_review.enabled(job) or fashionplus_review(job))
 
 
 def automatic_items(job):
     if not is_hybrid(job):return []
+    if fashionplus_review(job):return []
     items=successful_items(job)
     if automatic_photo_review.enabled(job):return [item for item in items if not automatic_photo_review.review_urls(job,item)]
     pending={str(item['code']).strip().upper() for item in items if item.get('unmapped')}
@@ -90,6 +95,9 @@ def source_groups(job):
         for item in successful_items(job):
             if item.get('unmapped'):continue
             group=groups.get(key(str(item['code']).strip().upper()))
+            if group is None and fashionplus_review(job):
+                code=str(item['code']).strip().upper()
+                group=groups.setdefault(key(code),dict(id=key(code),code=code,name=item['name'],colors=[],images=[]))
             if group is None:continue
             raw=item.get('raw',{})
             def value(label):return next((str(v or '') for h,v in raw.items() if h.replace(' ','')==label),'')
@@ -97,8 +105,9 @@ def source_groups(job):
             match=next((c for c in group['colors'] if same_color(c,color)),None)
             if match is None:group['colors'].append(color);match=color
             for header,url_string in raw.items():
-                if field_for(header) not in ('main_image','additional_images') or not url_string:continue
-                for url in str(url_string).split(','):
+                full_photos=fashionplus_review(job) and header.replace(' ','')=='전체상품사진'
+                if (field_for(header) not in ('main_image','additional_images') and not full_photos) or not url_string:continue
+                for url in str(url_string).splitlines() if full_photos else str(url_string).split(','):
                     url=url.strip()
                     if not url:continue
                     iid=key(url);photo=next((i for i in group['images'] if i['id']==iid),None)
@@ -419,7 +428,7 @@ def shared_detail(job,group,items=None):
     for item in successful_items(job) if items is None else items:
         if str(item.get('code','')).strip().upper()!=group['code']:continue
         info=item.get('unmapped') or {}
-        if info.get('detail_mode')=='site_shared':
+        if info.get('detail_mode')=='site_shared' or (fashionplus_review(job) and not info):
             modern=True
             markup=next((v for h,v in item['raw'].items() if field_for(h)=='detail_page' and v),'')
             if markup and key(markup) not in seen:collected.append(markup);seen.add(key(markup))
@@ -713,9 +722,42 @@ def configure_options(saved,group,entries):
     return transfers
 
 
+def fashionplus_am_aliases(job,groups):
+    """Connect captured Fashionplus IDs to SKU groups, without title guessing."""
+    if not fashionplus_review(job):return {},[]
+    from urllib.parse import urlsplit
+    known={am_requests.code_key(g['code']) for g in groups};targets={}
+    for item in successful_items(job):
+        code=am_requests.code_key(item.get('code'))
+        if code not in known:continue
+        numbers=[]
+        for header,value in (item.get('raw') or {}).items():
+            label=am_requests.header_key(header)
+            if label in ('상위품목ID','패션플러스품목번호','입력품목ID','하위품목ID'):numbers.append(str(value or '').strip())
+            if field_for(header)=='product_url':
+                parsed=urlsplit(str(value or ''));parts=parsed.path.strip('/').split('/')
+                if parsed.hostname in ('www.fashionplus.co.kr','fashionplus.co.kr') and len(parts)==3 and parts[:2]==['goods','detail']:numbers.append(parts[2])
+        for number in numbers:
+            if number.isascii() and number.isdigit():targets.setdefault(number,set()).add(code)
+    aliases={};ambiguous=[]
+    for number,codes in targets.items():
+        if len(codes)!=1 or (number in known and codes!={number}):ambiguous.append(number)
+        else:aliases[number]=next(iter(codes))
+    return aliases,ambiguous
+
+
 def preview_am(job,data):
-    with job.data_lock:known=[g['code'] for g in source_groups(job)]
-    parsed=am_requests.parse_requests(data,known)
+    with job.data_lock:
+        groups=source_groups(job);known=[g['code'] for g in groups];aliases,ambiguous=fashionplus_am_aliases(job,groups)
+    parsed=am_requests.parse_requests(data,known,code_aliases=aliases)
+    if ambiguous:
+        blocked=set(ambiguous)
+        parsed['products']={k:v for k,v in parsed.get('products',{}).items() if k not in blocked}
+        parsed['matched_codes']=[k for k in parsed.get('matched_codes',[]) if k not in blocked]
+        parsed['unmatched_codes']=list(dict.fromkeys(parsed.get('unmatched_codes',[])+ambiguous))
+        parsed['option_count']=sum(len(v) for v in parsed['products'].values())
+        parsed['warnings']=parsed.get('warnings',[])+['여러 품번에 연결된 상품번호는 자동 연결하지 않았습니다: '+', '.join(ambiguous[:20])]
+        parsed['warning_count']=parsed.get('warning_count',0)+1
     if manual_detail(job):
         for code,options in parsed.get('products',{}).items():parsed['products'][code]=[c for c in options if not reserved_detail(c)]
         parsed['products']={code:options for code,options in parsed.get('products',{}).items() if options}
@@ -728,6 +770,7 @@ def import_am(job,data):
     parsed=preview_am(job,data)
     if parsed['needs_columns']:raise ValueError('품번과 색상 열을 선택하고 다시 미리보기하세요.')
     if not parsed['products']:raise ValueError('인식된 AM 요청 옵션이 없습니다. 열과 입력 내용을 확인하세요.')
+    if fashionplus_review(job) and not parsed.get('matched_codes'):raise ValueError('현재 패플 수집 결과와 일치하는 SKU/상위품목ID가 없습니다. AM 요청의 품번 열을 확인하세요. 기존 옵션은 변경하지 않았습니다.')
     with job.data_lock:
         view=snapshot(job);state=read_state(job)
         if data.get('expected_revision')!=view['revision']:raise ValueError('다른 창에서 매핑이 변경되었습니다. 다시 불러오세요.')

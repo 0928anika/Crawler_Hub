@@ -103,11 +103,11 @@ class FashionplusItemTests(unittest.TestCase):
   photos=['https://img.test/body'+str(i)+'.jpg' for i in range(8)]
   with patch.object(c,'soup_get',return_value=doc),patch.object(c,'read_options',return_value=(colors,[],[])),patch.object(c,'gallery',return_value=[]),patch.object(c,'detail_candidates',return_value=photos):c.crawl(ctx)
   self.assertEqual([a[0][2] for a in ctx.unmapped],photos);self.assertTrue(all(a[0][0]['product_code']=='seller_MODEL' for a in ctx.unmapped))
- def test_single_color_exports_five_extras_and_preserves_all_candidates(self):
+ def test_single_color_keeps_every_photo_for_mapping(self):
   ctx=C(['main_image','additional_images']);doc=c.BeautifulSoup('<div class="m__product-info"><p class="text_product">상품</p></div><table><tr><th>상품번호</th><td>seller_MODEL</td></tr></table>','html.parser')
   photos=['https://img.test/body'+str(i)+'.jpg' for i in range(10)]
   with patch.object(c,'soup_get',return_value=doc),patch.object(c,'read_options',return_value=([dict(color_name='BLACK',color_code='')],[],[])),patch.object(c,'gallery',return_value=photos[:2]),patch.object(c,'detail_candidates',return_value=photos[2:]):c.crawl(ctx)
-  self.assertEqual(ctx.rows[0]['main_image'],photos[0]);self.assertEqual(ctx.rows[0]['additional_images'].split(','),photos[1:6]);self.assertEqual(ctx.rows[0]['전체 상품사진'].splitlines(),photos)
+  self.assertFalse(ctx.rows);self.assertEqual([a[0][2] for a in ctx.unmapped],photos);self.assertEqual(ctx.unmapped[0][0][0]['전체 상품사진'].splitlines(),photos)
  def test_mapping_final_excel_keeps_parent_sku_and_all_selected_cuts(self):
   import tempfile,color_mapping as m
   from test_hybrid_mapping import HybridMappingTests,item

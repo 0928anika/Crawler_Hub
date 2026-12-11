@@ -33,21 +33,21 @@ class FashionplusExtraSlotTests(unittest.TestCase):
         self.assertEqual(len(rows), 3)
         self.assertTrue(all(len(row[column].split(',')) == 5 for row in rows[1:]))
 
-    def test_automatic_output_pads_or_truncates_but_keeps_every_candidate(self):
-        product = crawler.BeautifulSoup('<div class="m__product-info"><p class="text_product">상품</p></div><table><tr><th>상품번호</th><td>SELLER_MODEL</td></tr></table>', 'html.parser')
+    def test_old_single_color_mapping_pads_or_truncates_but_keeps_every_candidate(self):
+        from test_fashionplus_single_mapping import legacy_job
         for count in (1, 2, 3, 10):
-            with self.subTest(source_photos=count):
+            with self.subTest(source_photos=count), tempfile.TemporaryDirectory() as folder:
                 photos = ['https://images.example/' + str(i) + '.jpg' for i in range(count)]
-                ctx = legacy.C(['main_image', 'additional_images'])
-                with patch.object(crawler, 'soup_get', return_value=product), \
-                     patch.object(crawler, 'read_options', return_value=([dict(color_name='블랙', color_code='')], [], [])), \
-                     patch.object(crawler, 'gallery', return_value=photos), \
-                     patch.object(crawler, 'detail_candidates', return_value=[]):
-                    crawler.crawl(ctx)
-                row = ctx.rows[0]
-                extras = row['additional_images'].split(',')
+                job = legacy_job(folder, count=count)
+                view = mapping.snapshot(job)
+                group = view['groups'][0]
+                view = mapping.save_color(job, dict(group_id=group['id'], color_id=group['colors'][0]['id'], image_ids=[image['id'] for image in group['images']], expected_revision=view['revision']))
+                mapping.finalize(job, dict(expected_revision=view['revision']))
+                sheet = mapping.export_sheet(job)
+                row = dict(zip(sheet[0], sheet[1]))
+                extras = row['추가이미지'].split(',')
                 self.assertEqual(len(extras), 5)
-                self.assertEqual(row['main_image'], photos[0])
+                self.assertEqual(row['대표이미지'], photos[0])
                 self.assertEqual(row['전체 상품사진'].splitlines(), photos)
                 self.assertTrue(set(extras).issubset(photos[1:] or photos))
                 if count == 10:

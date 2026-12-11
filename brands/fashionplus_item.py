@@ -3,7 +3,7 @@ import html,http.client,io,json,re,socket,time,hashlib,urllib.error,urllib.parse
 from bs4 import BeautifulSoup,NavigableString,Comment
 from PIL import Image,UnidentifiedImageError
 BASE='https://www.fashionplus.co.kr'
-REVISION='2026-12-11-fashionplus-item-10-script-sku'
+REVISION='2026-12-11-fashionplus-item-11-single-mapping'
 MAX_BYTES=10_000_000
 class CollectionError(RuntimeError):pass
 class MissingResource(CollectionError):pass
@@ -470,13 +470,7 @@ def crawl(ctx):
         if wants:record['전체 상품사진']='\n'.join(photos)
         if not wants:
             for color in palette:ctx.emit_result(dict(record,color=color['color_name'] or color['color_code'],**color))
-        elif len(palette)>1:
-            for url in photos:ctx.emit_unmapped(dict(record),palette,url,shared_detail_html=record.get('detail_page',''))
         else:
-            color=palette[0];row=dict(record,color=color['color_name'] or color['color_code'],**color)
-            if ctx.enabled('main_image'):row['main_image']=photos[0]
-            if ctx.enabled('additional_images'):
-                extras=photos[1:6] or photos[:1];row['additional_images']=','.join(extras[i%len(extras)] for i in range(5))
-            ctx.emit_result(row)
+            for url in photos:ctx.emit_unmapped(dict(record),palette,url,shared_detail_html=record.get('detail_page',''))
         ctx.log(number+': 브랜드 '+record['브랜드']+' / 상품 사진 '+str(len(photos))+'장 / 옵션 '+str(len(raw_options))+'개','SUCCESS')
     except (CollectionError,ValueError,KeyError) as exc:ctx.fail_item(str(exc));raise
