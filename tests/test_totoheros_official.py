@@ -20,8 +20,8 @@ SITE = 'https://totoheros.co.kr'
 WEB = SITE + '/web/product/'
 
 
-def photo(seed, size=(1000, 1000), quality=90, crop=0):
-    img = Image.new('RGB', size, (240, 236, 230))
+def photo(seed, size=(1000, 1000), quality=90, crop=0, background=(255, 255, 255)):
+    img = Image.new('RGB', size, background)
     d = ImageDraw.Draw(img)
     d.rectangle((150 + seed * 7 % 200, 120, 450 + seed * 7 % 200, 900), fill=((seed * 53) % 200, (seed * 97) % 200, (seed * 31) % 200))
     d.ellipse((600 - seed * 5 % 150, 200, 900 - seed * 5 % 150, 700), fill=((seed * 17) % 255, 90, (seed * 71) % 255))
@@ -61,7 +61,7 @@ def detail_page(no, name, code, year, colors, sizes, seed, cate_path, price='89,
             '<div id="detail2" class="detail_section"><div class="cont">상품결제정보 고액결제의 경우…</div></div></body></html>')
     images = {main: photo(seed), thumb: photo(seed, crop=60),                          # 썸네일 = 대표를 잘라 줄인 것
               WEB + 'extra/big/20261119/e' + no + '_0.jpg': photo(seed, quality=70),  # 추가 첫 장 = 대표와 같은 사진, 다른 파일
-              WEB + 'extra/big/20261119/e' + no + '_1.jpg': photo(seed + 11),
+              WEB + 'extra/big/20261119/e' + no + '_1.jpg': photo(seed + 11, background=(150, 120, 90)),  # 모델·연출컷(배경 있음) → 제외
               WEB + 'extra/big/20261119/e' + no + '_2.jpg': photo(seed + 23),
               SITE + '/notice.jpg': photo(99, (860, 573)), SITE + '/CS_01.jpg': photo(98, (800, 908)),
               SITE + '/' + year + '/detail/' + code + '_01.jpg': photo(seed + 5, (860, 14488))}
@@ -132,7 +132,8 @@ class Totoheros(unittest.TestCase):
         self.assertEqual(row['사이즈'], '100,110,120,130,140,150')
         self.assertIn('블랙: 100:있음', row['색상별 사이즈 재고'])
         # 사진: 대표 + 서로 다른 추가 2장. 썸네일(small)·같은 사진 재업로드(extra 첫 장) 제외
-        self.assertEqual(len(rows), 3, logs)
+        self.assertEqual(len(rows), 2, logs)  # 대표 + 흰 배경 추가 1장 (모델컷·썸네일·재업로드 제외)
+        self.assertTrue(any('모델·연출컷' in m for m in logs), logs)
         detail = info['shared_detail_html']
         self.assertIn(SITE + '/2026/detail/12672122021_01.jpg', detail)
         self.assertNotIn('notice.jpg', detail)
@@ -163,7 +164,7 @@ class Totoheros(unittest.TestCase):
             *('/product/detail.html?product_no=%s&cate_no=26&display_group=1' % n for n in ('5946', '5944', '5941')))
         rows, failures, error, fetched, logs = self.run_crawl('12472110062', routes, images)
         self.assertIsNone(error, failures)
-        self.assertEqual(len(rows), 3, logs)  # 두 상품이 한 묶음, 사진 중복 없이 3장
+        self.assertEqual(len(rows), 2, logs)  # 두 상품이 한 묶음, 사진 중복 없이(모델컷 제외) 2장
         self.assertEqual({r['카테고리'] for r in rows}, {'Bottoms'})
         self.assertEqual([c['color_name'] for c in rows[0]['_unmapped']['colors']], ['베이지', 'D그레이', '아이보리'])
         self.assertTrue(any('중복 등록' in m for m in logs), logs)
@@ -183,7 +184,7 @@ class Totoheros(unittest.TestCase):
         self.assertIsNone(row['_unmapped'])
         self.assertEqual((row['색상명'], row['사이즈'], row['판매가'], row['정상가']), ('오렌지', 'S,M,L', 68000, 170000))
         self.assertEqual(row['대표이미지'], WEB + 'big/202611/m5843.jpg')
-        self.assertEqual(row['추가이미지'].split(','), [WEB + 'extra/big/20261119/e5843_1.jpg', WEB + 'extra/big/20261119/e5843_2.jpg'])
+        self.assertEqual(row['추가이미지'].split(','), [WEB + 'extra/big/20261119/e5843_2.jpg'])  # 모델컷(_1) 제외
         self.assertIn('12472111012_01.jpg', row['상세페이지 HTML'])
 
     def test_single_colour_duplicate_listings_give_one_row(self):
@@ -197,8 +198,33 @@ class Totoheros(unittest.TestCase):
         rows, failures, error, _, logs = self.run_crawl('12092307027', routes, images)
         self.assertIsNone(error, failures)
         self.assertEqual([(r['색상명'], r['카테고리']) for r in rows], [('오프화이트', 'Accessorise')])
-        self.assertEqual(len(rows[0]['추가이미지'].split(',')), 2)  # 두 상품 같은 사진 → 중복 없이
+        self.assertEqual(set(rows[0]['추가이미지'].split(',')), {WEB + 'extra/big/20261119/e6446_2.jpg'})  # 두 상품 같은 사진 → 중복 없이
         self.assertTrue(any('중복 등록 → 한 행' in m for m in logs), logs)
+
+    def test_model_main_photo_is_replaced_by_product_shot(self):
+        routes, images = {}, {}
+        html, imgs = detail_page('7700', 'TH모델대표점퍼', '12672100001', '2026', ['블랙'], ['100'], 70, ['Outerwear'])
+        routes[SITE + '/product/detail.html?product_no=7700&cate_no=24'] = html
+        routes[SITE + '/product/search.html?keyword=12672100001'] = search_page('/product/detail.html?product_no=7700&cate_no=24&display_group=1')
+        imgs[WEB + 'big/202611/m7700.jpg'] = photo(70, background=(90, 110, 130))           # 대표가 모델컷
+        imgs[WEB + 'extra/big/20261119/e7700_0.jpg'] = photo(71, background=(120, 90, 60))  # 모델컷
+        images.update(imgs)
+        rows, failures, error, _, logs = self.run_crawl('12672100001', routes, images)
+        self.assertIsNone(error, failures)
+        self.assertEqual(rows[0]['대표이미지'], WEB + 'extra/big/20261119/e7700_2.jpg')
+
+    def test_only_model_shots_fails_clearly(self):
+        routes, images = {}, {}
+        html, imgs = detail_page('7701', 'TH모델컷만', '12672100002', '2026', ['블랙'], ['100'], 80, ['Outerwear'])
+        routes[SITE + '/product/detail.html?product_no=7701&cate_no=24'] = html
+        routes[SITE + '/product/search.html?keyword=12672100002'] = search_page('/product/detail.html?product_no=7701&cate_no=24&display_group=1')
+        for key in list(imgs):
+            if '/web/product/' in key:
+                imgs[key] = photo(80 + len(key) % 7, background=(100, 100, 100))
+        images.update(imgs)
+        rows, failures, error, _, _ = self.run_crawl('12672100002', routes, images)
+        self.assertEqual(rows, [])
+        self.assertTrue(any('흰 배경 상품컷 없음' in f for f in failures), failures)
 
     def test_bad_input(self):
         rows, failures, error, _, _ = self.run_crawl('TH하티', {}, {})

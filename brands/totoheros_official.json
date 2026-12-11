@@ -54,12 +54,12 @@
     "main_image": {
       "supported": true,
       "status": "conditional",
-      "reason": "공식 갤러리(상품 이미지 big·추가 이미지 extra/big·small 원본). 공개 접근·500px·비율 1.8·글자 검사. 한 상품 한 색상이면 자동, 여러 색상이면 수동 매핑."
+      "reason": "공식 갤러리의 흰 배경 상품컷만(아이 모델·연출컷 제외: 테두리 흰색 비율 0.8 미만). 공개 접근·500px·비율 1.8·글자 검사. 한 상품 한 색상이면 자동, 여러 색상이면 수동 매핑."
     },
     "additional_images": {
       "supported": true,
       "status": "conditional",
-      "reason": "공식 갤러리(상품 이미지 big·추가 이미지 extra/big·small 원본). 공개 접근·500px·비율 1.8·글자 검사. 한 상품 한 색상이면 자동, 여러 색상이면 수동 매핑."
+      "reason": "공식 갤러리의 흰 배경 상품컷만(아이 모델·연출컷 제외: 테두리 흰색 비율 0.8 미만). 공개 접근·500px·비율 1.8·글자 검사. 한 상품 한 색상이면 자동, 여러 색상이면 수동 매핑."
     },
     "detail_page": {
       "supported": true,
@@ -144,13 +144,13 @@
       "label": "대표이미지",
       "supported": true,
       "status": "conditional",
-      "reason": "공식 갤러리(상품 이미지 big·추가 이미지 extra/big·small 원본). 공개 접근·500px·비율 1.8·글자 검사. 한 상품 한 색상이면 자동, 여러 색상이면 수동 매핑."
+      "reason": "공식 갤러리의 흰 배경 상품컷만(아이 모델·연출컷 제외: 테두리 흰색 비율 0.8 미만). 공개 접근·500px·비율 1.8·글자 검사. 한 상품 한 색상이면 자동, 여러 색상이면 수동 매핑."
     },
     "additional_images": {
       "label": "추가이미지",
       "supported": true,
       "status": "conditional",
-      "reason": "공식 갤러리(상품 이미지 big·추가 이미지 extra/big·small 원본). 공개 접근·500px·비율 1.8·글자 검사. 한 상품 한 색상이면 자동, 여러 색상이면 수동 매핑."
+      "reason": "공식 갤러리의 흰 배경 상품컷만(아이 모델·연출컷 제외: 테두리 흰색 비율 0.8 미만). 공개 접근·500px·비율 1.8·글자 검사. 한 상품 한 색상이면 자동, 여러 색상이면 수동 매핑."
     },
     "detail_page": {
       "label": "상세페이지",
@@ -177,5 +177,5 @@
     "공식 상품코드": null,
     "색상별 사이즈 재고": null
   },
-  "code_hash": "51ad149cfeb4afffa25c885d02729f8eaa8fb20526a4c590dec27d4918f033f5"
+  "code_hash": "3fded8aca65472cc98e63f2a67c125d1815a7da61a19a92f77a0fd1d58727c41"
 }

@@ -9,6 +9,8 @@ PORTAL_API_VERSION = 1
   대부분 한 상품에 2~3색이고 옵션 link_image 없음 → 그 상품 사진 전체를 수동 매핑.
   같은 품번이 상품 2개로 중복 등록된 경우(12472122042 → 5931·5927)는 한 묶음으로 합쳐 사진 중복 없이 한 번만.
 - 사진: 상품 이미지 big + 추가 이미지(extra/small → extra/big 1000x1000). og:image는 비어 있음(문구).
+  모델컷은 쓰지 않음(2026-12-11 요청): 테두리가 흰색이 아닌 사진(아이 모델·연출 배경) 제외, 흰 배경 상품컷만.
+  대표가 모델컷인 상품(7748 등)은 첫 흰 배경 상품컷이 대표가 됨.
   추가 이미지 첫 칸 product/small/(750px)은 대표 사진을 잘라 줄인 썸네일이라 제외, 추가 첫 장이 대표와 같은 사진을
   파일만 바꿔 올린 경우(16x16 흑백 차이 0)도 중복 제외 — 서로 다른 사진은 차이 21 이상(7748 실측).
 - 상세: #detail1 .cont 본문(/2026/detail/품번_01.jpg, 860px 폭 통이미지). 공통 /notice.jpg·/CS_01.jpg 제외.
@@ -37,7 +39,7 @@ from regular_price import collect_regular_price
 
 # ───────────────────────── 사이트 설정 ─────────────────────────
 BRAND = '토토헤로스'
-REVISION = '2026-12-10-totoheros-1'
+REVISION = '2026-12-11-totoheros-2-no-model'
 SITE = 'https://totoheros.co.kr'
 SITE_HOSTS = ('totoheros.co.kr', 'www.totoheros.co.kr', 'm.totoheros.co.kr')
 DETAIL_HOSTS = ('ecimg.cafe24img.com',) + SITE_HOSTS
@@ -438,6 +440,16 @@ def content_signal(im):
     return ''
 
 
+def white_border(im):
+    """120px 흑백 축소본 테두리(바깥 2줄) 중 흰색(240 이상) 비율.
+    2026-12-11 실측(상품 8개·사진 48장): 흰 배경 상품컷 1.00, 아이 모델·연출컷 0.00~0.14."""
+    gray = im.convert('L').resize((120, 120))
+    values = pixels(gray)
+    edge = [values[y * 120 + x] for y in (0, 1, 118, 119) for x in range(120)]
+    edge += [values[y * 120 + x] for x in (0, 1, 118, 119) for y in range(120)]
+    return sum(v >= 240 for v in edge) / len(edge)
+
+
 def candidate(ctx, url, cache):
     """공개 GET + Pillow 해독 + 형식·크기·비율·글자 신호. → (통과 여부, 내용 해시)."""
     if url in cache:
@@ -467,6 +479,8 @@ def candidate(ctx, url, cache):
                     signal = content_signal(im)
                     if signal:
                         reasons.append(signal)
+                if not reasons and white_border(im) < .8:
+                    reasons.append('모델·연출컷(배경 있는 사진) 제외 — 토토헤로스는 흰 배경 상품컷만')
         except (OSError, ValueError) as exc:
             reasons, w, h, fmt = ['이미지 해독 실패 ' + type(exc).__name__], 0, 0, ''
         if reasons:
@@ -694,7 +708,7 @@ def crawl(ctx):
             ctx.log(f"품번 {product['code']} {color['name']}: 상품 {', '.join(m['number'] for m in group)} 중복 등록 → 한 행", 'INFO')
         photos = collect_photos(ctx, group, image_cache)
         if not photos:
-            errors.append(f"상품 {product['number']}: 유효한 상품 사진 없음(공개 접근·500px·비율 1.8 검사 탈락)")
+            errors.append(f"상품 {product['number']}: 흰 배경 상품컷 없음(모델·연출컷은 제외, 공개 접근·500px·비율 1.8 검사 탈락)")
             ctx.fail_item(errors[-1])
             continue
         record = {'product_code': style_of(product, value), 'product_name': product['name'], 'product_url': product['url'],
