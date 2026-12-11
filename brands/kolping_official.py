@@ -34,7 +34,7 @@ from crawler_rules import check_public_image, clean_product_name
 from detail_store import excel_detail
 from regular_price import collect_regular_price
 
-REVISION = '2026-11-27-kolping-manual-1'
+REVISION = '2026-12-11-kolping-lineup-photo'
 SITE = 'https://ekolping.co.kr'
 SITE_HOSTS = ('ekolping.co.kr', 'www.ekolping.co.kr', 'm.ekolping.co.kr')
 GALLERY_HOSTS = SITE_HOSTS + ('ecimg.cafe24img.com',)
@@ -432,6 +432,10 @@ def content_signal(im):
         return '작은 글자 성분이 지배적인 라벨/고시/측정 안내 의심'
     gray = im.convert('L')
     gray.thumbnail((120, 120))
+    if white_border(gray) >= .9:
+        # 흰 배경 위 상품 사진(테두리가 거의 흰색)은 상품 사이 흰 틈이 있어도 콜라주가 아님
+        # — 2026-12-10 스테네(여) KVP9620W 베이지·브라운 2벌 나란히 컷이 콜라주로 빠졌음
+        return ''
     for g in (gray, gray.transpose(Image.Transpose.ROTATE_90)):
         a, b = g.size
         values = pixels(g)
@@ -442,6 +446,15 @@ def content_signal(im):
             if upper and lower and sum(v < 220 for v in upper) / len(upper) > .18 and sum(v < 220 for v in lower) / len(lower) > .18:
                 return '전폭 흰 구분선 양쪽에 독립 사진 영역: 콜라주 의심'
     return ''
+
+
+def white_border(gray):
+    """흑백 축소본 바깥 테두리 픽셀 중 흰색(245 이상) 비율."""
+    a, b = gray.size
+    values = pixels(gray)
+    edge = [values[x] for x in range(a)] + [values[(b - 1) * a + x] for x in range(a)]
+    edge += [values[y * a] for y in range(b)] + [values[y * a + a - 1] for y in range(b)]
+    return sum(v >= 245 for v in edge) / len(edge) if edge else 0
 
 
 def candidate(ctx, url, cache):
