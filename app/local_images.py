@@ -63,20 +63,38 @@ def candidate_jpeg(source,crop=None,detail=False,metadata=''):
     finally:image.close()
 
 
-def crop_url(source, box=None, *, square=None):
+WING_IMAGE_URL_LIMIT = 200
+
+
+def wing_image_url_allowed(url, log=None):
+    if len(url) <= WING_IMAGE_URL_LIMIT:
+        return True
+    if log:
+        log(f'WING 이미지 URL {WING_IMAGE_URL_LIMIT}자 초과로 제외 ({len(url)}자)', 'WARNING')
+    return False
+
+
+def crop_url(source, box=None, *, square=None, source_format=None):
     parsed = urlsplit(source)
     if parsed.scheme not in ('https','http') or not parsed.hostname or parsed.username or parsed.password:
         raise ValueError('공개 원본 이미지 URL이 필요합니다.')
-    params = {'url':source, 'output':'jpg', 'q':95, 'bg':'white'}
+    params = {'url': source, 'q': 95}
+    # wsrv preserves a JPEG source's format. Other inputs still need JPEG and a white matte.
+    if source_format != 'JPEG':
+        params.update(output='jpg', bg='fff')
     if box is not None:
         left,top,right,bottom = box
         if min(left,top)<0 or right<=left or bottom<=top:
             raise ValueError('원본 이미지의 크롭 좌표가 올바르지 않습니다.')
         params.update(cx=left,cy=top,cw=right-left,ch=bottom-top)
     if square:
-        params.update(precrop=1,w=square,h=square,fit='contain',we=1,cbg='white')
+        params.update(w=square, h=square, fit='contain')
     endpoint = os.environ.get('CRAWLER_HUB_CROP_ENDPOINT') or 'https://wsrv.nl/'
-    return endpoint.rstrip('?') + '?' + urlencode(params)
+    # Keep the original URL's scheme and slashes readable; encode embedded query delimiters.
+    query = urlencode(params, safe=':/')
+    if square:
+        query += '&precrop&we&cbg=fff'
+    return endpoint.rstrip('?') + '?' + query
 
 
 def save_candidate(root,source,task_id,crop=None,detail=False,metadata=''):

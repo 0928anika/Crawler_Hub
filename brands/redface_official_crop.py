@@ -16,7 +16,7 @@ from detail_store import excel_detail
 import ast
 import difflib
 import hashlib
-from local_images import candidate_jpeg, crop_url
+from local_images import candidate_jpeg, crop_url, wing_image_url_allowed
 import html
 import io
 import json
@@ -412,7 +412,7 @@ def detail_tables(area):
 def build_detail(ctx, products):
     images, notice, sizes = [], '', []
     for product in products:
-        images += [u for u in product['detail'] if u not in images]
+        images += [u for u in product['detail'] if u not in images and wing_image_url_allowed(u, ctx.log)]
         n, s = detail_tables(product['area'])
         notice = notice or n
         if s and s not in sizes:
@@ -446,6 +446,7 @@ def load_image(ctx, url, cache):
                 else:
                     opened.load()
                     image = ImageOps.exif_transpose(opened).convert('RGB')
+                    image.info['source_format'] = opened.format
         except (OSError, ValueError) as exc:
             ctx.log('이미지 해독 실패로 제외(' + str(exc)[:60] + '): ' + url, 'INFO')
     cache[url] = image
@@ -728,6 +729,9 @@ def match_color(recognized, colors):
 
 def cut_url(ctx, url, image, box, seen):
     ctx.checkpoint()
+    result = crop_url(url, box, source_format=image.info.get('source_format'))
+    if not wing_image_url_allowed(result, ctx.log):
+        return None
     try:
         digest = hashlib.sha256(candidate_jpeg(image, crop=box)).digest()
     except ValueError as exc:
@@ -736,7 +740,7 @@ def cut_url(ctx, url, image, box, seen):
     if digest in seen:
         return None
     seen.add(digest)
-    return crop_url(url, box)
+    return result
 
 
 def cuts_from(ctx, url, image, seen, tiles=None, split=False):
@@ -876,7 +880,7 @@ def crawl(ctx):
             if entry[5] in decided:
                 entry[1], entry[2] = decided[entry[5]]
     if not pending:
-        ctx.fail_item('규격(양변 500px·비율 1.8 이하)을 통과한 개별 상품 컷이 없습니다.')
+        ctx.fail_item('이미지 규격 및 WING URL 200자 이내 조건을 충족한 상품 컷이 없습니다.')
         raise CrawlError('개별 컷 없음')
     base = dict(product_code=code, product_name=products[0]['product_name'], product_url=products[0]['product_url'], **common)
     base['원본 상품명'] = '\n'.join(unique(p['original_name'] for p in products))

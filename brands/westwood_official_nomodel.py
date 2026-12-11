@@ -4,7 +4,7 @@ from regular_price import collect_regular_price, merge_regular_prices
 
 """WESTWOOD official product-only strips -> Crawler Hub crop URLs + editable OCR color mapping."""
 import difflib
-from local_images import candidate_jpeg, crop_url
+from local_images import candidate_jpeg, crop_url, wing_image_url_allowed
 import ast
 import hashlib
 import html
@@ -176,7 +176,10 @@ def decode_strip(data):
     with Image.open(io.BytesIO(data)) as image:
         if image.format not in ('JPEG','PNG','WEBP') or getattr(image,'is_animated',False):raise CrawlError('Not a supported static image')
         if image.width*image.height>60_000_000 or image.width<500 or image.height<700:raise CrawlError('Unexpected detail strip dimensions')
-        image.load();return ImageOps.exif_transpose(image).convert('RGB')
+        image.load()
+        decoded = ImageOps.exif_transpose(image).convert('RGB')
+        decoded.info['source_format'] = image.format
+        return decoded
 
 
 def segment_strip(image):
@@ -410,15 +413,20 @@ def detail_regions_for(ctx,image,groups,divider,work):
     return regions
 
 
-def detail_html(source, regions):
+def detail_html(source, regions, *, source_format=None, log=None):
     sections = []
     for box in regions.values():
         left,top,right,bottom = box
         strips = []
         for y in range(top,bottom,3000):
-            url = crop_url(source,(left,y,right,min(y+3000,bottom)))
+            url = crop_url(source, (left,y,right,min(y+3000,bottom)), source_format=source_format)
+            if not wing_image_url_allowed(url, log):
+                continue
             strips.append('<img style="display:block" src="'+html.escape(url,quote=True)+'">')
-        sections.append(''.join(strips))
+        if strips:
+            sections.append(''.join(strips))
+    if not sections:
+        return ''
     return '<div>' + '<div style="height:24px"></div>'.join(sections) + '</div>'
 
 
@@ -457,19 +465,20 @@ def crawl_product(ctx, work):
         re.sub(r'-S(?=\.(?:jpg|jpeg|png)$)','',u,flags=re.I)
         for u in declared if re.search(r'-S\.(?:jpg|jpeg|png)$',urlsplit(u).path,re.I)
     ])
-    saved=[];detail_sources=[];seen_strips=set();seen_cuts=set();detail_errors=[];detail_markup=None;detail_regions=None;detail_source=''
+    saved=[];seen_strips=set();seen_cuts=set();detail_errors=[];detail_markup=None;detail_regions=None;detail_source=''
     for source_index,source in enumerate(candidates):
         ctx.checkpoint();ctx.stage('모델컷 제외 제품 통이미지 확인 · 개별 컷/OCR')
         image=None
         try:
             payload=request(ctx,source,MAX_STRIP,optional=True)
             if payload is None:continue
-            digest=hashlib.sha256(payload).hexdigest()
-            if digest in seen_strips:continue
+            strip_digest=hashlib.sha256(payload).hexdigest()
+            if strip_digest in seen_strips:continue
             image=decode_strip(payload);groups,divider=segment_strip(image)
             if not groups[0].get('header_box'):
                 raise CrawlError('첫 상품 블록에 색상 제목이 없어 모델 이미지로 오인할 수 있습니다. 해당 통이미지는 제외합니다.')
-            seen_strips.add(digest);detail_sources.append(source)
+            skipped_long_url = False
+            source_format = image.info.get('source_format')
             try:ocr_errors=recognize_headers(ctx,image,groups,work/('strip_'+str(source_index)))
             except (CrawlError,OSError,ValueError) as exc:ocr_errors=[str(exc)]
             for error in ocr_errors:ctx.log('OCR 미확정 · 사진은 수동 매핑으로 유지: '+error,'WARNING')
@@ -487,24 +496,31 @@ def crawl_product(ctx, work):
                         ctx.log('대표/추가이미지 후보만 제외: '+str(exc),'INFO')
                         continue
                     try:
+                        url=crop_url(source,box,square=canvas.width,source_format=source_format)
+                        if not wing_image_url_allowed(url,ctx.log):
+                            skipped_long_url = True
+                            continue
                         digest=hashlib.sha256(candidate_jpeg(canvas)).digest()
-                        url=crop_url(source,box,square=canvas.width)
                     finally:canvas.close()
                     if digest in seen_cuts:continue
                     seen_cuts.add(digest)
                     saved.append(dict(url=url,mapped=mapped,evidence=evidence,ocr_text=group.get('header_text',''),source=source,box=box))
                     ctx.log('개별 컷 URL 생성 · '+(mapped['color_name']+' ('+mapped['color_code']+')' if mapped else '색상 미확정 · 웹에서 선택'),'SUCCESS' if mapped else 'INFO')
-            if ctx.enabled('detail_page') and detail_markup is None:
+            if ctx.enabled('detail_page') and not detail_markup:
                 detail_regions=detail_regions_for(ctx,image,groups,divider,work/('strip_'+str(source_index)))
-                detail_markup=detail_html(source,detail_regions)
-                detail_source=source
-                ctx.log('공통 상세 URL 생성: 색상명/상품사진 → 제품 세부이미지 → PRODUCT INFO/SIZE','SUCCESS')
+                detail_markup=detail_html(source, detail_regions, source_format=source_format, log=ctx.log)
+                if detail_markup:
+                    detail_source=source
+                    ctx.log('공통 상세 URL 생성: 색상명/상품사진 → 제품 세부이미지 → PRODUCT INFO/SIZE','SUCCESS')
+            # A shorter URL for identical bytes may still yield eligible cuts.
+            if not skipped_long_url and (not ctx.enabled('detail_page') or detail_markup):
+                seen_strips.add(strip_digest)
         except (CrawlError,OSError,ValueError) as exc:
             detail_errors.append(str(exc));ctx.log(source+' 제외: '+str(exc),'WARNING')
         finally:
             if image is not None:image.close()
     if not saved:
-        ctx.fail_item('모델컷 제외 조건과 이미지 규격을 통과한 개별 상품 컷이 없습니다.')
+        ctx.fail_item('모델컷 제외·이미지 규격·WING URL 200자 이내 조건을 충족한 상품 컷이 없습니다.')
         raise CrawlError('No individual product cuts')
     if ctx.enabled('detail_page') and detail_markup is None:
         reason='공통 상세 HTML 생성 실패: '+(' / '.join(detail_errors[-3:]) or '상세 결과 없음')
@@ -522,7 +538,7 @@ def crawl_product(ctx, work):
         record['원본 상품명']='\n'.join(unique(p['original_name'] for p in products))
         record['OCR 텍스트']=item['ocr_text'];record['크롭 원본 이미지']=item['source']
         record['크롭 좌표']=json.dumps(item['box'],ensure_ascii=False)
-        if ctx.enabled('detail_page'):
+        if detail_markup:
             record['detail_page']=detail_markup
             record['상세 원본 이미지']=detail_source;record['상세 영역 좌표']=json.dumps(detail_regions,ensure_ascii=False)
             record['원본 권리안내']=SOURCE_NOTICE

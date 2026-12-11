@@ -9,6 +9,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import Mock, patch
 from urllib.parse import parse_qs, urlsplit
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -82,27 +83,29 @@ MASK = {221 + 20: '아이스 멜란 마스크', 151 + 20: '네이비(NA)', 161 +
 
 
 class RedfaceOcrRecommend(unittest.TestCase):
-    def run_crawl(self, ocr, selected=ALL, colors=('블랙', '그레이', '아이보리'), detail=None, gallery=(BLACK, IVORY), brand='redface_official_ocr'):
+    def run_crawl(self, ocr, selected=ALL, colors=('블랙', '그레이', '아이보리'), detail=None, gallery=(BLACK, IVORY), brand='redface_official_ocr',
+                  main_url='https://theredface.com/web/product/big/main.jpg',
+                  detail_url='https://theredface.diskn.com/Online/26FW/page_1/REWFJKWBF560.jpg'):
         module = load(brand)
         module.ocr_tiles = ocr
         stock = {}
         for n, color in enumerate(colors):
             for m, size in enumerate(('090', '095')):
                 stock['P' + str(n) + str(m)] = {'option_name_original': ['색상', '사이즈'], 'option_value_orginal': [color, size], 'option_price': 249000}
-        page = ('<html><head><meta property="og:image" content="https://theredface.com/web/product/big/main.jpg">'
+        page = (f'<html><head><meta property="og:image" content="{main_url}">'
                 '<meta property="product:price:amount" content="249000"></head><body>'
                 "<script>var product_name = '루미 구스 헤비 다운 우먼 재킷 REWFJKWBF560'; var option_stock_data = '"
                 + json.dumps(stock, ensure_ascii=False).replace('"', '\\"') + "';</script>"
                 '<div class="xans-product-addimage"><img src="//theredface.com/web/product/extra/small/ex1.jpg"></div>'
                 '<ul option_title="색상">' + ''.join('<li option_value="' + c + '" link_image=""></li>' for c in colors) + '</ul>'
-                '<div id="prdDetail"><img ec-data-src="https://theredface.diskn.com/Online/26FW/page_1/REWFJKWBF560.jpg"></div></body></html>')
+                f'<div id="prdDetail"><img ec-data-src="{detail_url}"></div></body></html>')
         routes = {
             'https://theredface.com/product/search.html?keyword=REWFJKWBF560':
                 '<ul class="prdList"><li><a href="/product/rewfjkwbf560/4413/category/1/display/1/">루미 재킷 REWFJKWBF560</a></li></ul>',
             'https://theredface.com/product/rewfjkwbf560/4413/category/1/display/1/': page,
-            'https://theredface.com/web/product/big/main.jpg': product_shot(gallery[0]),
+            main_url: product_shot(gallery[0]),
             'https://theredface.com/web/product/extra/big/ex1.jpg': product_shot(gallery[1]),
-            'https://theredface.diskn.com/Online/26FW/page_1/REWFJKWBF560.jpg': detail or strip(),
+            detail_url: detail or strip(),
         }
 
         def request(ctx, url, limit=0, optional=False, site_only=True, timeout=25):
@@ -181,6 +184,45 @@ class RedfaceOcrRecommend(unittest.TestCase):
                     else:
                         self.assertNotIn('cw', query)
                     self.assertIn('theredface.diskn.com', row['상세페이지 HTML'])
+
+    def test_overlong_gallery_and_detail_urls_never_reach_review_rows(self):
+        long_name = 'a' * 175 + '.jpg'
+        for brand in ('redface_official_crop', 'redface_official_ocr'):
+            with self.subTest(brand=brand):
+                rows, failures, error = self.run_crawl(
+                    lambda *_: {}, brand=brand, gallery=(BLACK, BLACK),
+                    main_url='https://theredface.com/web/product/big/' + long_name,
+                    detail_url='https://theredface.diskn.com/' + long_name)
+                self.assertIsNone(error, (error, failures))
+                self.assertEqual(len(rows), 1)  # Identical photo with a shorter source URL survives.
+                self.assertIn('/extra/big/ex1.jpg', rows[0]['대표이미지'])
+                self.assertLessEqual(len(rows[0]['_unmapped']['image_url']), 200)
+                self.assertNotIn(long_name, rows[0]['_unmapped']['shared_detail_html'])
+                self.assertNotIn(long_name, rows[0]['상세페이지 HTML'])
+
+    def test_all_urls_over_limit_produce_no_rows(self):
+        with patch.dict('os.environ', {'CRAWLER_HUB_CROP_ENDPOINT': 'https://example.com/' + 'a'*195}):
+            for brand in ('redface_official_crop', 'redface_official_ocr'):
+                with self.subTest(brand=brand):
+                    rows, failures, error = self.run_crawl(lambda *_: {}, brand=brand)
+                    self.assertIsNotNone(error)
+                    self.assertTrue(any('200자' in reason for reason in failures))
+                    self.assertEqual(rows, [])
+
+    def test_exact_limit_and_rejected_cut_do_not_reserve_the_digest(self):
+        from local_images import crop_url
+        image = Image.new('RGB', (600, 600), 'white')
+        image.info['source_format'] = 'JPEG'
+        base = 'https://img.example.com/a.jpg?key='
+        limit_source = base + 'x' * (200 - len(crop_url(base, source_format='JPEG')))
+        for brand in ('redface_official_crop', 'redface_official_ocr'):
+            with self.subTest(brand=brand):
+                module = load(brand)
+                seen, ctx = set(), Mock()
+                self.assertIsNone(module.cut_url(ctx, limit_source+'x', image, None, seen))
+                self.assertFalse(seen)
+                self.assertIn('201자', ctx.log.call_args.args[0])
+                self.assertEqual(len(module.cut_url(ctx, limit_source, image, None, seen)), 200)
 
     def test_no_ocr_means_manual(self):
         rows, failures, error = self.run_crawl(lambda ctx, tiles, work: {})
