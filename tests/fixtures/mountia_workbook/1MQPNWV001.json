@@ -1,0 +1,118 @@
+{
+  "html": "<div class=\"productview\">\n<div class=\"container\">\n<div class=\"row title\">\n<div class=\"col-md-12\">\n<div class=\"text_01\">\n\t\t\t\t\t\t\t\t누클리본딩팬츠#7\n\t\t\t\t\t\t\t</div>\n<div class=\"text_02\">\n\t\t\t\t\t\t\t\t₩ 118,000\n\t\t\t\t\t\t\t</div>\n</div>\n\n</div>\n<div class=\"row img\">\n<div class=\"col-md-6\">\n<div class=\"\">\n<img src=\"https://picweb.blackyak.com/workbook/2026_MQ/1MQPNWV001_BK/1MQPNWV001_BK_WMain_view_860_FRONT.jpg\" style=\"max-width: 100%;\"/>\n</div>\n</div>\n<div class=\"col-md-6\">\n<div class=\"\">\n<img src=\"https://picweb.blackyak.com/workbook/2026_MQ/1MQPNWV001_BK/1MQPNWV001_BK_WMain_view_860_BACK.jpg\" style=\"max-width: 100%;\"/>\n</div>\n</div>\n</div>\n<div class=\"row\" style=\"margin-bottom: 50px;\">\n<div class=\"col-md-12\" style=\"font-size: 17px;font-weight: 400;color: #000;margin-bottom: 25px;text-align:center;\">\n\t\t\t\t\t\t\tBLACK(BK)\n\t\t\t\t\t\t\t\n\t\t\t\t\t\t</div>\n</div>\n<div class=\"row img\" style=\"margin-bottom: 50px;\">\n<div class=\"col-md-12\">\n<div class=\"img_02\">\n<ul>\n<li>\n<img src=\"https://picweb.blackyak.com/workbook/2026_MQ/1MQPNWV001_CH/1MQPNWV001_CH_WMain_view_860_FRONT.jpg\" style=\"max-width: 100%;\"/>\n<div class=\"clname\">\n\t\t\t\t\t\t\t\t\t\t\tCHARCOAL(CH)\n\t\t\t\t\t\t\t\t\t\t</div>\n</li>\n<li>\n<img src=\"https://picweb.blackyak.com/workbook/2026_MQ/1MQPNWV001_DN/1MQPNWV001_DN_WMain_view_860_FRONT.jpg\" style=\"max-width: 100%;\"/>\n<div class=\"clname\">\n\t\t\t\t\t\t\t\t\t\t\tD/BROWN(DN)\n\t\t\t\t\t\t\t\t\t\t</div>\n</li>\n<li>\n<img src=\"https://picweb.blackyak.com/workbook/2026_MQ/1MQPNWV001_NA/1MQPNWV001_NA_WMain_view_860_FRONT.jpg\" style=\"max-width: 100%;\"/>\n<div class=\"clname\">\n\t\t\t\t\t\t\t\t\t\t\tNAVY(NA)\n\t\t\t\t\t\t\t\t\t\t</div>\n</li>\n</ul>\n</div>\n</div>\n</div>\n<div class=\"row info\">\n<div class=\"col-md-6\">\n<div class=\"info_1\">\n<div class=\"tb\"><div class=\"tbs\">\n\t\t\t\t\t\t\t\t\t제품코드 : 1MQPNWV001 <br/>\n\t\t\t\t\t\t\t\t\t제품분류 : 의류, 바지, 겨울, 남성, BA : 베이시스 <br/>\n\t\t\t\t\t\t\t\t\t사이즈 : 076,081,084,086,091,096,101 <br/>\n</div></div>\n</div>\n</div>\n<div class=\"col-md-6\">\n<div class=\"info_2\">\n<div class=\"tb\"><div class=\"tbs\">\n\t\t\t\t\t\t\t\t\t컬러 : BK,CH,DN,NA  <br/>\n\t\t\t\t\t\t\t\t\t겉감 : 폴리에스터 91%, 겉감 : 폴리우레탄 9%, 겉감(이면) : 폴리에스터 100%, 안감 : 폴리에스터 100%  <br/>\n</div></div>\n</div>\n</div>\n</div>\n<div class=\"row info_script\">\n<div class=\"col-md-2\">\n<div class=\"info_script_1 forpc\">\n<div class=\"tb\"><div class=\"tbs\">\n<div class=\"info_script_1_box\">\n<div class=\"tb\"><div class=\"tbs\" style=\"text-align:center;\">\n\t\t\t\t\t\t\t\t\t\t제품<br/>설명\n\t\t\t\t\t\t\t\t\t\t</div></div>\n</div>\n</div></div>\n</div>\n<div class=\"info_script_3 formobile\">\n<span>제품 설명</span>\n</div>\n</div>\n<div class=\"col-md-10\">\n<div class=\"info_script_2\">공식 제품 설명 예시</div>\n</div>\n</div>\n<div class=\"row info_tech\">\n<div class=\"col-md-2\">\n</div>\n<div class=\"col-md-10\">\n<div class=\"row\">\n</div>\n</div>\n</div>\n<div class=\"row info_sales\">\n<div class=\"col-md-2\">\n<div class=\"info_sales_1 forpc\">\n<div class=\"tb\"><div class=\"tbs\">\n<div class=\"info_sales_1_box\">\n<div class=\"tb\"><div class=\"tbs\" style=\"text-align:center;\">\n\t\t\t\t\t\t\t\t\t\t세일즈<br/>포인트\n\t\t\t\t\t\t\t\t\t\t</div></div>\n</div>\n</div></div>\n</div>\n<div class=\"info_sales_3 formobile\">\n<span>세일즈 포인트</span>\n</div>\n</div>\n<div class=\"col-md-10\">\n<div class=\"info_sales_2\">공식 세일즈 포인트 예시</div>\n</div>\n</div>\n<div class=\"row info_size\">\n<div class=\"col-md-12\">\n<div class=\"info_size_1\">\n</div>\n</div>\n</div>\n</div>\n</div>",
+  "url": "https://digitalworkbook.mountia.com/productview/?GRP_NM=&CLTH_KIND_CD=&SESN_NM=&SEX_CD=&listsort=&sKeyword=1MQPNWV001&PLAN_YEAR_NM=&PROD_LINE_NM=&pagepath=search&iPage=1&PROD_CD=1MQPNWV001",
+  "files": [
+    {
+      "name": "누클리본딩팬츠#7_CH_D1_860.jpg",
+      "source_name": "1MQPNWV001_CH_WDetail_view_860_D1.jpg"
+    },
+    {
+      "name": "누클리본딩팬츠#7_CH_D2_860.jpg",
+      "source_name": "1MQPNWV001_CH_WDetail_view_860_D2.jpg"
+    },
+    {
+      "name": "누클리본딩팬츠#7_CH_D3_860.jpg",
+      "source_name": "1MQPNWV001_CH_WDetail_view_860_D3.jpg"
+    },
+    {
+      "name": "누클리본딩팬츠#7_CH_D4_860.jpg",
+      "source_name": "1MQPNWV001_CH_WDetail_view_860_D4.jpg"
+    },
+    {
+      "name": "누클리본딩팬츠#7_CH_D5_860.jpg",
+      "source_name": "1MQPNWV001_CH_WDetail_view_860_D5.jpg"
+    },
+    {
+      "name": "누클리본딩팬츠#7_CH_F_860.jpg",
+      "source_name": "1MQPNWV001_CH_WMain_view_860_FRONT.jpg"
+    },
+    {
+      "name": "누클리본딩팬츠#7_CH_R_860.jpg",
+      "source_name": "1MQPNWV001_CH_WMain_view_860_BACK.jpg"
+    },
+    {
+      "name": "누클리본딩팬츠#7_DN_D1_860.jpg",
+      "source_name": "1MQPNWV001_DN_WDetail_view_860_D1.jpg"
+    },
+    {
+      "name": "누클리본딩팬츠#7_DN_D2_860.jpg",
+      "source_name": "1MQPNWV001_DN_WDetail_view_860_D2.jpg"
+    },
+    {
+      "name": "누클리본딩팬츠#7_DN_D3_860.jpg",
+      "source_name": "1MQPNWV001_DN_WDetail_view_860_D3.jpg"
+    },
+    {
+      "name": "누클리본딩팬츠#7_DN_D4_860.jpg",
+      "source_name": "1MQPNWV001_DN_WDetail_view_860_D4.jpg"
+    },
+    {
+      "name": "누클리본딩팬츠#7_DN_D5_860.jpg",
+      "source_name": "1MQPNWV001_DN_WDetail_view_860_D5.jpg"
+    },
+    {
+      "name": "누클리본딩팬츠#7_DN_F_860.jpg",
+      "source_name": "1MQPNWV001_DN_WMain_view_860_FRONT.jpg"
+    },
+    {
+      "name": "누클리본딩팬츠#7_DN_R_860.jpg",
+      "source_name": "1MQPNWV001_DN_WMain_view_860_BACK.jpg"
+    },
+    {
+      "name": "누클리본딩팬츠#7_BK_D1_860.jpg",
+      "source_name": "1MQPNWV001_BK_WDetail_view_860_D1.jpg"
+    },
+    {
+      "name": "누클리본딩팬츠#7_BK_D2_860.jpg",
+      "source_name": "1MQPNWV001_BK_WDetail_view_860_D2.jpg"
+    },
+    {
+      "name": "누클리본딩팬츠#7_BK_D3_860.jpg",
+      "source_name": "1MQPNWV001_BK_WDetail_view_860_D3.jpg"
+    },
+    {
+      "name": "누클리본딩팬츠#7_BK_D4_860.jpg",
+      "source_name": "1MQPNWV001_BK_WDetail_view_860_D4.jpg"
+    },
+    {
+      "name": "누클리본딩팬츠#7_BK_D5_860.jpg",
+      "source_name": "1MQPNWV001_BK_WDetail_view_860_D5.jpg"
+    },
+    {
+      "name": "누클리본딩팬츠#7_BK_F_860.jpg",
+      "source_name": "1MQPNWV001_BK_WMain_view_860_FRONT.jpg"
+    },
+    {
+      "name": "누클리본딩팬츠#7_BK_R_860.jpg",
+      "source_name": "1MQPNWV001_BK_WMain_view_860_BACK.jpg"
+    },
+    {
+      "name": "누클리본딩팬츠#7_NA_D1_860.jpg",
+      "source_name": "1MQPNWV001_NA_WDetail_view_860_D1.jpg"
+    },
+    {
+      "name": "누클리본딩팬츠#7_NA_D2_860.jpg",
+      "source_name": "1MQPNWV001_NA_WDetail_view_860_D2.jpg"
+    },
+    {
+      "name": "누클리본딩팬츠#7_NA_D3_860.jpg",
+      "source_name": "1MQPNWV001_NA_WDetail_view_860_D3.jpg"
+    },
+    {
+      "name": "누클리본딩팬츠#7_NA_D4_860.jpg",
+      "source_name": "1MQPNWV001_NA_WDetail_view_860_D4.jpg"
+    },
+    {
+      "name": "누클리본딩팬츠#7_NA_D5_860.jpg",
+      "source_name": "1MQPNWV001_NA_WDetail_view_860_D5.jpg"
+    },
+    {
+      "name": "누클리본딩팬츠#7_NA_F_860.jpg",
+      "source_name": "1MQPNWV001_NA_WMain_view_860_FRONT.jpg"
+    },
+    {
+      "name": "누클리본딩팬츠#7_NA_R_860.jpg",
+      "source_name": "1MQPNWV001_NA_WMain_view_860_BACK.jpg"
+    }
+  ]
+}

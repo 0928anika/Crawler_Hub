@@ -2,30 +2,38 @@ PORTAL_API_VERSION = 1
 
 import hashlib
 import html
+import json
+import os
 import re
 import sys
+import tempfile
 import time
 from concurrent.futures import ThreadPoolExecutor
+from http.cookiejar import CookieJar
+from pathlib import Path
 from urllib.parse import urljoin, urlsplit, parse_qs, urlencode
-from urllib.request import Request, build_opener
+from urllib.request import Request, build_opener, HTTPCookieProcessor
 from bs4 import BeautifulSoup, NavigableString
 from crawler_rules import check_public_image, validate_gallery_image, gallery_slots, clean_product_name
 
 SITE = 'https://www.byn.kr'
 BRAND_PATH = 'mountia'
-REVISION = '2026-12-11-mountia-3'
+REVISION = '2026-12-11-mountia-4'
 POLICY = dict(checked_on='2026-11-10',source='https://marketplace.coupang.com/mba/listing',min_side=500,max_bytes=10000000,formats=['JPEG','PNG','WEBP'],max_aspect=1.8)
 # 블랙야크 공식 어댑터(byn.kr 공통 구조)를 마운티아 브랜드관(hta_brand=mountia)에 적용. 사용자 단독 마운티아 크롤러와 같은 선택자.
 # 원본 상품 고시는 텍스트, 숨겨진 사이즈 가이드는 HTML 표로 이미 제공된다.
 # 2026-11-20 사용자 단독 크롤러 반영: 마운티아 상품명에는 품번이 없어 사이트 검색이 0건인 경우가 많다
 # → 검색 0건이면 마운티아 카테고리 목록(신상·남성·여성·신발·용품·이월)의 썸네일 파일명
-#   (…/1MQTSWV010_DV_WMain_list_275_FRONT.jpg)으로 '품번+색상 → 상품번호(pno)' 색인을 만들어 찾는다(작업 프로세스 안 12시간 재사용).
+#   (…/1MQTSWV010_DV_WMain_list_275_FRONT.jpg)으로 '품번+색상 → 상품번호(pno)' 색인을 만들어 찾는다.
+#   품번마다 별도 프로세스로 실행되므로 확인한 공개 색인은 작업 출력 폴더에서도 12시간 재사용한다.
 INDEX_CATEGORIES = {'신상': '2011', '남성': '1584', '여성': '1697', '신발': '1715', '용품': '1457', '이월': '1724'}
 INDEX_MAX_PAGES = 200
 INDEX_TTL = 12 * 3600
 INDEX_WAIT = .6
 THUMB_CODE = re.compile(r'/([0-9A-Z]{6,})_([0-9A-Z]{2,3})_(?:WMain|WDetail|fMall\d*)_', re.I)
-_INDEX = dict(ts=0.0, items={})
+_INDEX = dict(ts=0.0, items={}, pending={}, errors=[])
+_OPENER = None
+_SESSION_READY = False
 
 
 def parse(source):
@@ -126,48 +134,139 @@ def list_items(doc):
     return out
 
 
-def build_index(ctx):
-    if _INDEX['items'] and time.time() - _INDEX['ts'] < INDEX_TTL:
+def index_cache_path(ctx):
+    folder = getattr(ctx, 'output_dir', None)
+    return Path(folder) / 'mountia-public-index.json' if isinstance(folder, (str, Path)) else None
+
+
+def load_index(ctx):
+    path = index_cache_path(ctx)
+    if path is None:
+        return False
+    try:
+        if path.stat().st_size > 5_000_000:
+            return False
+        data = json.loads(path.read_text('utf-8'))
+        age = time.time() - data['ts']
+        items = data['items']
+        if data['version'] != REVISION or data['site'] != SITE or not 0 <= age < INDEX_TTL or not isinstance(items, dict) or not items:
+            return False
+        for full, pnos in items.items():
+            if not re.fullmatch(r'[A-Z0-9]{12}', full) or not isinstance(pnos, list) or not 1 <= len(pnos) <= 100:
+                return False
+            if any(not isinstance(pno, str) or not re.fullmatch(r'[A-F0-9]{32}', pno) for pno in pnos):
+                return False
+        pending = data['pending']
+        if not isinstance(pending, dict) or any(number not in INDEX_CATEGORIES.values() or not isinstance(page, int) or not 1 <= page <= INDEX_MAX_PAGES for number, page in pending.items()):
+            return False
+        _INDEX.update(ts=data['ts'], items=items, pending=pending, errors=[])
+        ctx.log('같은 작업에서 확인한 마운티아 공개 품번 색인 재사용', 'INFO')
+        return True
+    except (OSError, ValueError, KeyError, TypeError):
+        return False
+
+
+def save_index(ctx):
+    path = index_cache_path(ctx)
+    if path is None or not _INDEX['items']:
+        return
+    temporary = None
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with tempfile.NamedTemporaryFile(mode='w', encoding='utf-8', dir=path.parent, prefix=path.name+'.', suffix='.tmp', delete=False) as handle:
+            temporary = Path(handle.name)
+            json.dump(dict(version=REVISION, site=SITE, ts=_INDEX['ts'], items=_INDEX['items'], pending=_INDEX['pending']), handle)
+        os.replace(temporary, path)
+    except OSError as exc:
+        ctx.log('공개 품번 색인 저장 생략: '+str(exc), 'WARNING')
+    finally:
+        if temporary is not None:
+            temporary.unlink(missing_ok=True)
+
+
+def has_later_page(doc, final, number, page):
+    for anchor in doc.select('#paging_box a[href]'):
+        url = urljoin(final, anchor['href'])
+        params = parse_qs(urlsplit(url).query)
+        value = params.get('page', [''])[0]
+        if official(url) and urlsplit(url).path.endswith('/shop/big_section.php') and params.get('cno1') == [number] and value.isdigit() and int(value) > page:
+            return True
+    return False
+
+
+def index_matches(full, code):
+    return full == code or (len(code) == 10 and len(full) == 12 and full.startswith(code))
+
+
+def build_index(ctx, code=''):
+    fresh = bool(_INDEX['items']) and 0 <= time.time() - _INDEX['ts'] < INDEX_TTL
+    if not fresh and not load_index(ctx):
+        _INDEX.update(ts=time.time(), items={}, pending={number:1 for number in INDEX_CATEGORIES.values()}, errors=[])
+    if (code and any(index_matches(full, code) for full in _INDEX['items'])) or not _INDEX['pending']:
         return _INDEX['items']
-    items = {}
-    ctx.stage('마운티아 품번 색인 만드는 중(카테고리 목록, 처음 한 번)')
+    items = _INDEX['items']
+    errors = _INDEX['errors'] = []
+    ctx.stage('마운티아 공식 목록에서 품번 찾기 · 확인한 페이지는 작업 내 재사용')
     for label, number in INDEX_CATEGORIES.items():
+        if number not in _INDEX['pending']:
+            continue
         before = sum(len(v) for v in items.values())
-        for page in range(1, INDEX_MAX_PAGES + 1):
+        for page in range(_INDEX['pending'][number], INDEX_MAX_PAGES + 1):
             ctx.checkpoint()
             url = SITE + '/shop/big_section.php?' + urlencode(dict(page=page, hta_brand=BRAND_PATH, cno1=number, sort=1))
             try:
-                source, _ = fetch(ctx, url)
+                source, final = fetch(ctx, url)
             except Exception as exc:
-                ctx.log('색인 ' + label + ' ' + str(page) + '쪽 조회 실패: ' + str(exc), 'WARNING')
+                message = label + ' ' + str(page) + '쪽 조회 실패: ' + str(exc)
+                errors.append(message)
+                ctx.log('색인 ' + message, 'WARNING')
                 break
             new = 0
-            for pno, style, color in list_items(parse(source)):
+            doc = parse(source)
+            later = has_later_page(doc, final, number, page)
+            for pno, style, color in list_items(doc):
+                if len(style) != 10 or len(color) != 2:
+                    continue
                 bucket = items.setdefault(style + color, [])
                 if pno not in bucket:
                     bucket.append(pno)
                     new += 1
-            if not new:
+            finished = (doc.select_one('#paging_box') is not None and not later) or (not new and not later)
+            if finished:
+                _INDEX['pending'].pop(number)
+            elif page == INDEX_MAX_PAGES:
+                errors.append(label + ': 공식 상품 목록 페이지 안전 한도 초과')
+            else:
+                _INDEX['pending'][number] = page + 1
+            # Only public identifiers and the next unread page are persisted.
+            # Once a matching pno is found, its official color links provide
+            # all variants without scanning unrelated categories first.
+            save_index(ctx)
+            if code and any(index_matches(full, code) for full in items):
+                ctx.log('공식 목록에서 품번 확인: '+code+' / '+label+' '+str(page)+'쪽', 'INFO')
+                return items
+            if finished or page == INDEX_MAX_PAGES:
                 break
             for _ in range(int(INDEX_WAIT * 10)):
                 ctx.checkpoint()
                 time.sleep(.1)
         ctx.log('색인 ' + label + ': 상품 +' + str(sum(len(v) for v in items.values()) - before), 'INFO')
     if not items:
-        raise ValueError('마운티아 카테고리 목록에서 품번 색인을 만들지 못함')
-    _INDEX.update(ts=time.time(), items=items)
+        raise ValueError('[공식 목록 조회 실패] 마운티아 품번 색인을 만들지 못했습니다. 품번 없음이 아닌 접속·목록 조회 오류입니다. / '+' / '.join(errors))
     return items
 
 
 def from_index(ctx, code):
     """품번(10자리)만 → 모든 색상, 품번+색상 → 그 색상. 상세 링크 목록."""
     links = []
-    for full, pnos in build_index(ctx).items():
-        if full == code or (len(code) == 10 and len(full) == 12 and full.startswith(code)):  # 10자리 품번 + 2자리 색상만
+    for full, pnos in build_index(ctx, code).items():
+        if index_matches(full, code):
             for pno in pnos:
                 link = SITE + '/' + BRAND_PATH + '/shop/detail.php?' + urlencode(dict(pno=pno))
                 if link not in links:
                     links.append(link)
+    if not links and _INDEX.get('pending'):
+        raise ValueError('[품번 조회 미완료] 공식 목록 일부를 읽지 못해 품번 없음으로 판정할 수 없습니다: '+code+' / '+' / '.join(_INDEX['errors']))
     return links
 
 
@@ -318,20 +417,31 @@ def detail(ctx,doc,urls,cache):
 
 
 def fetch(ctx, url):
+    global _OPENER, _SESSION_READY
     if not official(url):
         raise ValueError('마운티아 공식 홈페이지 외부 URL')
+    if _OPENER is None:
+        # The brand home sets the public hta_brand/session cookies needed by
+        # category navigation. Recreating an opener per request loses them.
+        _OPENER = build_opener(HTTPCookieProcessor(CookieJar()))
+    home = SITE+'/'+BRAND_PATH+'/'
+    if not _SESSION_READY and url != home:
+        fetch(ctx, home)
     last = None
     for attempt in range(2):
         ctx.checkpoint()
         try:
-            with build_opener().open(Request(url, headers={'User-Agent': 'Mozilla/5.0', 'Accept': '*/*'}), timeout=20) as response:
+            with _OPENER.open(Request(url, headers={'User-Agent': 'Mozilla/5.0', 'Accept': '*/*', 'Referer': home}), timeout=20) as response:
                 final = response.geturl()
                 if not official(final):
                     raise ValueError('공식 홈페이지 외부 이동')
                 data = response.read(8000001)
                 if len(data) > 8000000:
                     raise ValueError('공식 응답 최대 용량 초과')
-                return data.decode(response.headers.get_content_charset() or 'utf-8-sig'), final
+                source = data.decode(response.headers.get_content_charset() or 'utf-8-sig')
+                if url == home:
+                    _SESSION_READY = True
+                return source, final
         except Exception as exc:
             last = exc
             ctx.log('공식 조회 재시도: ' + str(exc), 'WARNING')
