@@ -2,8 +2,9 @@ PORTAL_API_VERSION = 1
 
 from regular_price import collect_regular_price, merge_regular_prices
 
-"""WESTWOOD official product-only strips -> Crawler Hub local JPEG + editable OCR color mapping. Requires Crawler Hub 0.8.3+."""
+"""WESTWOOD official product-only strips -> Crawler Hub crop URLs + editable OCR color mapping."""
 import difflib
+from local_images import candidate_jpeg, crop_url
 import ast
 import hashlib
 import html
@@ -391,7 +392,7 @@ def product_detail_box(image,divider,info_top):
     return (0,divider,image.width,end)
 
 
-def compose_detail(ctx,image,groups,divider,work):
+def detail_regions_for(ctx,image,groups,divider,work):
     headers=[g['header_box'] for g in groups if g.get('header_box')]
     photos=[box for g in groups for box in g['photos']]
     if not headers or not photos:raise CrawlError('색상명과 마지막 상품사진 경계가 없습니다.')
@@ -405,19 +406,32 @@ def compose_detail(ctx,image,groups,divider,work):
         raise CrawlError('선택한 패널에서 PRODUCT INFO와 SIZE 표제를 확인하지 못했습니다.')
     if errors:ctx.log('상세 표제 OCR 미확정: 공식 회색 정보 패널 구조를 기준으로 구성합니다.','WARNING')
     product_details=product_detail_box(image,divider,info[1])
-    parts=[image.crop(box) for box in (gallery,product_details,info)]
-    merged=Image.new('RGB',(image.width,sum(part.height for part in parts)+48),'white')
-    y=0
-    for part in parts:
-        merged.paste(part,(0,y));y+=part.height+24;part.close()
-    return merged,dict(color_gallery=list(gallery),product_details=list(product_details),product_info_size=list(info))
+    regions=dict(color_gallery=list(gallery),product_details=list(product_details),product_info_size=list(info))
+    return regions
+
+
+def detail_html(source, regions):
+    sections = []
+    for box in regions.values():
+        left,top,right,bottom = box
+        strips = []
+        for y in range(top,bottom,3000):
+            url = crop_url(source,(left,y,right,min(y+3000,bottom)))
+            strips.append('<img style="display:block" src="'+html.escape(url,quote=True)+'">')
+        sections.append(''.join(strips))
+    return '<div>' + '<div style="height:24px"></div>'.join(sections) + '</div>'
 
 
 def crawl(ctx):
+    with tempfile.TemporaryDirectory(prefix='westwood-ocr-') as folder:
+        crawl_product(ctx, Path(folder))
+
+
+def crawl_product(ctx, work):
     code=str(ctx.product_code).strip().upper()
     if not re.fullmatch(r'[A-Z0-9]{7,20}',code):raise CrawlError('기본 품번을 입력하세요. 예: WO3MTJW211')
     if not (ctx.enabled('main_image') or ctx.enabled('additional_images')):
-        raise CrawlError('이미지 저장 유형은 대표이미지 또는 추가이미지 선택이 필요합니다.')
+        raise CrawlError('이미지 크롭에는 대표이미지 또는 추가이미지 선택이 필요합니다.')
     ctx.stage('웨스트우드 공식 상품 검색')
     products=[];failures=[]
     try:links=find_products(ctx,code)
@@ -443,8 +457,7 @@ def crawl(ctx):
         re.sub(r'-S(?=\.(?:jpg|jpeg|png)$)','',u,flags=re.I)
         for u in declared if re.search(r'-S\.(?:jpg|jpeg|png)$',urlsplit(u).path,re.I)
     ])
-    saved=[];detail_sources=[];seen_strips=set();seen_cuts=set();detail_errors=[];detail_image_path=None;detail_regions=None;detail_source=''
-    work=Path(ctx.output_dir)/'_westwood_ocr'/str(ctx.task_id)
+    saved=[];detail_sources=[];seen_strips=set();seen_cuts=set();detail_errors=[];detail_markup=None;detail_regions=None;detail_source=''
     for source_index,source in enumerate(candidates):
         ctx.checkpoint();ctx.stage('모델컷 제외 제품 통이미지 확인 · 개별 컷/OCR')
         image=None
@@ -473,18 +486,19 @@ def crawl(ctx):
                         # or prevent its independent, full-width detail composition.
                         ctx.log('대표/추가이미지 후보만 제외: '+str(exc),'INFO')
                         continue
-                    try:path=ctx.save_image(canvas)
+                    try:
+                        digest=hashlib.sha256(candidate_jpeg(canvas)).digest()
+                        url=crop_url(source,box,square=canvas.width)
                     finally:canvas.close()
-                    if path.name in seen_cuts:continue
-                    seen_cuts.add(path.name)
-                    saved.append(dict(path=path,mapped=mapped,evidence=evidence,ocr_text=group.get('header_text',''),source=source,box=box))
-                    ctx.log('개별 컷 저장 · '+(mapped['color_name']+' ('+mapped['color_code']+')' if mapped else '색상 미확정 · 웹에서 선택'),'SUCCESS' if mapped else 'INFO')
-            if ctx.enabled('detail_page') and detail_image_path is None:
-                merged,detail_regions=compose_detail(ctx,image,groups,divider,work/('strip_'+str(source_index)))
-                try:detail_image_path=ctx.save_detail_image(merged,source_metadata=SOURCE_NOTICE+'\nSource: '+source)
-                finally:merged.close()
+                    if digest in seen_cuts:continue
+                    seen_cuts.add(digest)
+                    saved.append(dict(url=url,mapped=mapped,evidence=evidence,ocr_text=group.get('header_text',''),source=source,box=box))
+                    ctx.log('개별 컷 URL 생성 · '+(mapped['color_name']+' ('+mapped['color_code']+')' if mapped else '색상 미확정 · 웹에서 선택'),'SUCCESS' if mapped else 'INFO')
+            if ctx.enabled('detail_page') and detail_markup is None:
+                detail_regions=detail_regions_for(ctx,image,groups,divider,work/('strip_'+str(source_index)))
+                detail_markup=detail_html(source,detail_regions)
                 detail_source=source
-                ctx.log('공통 상세이미지 저장: 색상명/상품사진 → 제품 세부이미지 → PRODUCT INFO/SIZE','SUCCESS')
+                ctx.log('공통 상세 URL 생성: 색상명/상품사진 → 제품 세부이미지 → PRODUCT INFO/SIZE','SUCCESS')
         except (CrawlError,OSError,ValueError) as exc:
             detail_errors.append(str(exc));ctx.log(source+' 제외: '+str(exc),'WARNING')
         finally:
@@ -492,8 +506,8 @@ def crawl(ctx):
     if not saved:
         ctx.fail_item('모델컷 제외 조건과 이미지 규격을 통과한 개별 상품 컷이 없습니다.')
         raise CrawlError('No individual product cuts')
-    if ctx.enabled('detail_page') and detail_image_path is None:
-        reason='공통 상세이미지 생성/저장 실패: '+(' / '.join(detail_errors[-3:]) or '상세 결과 없음')
+    if ctx.enabled('detail_page') and detail_markup is None:
+        reason='공통 상세 HTML 생성 실패: '+(' / '.join(detail_errors[-3:]) or '상세 결과 없음')
         ctx.fail_item(reason);raise CrawlError(reason)
     common={}
     for field in ('size','price','regular_price','category'):
@@ -509,8 +523,10 @@ def crawl(ctx):
         record['OCR 텍스트']=item['ocr_text'];record['크롭 원본 이미지']=item['source']
         record['크롭 좌표']=json.dumps(item['box'],ensure_ascii=False)
         if ctx.enabled('detail_page'):
+            record['detail_page']=detail_markup
             record['상세 원본 이미지']=detail_source;record['상세 영역 좌표']=json.dumps(detail_regions,ensure_ascii=False)
             record['원본 권리안내']=SOURCE_NOTICE
-        ctx.emit_local_image(record,colors,item['path'],mapped_color=item['mapped'],mapping_evidence=item['evidence'],detail_image_path=detail_image_path)
+        ctx.emit_unmapped(record,colors,item['url'],detail_markup or '',mapped_color=item['mapped'],
+                          mapping_evidence=item['evidence'],review_required=False)
     if failures:ctx.fail_item('일부 공식 상품 링크 수집 실패: '+' / '.join(failures))
     ctx.log(code+': '+str(len(saved))+'개 제품 컷을 허브에 전달했습니다. OCR 결과는 웹에서 확인·수정하세요.','SUCCESS')

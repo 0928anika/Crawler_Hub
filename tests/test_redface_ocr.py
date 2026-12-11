@@ -9,6 +9,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from urllib.parse import parse_qs, urlsplit
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from test_oberon_brands import ALL, ROOT, CrawlContext, load  # noqa: E402
@@ -81,8 +82,8 @@ MASK = {221 + 20: '아이스 멜란 마스크', 151 + 20: '네이비(NA)', 161 +
 
 
 class RedfaceOcrRecommend(unittest.TestCase):
-    def run_crawl(self, ocr, selected=ALL, colors=('블랙', '그레이', '아이보리'), detail=None, gallery=(BLACK, IVORY)):
-        module = load('redface_official_ocr')
+    def run_crawl(self, ocr, selected=ALL, colors=('블랙', '그레이', '아이보리'), detail=None, gallery=(BLACK, IVORY), brand='redface_official_ocr'):
+        module = load(brand)
         module.ocr_tiles = ocr
         stock = {}
         for n, color in enumerate(colors):
@@ -113,7 +114,7 @@ class RedfaceOcrRecommend(unittest.TestCase):
             value = routes[url]
             return value if isinstance(value, bytes) else value.encode()
         module.request = request
-        meta = json.loads((ROOT / 'brands' / 'redface_official_ocr.json').read_text(encoding='utf-8'))
+        meta = json.loads((ROOT / 'brands' / (brand + '.json')).read_text(encoding='utf-8'))
         events, error = [], None
         with tempfile.TemporaryDirectory() as folder:
             ctx = CrawlContext('unused', Path(folder) / 'result.xlsx', 0, selected, meta['output_headers'], lambda: None,
@@ -122,6 +123,7 @@ class RedfaceOcrRecommend(unittest.TestCase):
             try:
                 module.crawl(ctx)
                 ctx.finish()
+                self.assertFalse(list(Path(folder).rglob('*.jpg')))
             except Exception as exc:
                 error = exc
         rows = [d for k, d in events if k == 'row' and not d.get('header')]
@@ -158,6 +160,27 @@ class RedfaceOcrRecommend(unittest.TestCase):
         picks = [self.chosen(r) for r in rows]
         self.assertEqual(picks[0], '블랙')
         self.assertEqual(picks[1:], [None] * 4)             # 1위가 글자 없는 스와치 → 아이보리로 추측하지 않음
+
+    def test_url_outputs_match_the_source_regions_with_only_additional_images(self):
+        for brand in ('redface_official_crop', 'redface_official_ocr'):
+            with self.subTest(brand=brand):
+                rows, failures, error = self.run_crawl(lambda *_: {}, selected=['additional_images', 'detail_page'], brand=brand)
+                self.assertIsNone(error, (error, failures))
+                self.assertTrue(any(row['크롭 좌표'] for row in rows))
+                self.assertTrue(any(not row['크롭 좌표'] for row in rows))
+                for row in rows:
+                    url = row['추가이미지']
+                    self.assertEqual(row['_unmapped']['image_url'], url)
+                    self.assertNotIn('asset_path', row['_unmapped'])
+                    self.assertEqual(urlsplit(url).hostname, 'wsrv.nl')
+                    query = parse_qs(urlsplit(url).query)
+                    self.assertEqual(query['url'], [row['크롭 원본 이미지']])
+                    if row['크롭 좌표']:
+                        l, t, r, b = json.loads(row['크롭 좌표'])
+                        self.assertEqual([int(query[k][0]) for k in ('cx', 'cy', 'cw', 'ch')], [l, t, r-l, b-t])
+                    else:
+                        self.assertNotIn('cw', query)
+                    self.assertIn('theredface.diskn.com', row['상세페이지 HTML'])
 
     def test_no_ocr_means_manual(self):
         rows, failures, error = self.run_crawl(lambda ctx, tiles, work: {})

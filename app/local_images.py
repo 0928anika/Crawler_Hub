@@ -6,7 +6,7 @@ import re
 import shutil
 import uuid
 from pathlib import Path
-from urllib.parse import quote
+from urllib.parse import quote, urlencode, urlsplit
 from PIL import Image, ImageOps
 
 
@@ -41,8 +41,7 @@ def preview_url(job,relative):
     return '/api/jobs/'+job.id+'/image?path='+quote(relative,safe='')
 
 
-def save_candidate(root,source,task_id,crop=None,detail=False,metadata=''):
-    root=Path(root).resolve()
+def candidate_jpeg(source,crop=None,detail=False,metadata=''):
     if isinstance(source,Image.Image):image=source.copy()
     else:
         with Image.open(io.BytesIO(source) if isinstance(source,(bytes,bytearray)) else fs_path(source)) as opened:
@@ -60,19 +59,41 @@ def save_candidate(root,source,task_id,crop=None,detail=False,metadata=''):
         rgba=image.convert('RGBA');rgb=Image.new('RGB',rgba.size,'white');rgb.paste(rgba,mask=rgba.getchannel('A'));rgba.close()
         output=io.BytesIO();rgb.save(output,'JPEG',quality=95,optimize=True,**({'comment':str(metadata).encode('utf-8')} if metadata else {}));rgb.close();data=output.getvalue()
         if len(data)>10_000_000:raise ValueError('저장할 JPEG 파일이 10MB를 초과합니다.')
-        relative=str(int(task_id))+'/'+hashlib.sha256(data).hexdigest()+'.jpg'
-        target=inside(root,relative);fs_path(target.parent).mkdir(parents=True,exist_ok=True)
-        if not fs_path(target).exists():
-            # Keep the temporary leaf short: AppContainer redirects can add a
-            # long prefix even when the visible job path looks short.
-            temp=target.parent/('.w-'+uuid.uuid4().hex+'.tmp')
-            try:
-                with fs_path(temp).open('xb') as handle:
-                    handle.write(data);handle.flush();os.fsync(handle.fileno())
-                fs_path(temp).replace(fs_path(target))
-            finally:fs_path(temp).unlink(missing_ok=True)
-        return target
+        return data
     finally:image.close()
+
+
+def crop_url(source, box=None, *, square=None):
+    parsed = urlsplit(source)
+    if parsed.scheme not in ('https','http') or not parsed.hostname or parsed.username or parsed.password:
+        raise ValueError('공개 원본 이미지 URL이 필요합니다.')
+    params = {'url':source, 'output':'jpg', 'q':95, 'bg':'white'}
+    if box is not None:
+        left,top,right,bottom = box
+        if min(left,top)<0 or right<=left or bottom<=top:
+            raise ValueError('원본 이미지의 크롭 좌표가 올바르지 않습니다.')
+        params.update(cx=left,cy=top,cw=right-left,ch=bottom-top)
+    if square:
+        params.update(precrop=1,w=square,h=square,fit='contain',we=1,cbg='white')
+    endpoint = os.environ.get('CRAWLER_HUB_CROP_ENDPOINT') or 'https://wsrv.nl/'
+    return endpoint.rstrip('?') + '?' + urlencode(params)
+
+
+def save_candidate(root,source,task_id,crop=None,detail=False,metadata=''):
+    root=Path(root).resolve()
+    data=candidate_jpeg(source,crop,detail,metadata)
+    relative=str(int(task_id))+'/'+hashlib.sha256(data).hexdigest()+'.jpg'
+    target=inside(root,relative);fs_path(target.parent).mkdir(parents=True,exist_ok=True)
+    if not fs_path(target).exists():
+        # Keep the temporary leaf short: AppContainer redirects can add a
+        # long prefix even when the visible job path looks short.
+        temp=target.parent/('.w-'+uuid.uuid4().hex+'.tmp')
+        try:
+            with fs_path(temp).open('xb') as handle:
+                handle.write(data);handle.flush();os.fsync(handle.fileno())
+            fs_path(temp).replace(fs_path(target))
+        finally:fs_path(temp).unlink(missing_ok=True)
+    return target
 
 
 def validate_saved(path,detail=False):

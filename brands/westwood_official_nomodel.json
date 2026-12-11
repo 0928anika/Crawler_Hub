@@ -6,7 +6,8 @@
   "script": "westwood_official_nomodel.py",
   "execution_level": 1,
   "mapping_mode": "manual",
-  "image_mode": "local",
+  "image_mode": "url",
+  "additional_only_from_first": true,
   "additional_image_count": 5,
   "image_color_mapping": "manual",
   "official_color_codes": true,
@@ -52,7 +53,7 @@
     "main_image": {
       "supported": true,
       "status": "conditional",
-      "reason": "제품 전용 통이미지 상단에서 개별 컷을 잘라 로컬 JPEG 저장. OCR 매핑은 웹에서 확인/수정합니다."
+      "reason": "제품 전용 통이미지 상단에서 개별 컷을 잘라 원본 좌표 기반 크롭 URL 출력. OCR 매핑은 웹에서 확인/수정합니다."
     },
     "additional_images": {
       "supported": true,
@@ -62,7 +63,7 @@
     "detail_page": {
       "supported": true,
       "status": "conditional",
-      "reason": "색상명·상품사진 → 제품 세부이미지 → PRODUCT INFO·SIZE를 원본 순서대로 합친 공통 JPEG. 품번.jpg로 저장하며 모든 색상 행에 동일한 파일명을 출력합니다."
+      "reason": "색상명·상품사진 → 제품 세부이미지 → PRODUCT INFO·SIZE를 원본 순서대로 합친 공통 상세 HTML. 모든 색상 행에 동일한 크롭 URL 조합을 출력합니다."
     },
     "regular_price": {
       "supported": true,
@@ -84,14 +85,14 @@
       "품번"
     ],
     "notes": "Windows OCR의 색상 인식 결과를 웹에서 확인·수정하세요. OCR 사용 불가/인식 불확실 시 수동 매핑으로 유지합니다.",
-    "method": "공식 품번 검색 → 실제 선언된 상세 파일명 확인 → -D 제품 전용 원본/구형 원본 구조 검사 → 모델컷 -SP/-SS/-S 제외 → 색상 제목 OCR 및 개별 컷 저장",
+    "method": "공식 품번 검색 → 실제 선언된 상세 파일명 확인 → -D 제품 전용 원본/구형 원본 구조 검사 → 모델컷 -SP/-SS/-S 제외 → 색상 제목 OCR 및 개별 컷 URL 생성",
     "invalid_examples": [
       "공백",
       "WO3MTJW211_1B"
     ],
     "validation_note": "형식 검사이며 상품 존재 및 모델 미포함 제품 전용 원본 구조는 실행 시 확인합니다."
   },
-  "notes": "v0.8.2: 색상명·상품사진 → 제품 세부이미지 → PRODUCT INFO·SIZE 세 영역을 합친 상세이미지/품번.jpg를 모든 색상 행에 공통 출력합니다. 원본 출처·권리정보는 JPEG 메타데이터와 추가 열에 보존합니다.",
+  "notes": "상품 사진, 제품 세부이미지, PRODUCT INFO·SIZE를 원본 순서대로 배치한 공통 상세 HTML을 출력합니다. 원본 URL, 좌표 및 권리안내를 추가 열에 보존합니다.",
   "interface": "portal_v1",
   "fields": {
     "product_code": {
@@ -140,7 +141,7 @@
       "label": "대표이미지",
       "supported": true,
       "status": "conditional",
-      "reason": "제품 전용 통이미지 상단에서 개별 컷을 잘라 로컬 JPEG 저장. OCR 매핑은 웹에서 확인/수정합니다."
+      "reason": "제품 전용 통이미지 상단에서 개별 컷을 잘라 원본 좌표 기반 크롭 URL 출력. OCR 매핑은 웹에서 확인/수정합니다."
     },
     "additional_images": {
       "label": "추가이미지",
@@ -152,7 +153,7 @@
       "label": "상세페이지",
       "supported": true,
       "status": "conditional",
-      "reason": "색상명·상품사진 → 제품 세부이미지 → PRODUCT INFO·SIZE를 원본 순서대로 합친 공통 JPEG. 품번.jpg로 저장하며 모든 색상 행에 동일한 파일명을 출력합니다."
+      "reason": "색상명·상품사진 → 제품 세부이미지 → PRODUCT INFO·SIZE를 원본 순서대로 합친 공통 상세 HTML. 모든 색상 행에 동일한 크롭 URL 조합을 출력합니다."
     },
     "regular_price": {
       "label": "정상가",
@@ -183,5 +184,5 @@
     "원본 권리안내": null,
     "정상가": "regular_price"
   },
-  "code_hash": "a30f9a6c9fe9095db3f354737d278f105d8eaa56de898dc2efce366e7c6eae69"
+  "code_hash": "b206587631881d9f4de8290ff359c91a29cee0a42cfc51d7ff70bc9cbd12e3a7"
 }

@@ -523,7 +523,8 @@ def final_items(job,view):
                 record[header]=values[0] if len(values)==1 else '\n'.join(str(v) for v in values) if values else None
             entries=local_plan[(group['id'],color['id'])] if local_plan is not None else None
             urls=[e['filename'] for e in entries] if entries is not None else [i['url'] for i in images]
-            extras=urls[:count] if entries is not None and 'main_image' not in job.selected else urls[1:count+1] or urls[:1]
+            include_first = 'main_image' not in job.selected and (entries is not None or job.brand.get('additional_only_from_first'))
+            extras=urls[:count] if include_first else urls[1:count+1] or urls[:1]
             if entries is None and job.brand.get('export_all_additional_images'):extras=(urls[1:] if 'main_image' in job.selected else urls) or urls[:1]
             extras=extras[:9]
             while len(extras)<5:extras.append(extras[-1])

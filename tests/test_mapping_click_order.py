@@ -35,6 +35,24 @@ class MappingClickOrderTests(unittest.TestCase):
             self.assertEqual(first['대표이미지'], 'https://img/c.jpg')
             self.assertEqual(first['추가이미지'].split(',')[0], 'https://img/a.jpg')
 
+    def test_crop_urls_keep_first_selected_image_in_additional_only_export(self):
+        with tempfile.TemporaryDirectory() as folder:
+            job = self.job(folder)
+            job.selected = ['additional_images']
+            job.brand.update(hybrid_mapping=False, additional_only_from_first=True)
+            view = m.snapshot(job)
+            group = view['groups'][0]
+            chosen = list(reversed(group['images']))
+            for color in group['colors']:
+                view = m.save_color(job, dict(group_id=group['id'], color_id=color['id'],
+                                              image_ids=[i['id'] for i in chosen], expected_revision=view['revision']))
+            m.finalize(job, dict(expected_revision=view['revision']))
+            headers, *rows = m.export_sheet(job)
+            expected = [i['url'] for i in chosen] + [chosen[-1]['url']] * 2
+            self.assertEqual(len(rows), len(group['colors']))
+            for row in rows:
+                self.assertEqual(row[headers.index('추가이미지')].split(','), expected)
+
     def test_saved_state_without_order_keeps_gallery_order(self):
         with tempfile.TemporaryDirectory(dir=ROOT / 'tests') as folder:
             job = self.job(folder)

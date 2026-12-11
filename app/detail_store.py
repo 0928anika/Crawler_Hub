@@ -106,6 +106,8 @@ def _format_excel_detail(markup):
         if tag.name not in allowed:
             tag.unwrap();continue
         attrs={}
+        if tag.name=='div' and not tag.contents and tag.get('style')=='height:24px':
+            attrs['style']='height:24px'
         if tag.name=='img':
             src=str(tag.get('src','')).strip()
             if not (urlsplit(src).scheme in ('http','https') or src.startswith('/sample/')) or src in seen_images:

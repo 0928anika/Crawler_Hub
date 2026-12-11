@@ -6,7 +6,8 @@
   "script": "redface_official_ocr.py",
   "execution_level": 1,
   "mapping_mode": "manual",
-  "image_mode": "local",
+  "image_mode": "url",
+  "additional_only_from_first": true,
   "additional_image_count": 5,
   "image_color_mapping": "manual",
   "official_color_codes": false,
@@ -54,7 +55,7 @@
     "main_image": {
       "supported": true,
       "status": "conditional",
-      "reason": "갤러리 사진은 그대로, 상세 통이미지는 배경 여백·가는 흰 선 경계로만 개별 컷을 잘라 로컬 JPEG 저장(500px 미만·비율 1.8 초과 제외, 확대 없음). 사전 매핑(Windows 기본 OCR): ① 색상 옵션 공식 link_image ② 사진과 가장 가까운(위·아래) 색상명 글자가 공식 옵션명과 하나만 일치하면 그 컷 ③ 스와치 추천 — COLOR 영역 색상명 글자 아래 스와치(저장 안 함)의 상품 색과 같은 화소가 컷의 20% 이상이고 2위의 2배 이상일 때 그 색상으로 미리 선택. ③은 색감 비교 '추천'이며 매핑 화면에서 자유롭게 수정. 맥·OCR 실패·차이 작음은 수동 매핑."
+      "reason": "갤러리 사진은 그대로, 상세 통이미지는 배경 여백·가는 흰 선 경계로만 개별 컷을 잘라 원본 좌표 기반 크롭 URL 출력(500px 미만·비율 1.8 초과 제외, 확대 없음). 사전 매핑(Windows 기본 OCR): ① 색상 옵션 공식 link_image ② 사진과 가장 가까운(위·아래) 색상명 글자가 공식 옵션명과 하나만 일치하면 그 컷 ③ 스와치 추천 — COLOR 영역 색상명 글자 아래 스와치(저장 안 함)의 상품 색과 같은 화소가 컷의 20% 이상이고 2위의 2배 이상일 때 그 색상으로 미리 선택. ③은 색감 비교 '추천'이며 매핑 화면에서 자유롭게 수정. 맥·OCR 실패·차이 작음은 수동 매핑."
     },
     "additional_images": {
       "supported": true,
@@ -142,7 +143,7 @@
       "label": "대표이미지",
       "supported": true,
       "status": "conditional",
-      "reason": "갤러리 사진은 그대로, 상세 통이미지는 배경 여백·가는 흰 선 경계로만 개별 컷을 잘라 로컬 JPEG 저장(500px 미만·비율 1.8 초과 제외, 확대 없음). 사전 매핑(Windows 기본 OCR): ① 색상 옵션 공식 link_image ② 사진과 가장 가까운(위·아래) 색상명 글자가 공식 옵션명과 하나만 일치하면 그 컷 ③ 스와치 추천 — COLOR 영역 색상명 글자 아래 스와치(저장 안 함)의 상품 색과 같은 화소가 컷의 20% 이상이고 2위의 2배 이상일 때 그 색상으로 미리 선택. ③은 색감 비교 '추천'이며 매핑 화면에서 자유롭게 수정. 맥·OCR 실패·차이 작음은 수동 매핑."
+      "reason": "갤러리 사진은 그대로, 상세 통이미지는 배경 여백·가는 흰 선 경계로만 개별 컷을 잘라 원본 좌표 기반 크롭 URL 출력(500px 미만·비율 1.8 초과 제외, 확대 없음). 사전 매핑(Windows 기본 OCR): ① 색상 옵션 공식 link_image ② 사진과 가장 가까운(위·아래) 색상명 글자가 공식 옵션명과 하나만 일치하면 그 컷 ③ 스와치 추천 — COLOR 영역 색상명 글자 아래 스와치(저장 안 함)의 상품 색과 같은 화소가 컷의 20% 이상이고 2위의 2배 이상일 때 그 색상으로 미리 선택. ③은 색감 비교 '추천'이며 매핑 화면에서 자유롭게 수정. 맥·OCR 실패·차이 작음은 수동 매핑."
     },
     "additional_images": {
       "label": "추가이미지",
@@ -176,5 +177,5 @@
     "크롭 원본 이미지": null,
     "크롭 좌표": null
   },
-  "code_hash": "8b2bfbce908fa980db9b53e86568c4ec68d337c15b3fe64dfc08e37e977d29ae"
+  "code_hash": "5065445ecb0ac6cddaa029dd4b8603ac7d100ce0ef9d7c16630194b3851f6537"
 }

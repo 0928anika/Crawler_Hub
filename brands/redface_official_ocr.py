@@ -12,7 +12,7 @@ from detail_store import excel_detail
      (사용자 요청으로 이 브랜드에 한해 3번 프롬프트의 '색감으로 확정 금지'를 '추천 + 사용자 수정' 방식으로 완화.
       글자 없는 스와치가 1위이거나 차이가 작으면 미매핑.)
 
-레드페이스 공식몰(theredface.com / Cafe24) -> Crawler Hub 로컬 JPEG 크롭 + 사람 색상 매핑.
+레드페이스 공식몰(theredface.com / Cafe24) -> Crawler Hub URL 크롭 + 사람 색상 매핑.
 
 - 갤러리(대표·추가) 사진은 그대로, 상세 통이미지는 '전체 폭 배경 여백'과 '세로 여백' 경계로만 개별 컷을 자른다.
 - 사전 매핑 근거는 두 가지뿐이다.
@@ -24,6 +24,8 @@ from detail_store import excel_detail
 """
 import ast
 import difflib
+import hashlib
+from local_images import candidate_jpeg, crop_url
 import html
 import io
 import json
@@ -860,20 +862,21 @@ def match_color(recognized, colors):
     return None, ('유사 색상 여러 개' if near else '')
 
 
-def save_cut(ctx, image, box, seen):
+def cut_url(ctx, url, image, box, seen):
+    ctx.checkpoint()
     try:
-        path = ctx.save_image(image, crop=box)
+        digest = hashlib.sha256(candidate_jpeg(image, crop=box)).digest()
     except ValueError as exc:
-        ctx.log('저장 규격 미달로 제외: ' + str(exc), 'INFO')
+        ctx.log('이미지 규격 미달로 제외: ' + str(exc), 'INFO')
         return None
-    if path.name in seen:
+    if digest in seen:
         return None
-    seen.add(path.name)
-    return path
+    seen.add(digest)
+    return crop_url(url, box)
 
 
 def cuts_from(ctx, url, image, seen, tiles=None, split=False, swatches=None):
-    """한 원본에서 개별 컷 목록 [(path, box, 글자 타일 번호|None)].
+    """한 원본에서 개별 컷 목록 [(image_url, box, 글자 타일 번호|None)].
     갤러리 사진(split=False)은 통째로. 공식 상세 이미지(split=True)는 여백·가는 흰 선 경계로 나눠 2컷 이상이면 그 컷들,
     아니면 원본이 개별 컷 규격일 때만 통째. 색상명 후보 글자는 tiles에 모아 나중에 한 번에 OCR."""
     w, h = image.size
@@ -894,8 +897,8 @@ def cuts_from(ctx, url, image, seen, tiles=None, split=False, swatches=None):
             swatches.append({'tiles': [keys[k] for k in near], 'tile': None, 'center': center, 'box': list(box), 'source': url})
     if len(photos) < 2:
         if whole_ok:
-            path = save_cut(ctx, image, None, seen)
-            return [(path, None, [], color_profile(image, None, bg))] if path else []
+            image_url = cut_url(ctx, url, image, None, seen)
+            return [(image_url, None, [], color_profile(image, None, bg))] if image_url else []
         if split and not photos:
             ctx.log('여백 경계로 안전하게 나눌 수 있는 개별 컷이 없어 제외: ' + url, 'INFO')
         if not photos:
@@ -908,11 +911,11 @@ def cuts_from(ctx, url, image, seen, tiles=None, split=False, swatches=None):
     out = []
     for box, near in photos:
         ctx.checkpoint()
-        path = save_cut(ctx, image, list(box), seen)
-        if path:
+        image_url = cut_url(ctx, url, image, list(box), seen)
+        if image_url:
             profile = color_profile(image, box, bg)
             tiles_near = [keys[k] for k in near if k in keys]
-            out.append((path, list(box), tiles_near, profile))
+            out.append((image_url, list(box), tiles_near, profile))
             center = profile_center(profile) if tiles_near and swatches is not None else None
             if center is not None:  # 색상명이 붙은 저장 컷도 OCR로 색상이 확정되면 추천 기준색으로 쓴다
                 swatches.append({'tiles': tiles_near, 'tile': None, 'center': center, 'box': list(box), 'source': url, 'cut': True})
@@ -984,7 +987,7 @@ def crawl(ctx):
         ctx.fail_item('품번 형식 오류: 색상코드 없는 기본 품번(예: REWFJKWBF560)')
         raise CrawlError('품번 형식 오류')
     if not (ctx.enabled('main_image') or ctx.enabled('additional_images')):
-        ctx.fail_item('이미지 저장 유형은 대표이미지 또는 추가이미지 선택이 필요합니다.')
+        ctx.fail_item('이미지 크롭에는 대표이미지 또는 추가이미지 선택이 필요합니다.')
         raise CrawlError('이미지 항목 미선택')
     ctx.log('레드페이스 OCR 추천 버전: ' + REVISION, 'INFO')
     ctx.stage('레드페이스 공식 검색: ' + code)
@@ -1027,37 +1030,41 @@ def crawl(ctx):
                 ctx.log('상품 링크 간 공통 ' + field + ' 값이 없거나 달라 빈칸으로 둡니다.', 'WARNING')
     merge_regular_prices(ctx, common, [p['optional'] for p in products])
     cache, seen, pending = {}, set(), []
-    work = Path(ctx.output_dir) / '_redface_ocr' / str(ctx.task_id)
-    ctx.stage('갤러리·상세 이미지 다운로드 및 개별 컷 저장')
+    ctx.stage('갤러리·상세 이미지 확인 및 개별 컷 URL 생성')
     # 1) 색상 옵션 link_image: 공식 옵션 ↔ 이미지 DOM 연결이 있는 사진만 사전 매핑
     linked = set()
     for product in products:
         for url, entries in product['links'].items():
             ctx.checkpoint()
             linked.add(url)
-            image = load_image(ctx, big_variant(url), cache) or load_image(ctx, url, cache)
+            source_url = big_variant(url)
+            image = load_image(ctx, source_url, cache)
+            if image is None and source_url != url:
+                source_url = url
+                image = load_image(ctx, source_url, cache)
             if image is None:
                 continue
             mapped = entries[0] if len({color_key(e) for e in entries}) == 1 else None
             evidence = ('Cafe24 색상 옵션 "' + mapped['color_name'] + (' (' + mapped['color_code'] + ')' if mapped['color_code'] else '') +
                         '"의 공식 link_image: ' + url) if mapped else ''
-            for path, box, _, profile in cuts_from(ctx, url, image, seen):
-                pending.append([path, mapped, evidence, url, box, [], profile])
+            for image_url, box, _, profile in cuts_from(ctx, source_url, image, seen):
+                pending.append([image_url, mapped, evidence, source_url, box, [], profile])
             release(cache, image)
     # 2) 갤러리(미매핑) + 상세 통이미지(색상명 띠 OCR 일치 시에만 사전 매핑). 색감·파일명으로 추측 안 함
     sources = unique(u for product in products for u in product['gallery'] + product['detail'] if u not in linked)
     detail_urls = {u for product in products for u in product['detail']}
     tiles, swatches = [], []
     for n, url in enumerate(sources, 1):
-        ctx.stage('이미지 ' + str(n) + '/' + str(len(sources)) + ' 다운로드·컷 저장')
+        ctx.stage('이미지 ' + str(n) + '/' + str(len(sources)) + ' 다운로드·컷 URL 생성')
         image = load_image(ctx, url, cache)
         if image is not None:
-            for path, box, key, profile in cuts_from(ctx, url, image, seen, tiles, split=url in detail_urls, swatches=swatches):
-                pending.append([path, None, '', url, box, key, profile])
+            for image_url, box, key, profile in cuts_from(ctx, url, image, seen, tiles, split=url in detail_urls, swatches=swatches):
+                pending.append([image_url, None, '', url, box, key, profile])
             release(cache, image)
     if tiles:
         ctx.stage('색상명 글자 띠 OCR (' + str(len(tiles)) + '개, 1회 실행)')
-        texts = ocr_tiles(ctx, [t for t, _, _ in tiles], work)
+        with tempfile.TemporaryDirectory(prefix='redface-ocr-') as work:
+            texts = ocr_tiles(ctx, [t for t, _, _ in tiles], work)
         decided, conflict = {}, set()
         for key, (tile, source, ybox) in enumerate(tiles):
             tile.close()
@@ -1092,14 +1099,14 @@ def crawl(ctx):
         except CrawlError as exc:
             ctx.fail_item(str(exc))
             raise
-    for path, mapped, evidence, source, box, _, _ in pending:
+    for image_url, mapped, evidence, source, box, _, _ in pending:
         ctx.checkpoint()
         record = dict(base)
         record['크롭 원본 이미지'] = source
         record['크롭 좌표'] = json.dumps(box) if box else ''
         record['OCR 근거'] = evidence if evidence.startswith(('Windows OCR', 'OCR 스와치 추천')) else ''
-        ctx.emit_local_image(record, colors, path, mapped_color=mapped, mapping_evidence=evidence,
-                             shared_detail_html=base.get('detail_page', ''))
+        ctx.emit_unmapped(record, colors, image_url, mapped_color=mapped, mapping_evidence=evidence, review_required=False,
+                          shared_detail_html=base.get('detail_page', ''))
     if failures:
         ctx.fail_item('일부 공식 상품 링크 수집 실패: ' + ' / '.join(failures))
     ctx.log(code + ': 개별 컷 ' + str(len(pending)) + '장 전달. 색상 매핑하기에서 사진을 분류하세요.', 'SUCCESS')
