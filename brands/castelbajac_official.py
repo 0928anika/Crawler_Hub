@@ -330,6 +330,9 @@ def browser_session(ctx,engine):
     endpoint=chrome_endpoint()
     ctx.log('까스텔바작 '+REVISION+' / 기존 Chrome 연결: Chrome에 표시되는 허용 버튼을 눌러주세요.','INFO')
     browser=engine.chromium.connect_over_cdp(endpoint,timeout=300000)
+    session=browser.new_browser_cdp_session()
+    try:session.send('Browser.setDownloadBehavior',{'behavior':'default'})
+    finally:session.detach()
     if not browser.contexts:raise ValueError('연결된 Chrome 기본 세션이 없습니다.')
     # Playwright driver shutdown disconnects; never close the user's browser.
     yield browser.contexts[0]

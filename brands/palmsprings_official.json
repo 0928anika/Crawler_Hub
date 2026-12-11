@@ -1,6 +1,6 @@
 {
   "id": "palmsprings_official",
-  "name": "팜스프링스",
+  "name": "팜스프링스 (구버전·브라우저 없이)",
   "category": "골프웨어",
   "script": "palmsprings_official.py",
   "execution_level": 1,
