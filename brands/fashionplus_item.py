@@ -3,7 +3,7 @@ import html,http.client,io,json,re,socket,time,hashlib,urllib.error,urllib.parse
 from bs4 import BeautifulSoup,NavigableString,Comment
 from PIL import Image,UnidentifiedImageError
 BASE='https://www.fashionplus.co.kr'
-REVISION='2026-12-11-fashionplus-item-9-notice-five'
+REVISION='2026-12-11-fashionplus-item-10-script-sku'
 MAX_BYTES=10_000_000
 class CollectionError(RuntimeError):pass
 class MissingResource(CollectionError):pass
@@ -153,6 +153,18 @@ def item_number(raw):
     return raw
 
 
+SCRIPT_PRODUCT_SKU=re.compile(r'''\bgoodsNo\s*:\s*(?:\([^{}\r\n;]{1,500}\)\s*\|\|\s*)?(['"])([A-Za-z0-9][A-Za-z0-9_.-]{0,199})\1\s*,\s*goodsId\s*:\s*(\d+)\b''')
+
+
+def script_product_skus(doc,number):
+    """Read literal master SKUs paired with this goodsId; never execute JS."""
+    skus=[]
+    for script in doc.select('script:not([src])'):
+        for match in SCRIPT_PRODUCT_SKU.finditer(script.string or script.get_text()):
+            if match[3]==str(number) and match[2] not in skus:skus.append(match[2])
+    return skus
+
+
 def product_info(doc,number,sku_reference=None):
     title=doc.select_one('.m__product-info .text_product')
     if not title or not title.get_text(strip=True):raise CollectionError('상품이 없거나 상세 응답이 올바르지 않습니다: '+number)
@@ -188,6 +200,7 @@ def product_info(doc,number,sku_reference=None):
             if product.get('mpn') is not None and str(product['mpn'])!=str(sku_reference or number):continue
             sku=product.get('sku')
             if isinstance(sku,(str,int)) and str(sku).strip():structured_skus.append(str(sku).strip())
+    structured_skus.extend(script_product_skus(doc,sku_reference or number))
     structured_skus=list(dict.fromkeys(structured_skus))
     if len(structured_skus)>1 or seller_number and structured_skus and seller_number!=structured_skus[0]:raise CollectionError('상품번호(SKU) 원문 불일치: '+number)
     sku=seller_number or (structured_skus[0] if structured_skus else '')
@@ -439,6 +452,7 @@ def crawl(ctx):
         doc,link,record,child=resolve_product(ctx,number)
         record.setdefault('입력품목ID',number)
         palette,sizes,raw_options=read_options(ctx,link)
+        if not raw_options:ctx.log('공식 옵션 목록이 비어 있습니다(품절 등): 색상은 옵션 미표시, 사이즈·판매가는 공개된 값만 사용하며 사진·상세 수집은 계속합니다.','WARNING')
         if child:
             matching=[row for row in raw_options if str(row.get('option_id'))==child]
             if not matching:ctx.log('입력 하위품목은 현재 옵션 목록에 없습니다: '+child+' / 공식 상위 연결·SKU 일치가 확인되어 상위 상품의 현재 전체 옵션을 수집합니다.','WARNING')
