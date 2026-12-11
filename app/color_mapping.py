@@ -528,6 +528,7 @@ def final_items(job,view):
             extras=urls[:count] if include_first else urls[1:count+1] or urls[:1]
             if entries is None and job.brand.get('export_all_additional_images'):extras=(urls[1:] if 'main_image' in job.selected else urls) or urls[:1]
             extras=extras[:9]
+            if automatic_photo_review.enabled(job):extras=((urls[1:] if 'main_image' in job.selected else urls) or urls[:1])[:5]
             while len(extras)<5:extras.append(extras[-1])
             values=[]
             for header in headers:

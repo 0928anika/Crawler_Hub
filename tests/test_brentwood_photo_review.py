@@ -171,22 +171,92 @@ class BrentwoodPhotoReviewTests(unittest.TestCase):
             self.assertFalse(any('long.jpg' in photo['url'] or 'tiny.jpg' in photo['url'] or 'diagram' in photo['url'] for photo in view['photos']))
             calls=self.images.call_count;photos.gallery(job);self.assertEqual(self.images.call_count,calls)
 
-    def test_adding_detail_candidates_preserves_an_existing_confirmed_exclusion(self):
+    def test_detail_candidates_start_in_gallery_and_keep_existing_explicit_exclusions(self):
         with tempfile.TemporaryDirectory() as folder:
             job=self.old_job(folder);group=mapping.snapshot(job)['groups'][0]
             excluded=[photos.photo_key(group,image) for image in group['images'] if 'BK-model' in image['url']]
             photos.save(job,dict(expected_revision=0,excluded_ids=excluded))
             original_grey=job.items[1]['raw']['상세페이지 HTML']
             self.images.return_value=self.eligible_image();view=photos.gallery(job)
-            self.assertEqual(sum(photo['excluded'] for photo in view['photos']),3)  # old model + two new pending candidates
+            self.assertEqual(sum(photo['excluded'] for photo in view['photos']),1)  # only the model explicitly discarded before
+            self.assertTrue(all(not photo['excluded'] for photo in view['photos'] if 'original-detail' in photo['url']))
             rows={row['raw']['색상코드']:row['raw'] for row in mapping.visible_items(job)}
-            self.assertNotIn('BK-model',str(rows['BK']));self.assertNotIn('BK-original-detail',str(rows['BK']))
+            self.assertNotIn('BK-model',str(rows['BK']));self.assertIn('BK-original-detail',rows['BK']['추가이미지'])
             self.assertEqual(rows['GR']['상세페이지 HTML'],original_grey)
             self.assertNotIn('BK-model',str(mapping.export_sheet(job)))
-            restored=[photo['id'] for photo in view['photos'] if photo['excluded'] and 'BK-original-detail' not in photo['url']]
-            photos.save(job,dict(expected_revision=view['revision'],excluded_ids=restored))
+            excluded=[photo['id'] for photo in view['photos'] if photo['excluded']]
+            photos.save(job,dict(expected_revision=view['revision'],excluded_ids=excluded))
             black=next(row['raw'] for row in mapping.visible_items(job) if row['raw']['색상코드']=='BK')
             self.assertIn('BK-original-detail',black['추가이미지']);self.assertNotIn('BK-model',str(black))
+
+    def test_new_detail_candidates_start_in_gallery_after_manual_color_save(self):
+        with tempfile.TemporaryDirectory() as folder:
+            job=self.old_job(folder);group=mapping.snapshot(job)['groups'][0];color=group['colors'][0]
+            selected=[image['id'] for image in group['images'] if color['id'] in image['assigned_colors'] and 'model' not in image['url']]
+            mapping.save_color(job,dict(expected_revision=0,group_id=group['id'],color_id=color['id'],image_ids=selected))
+            self.images.return_value=self.eligible_image();view=photos.gallery(job)
+            self.assertEqual(len([photo for photo in view['photos'] if 'original-detail' in photo['url']]),2)
+            self.assertTrue(all(not photo['excluded'] for photo in view['photos'] if 'original-detail' in photo['url']))
+
+    def test_additional_images_stop_at_five_while_details_keep_all_surviving_photos(self):
+        with tempfile.TemporaryDirectory() as folder:
+            job=self.old_job(folder);self.images.return_value=self.eligible_image()
+            added=''.join('<img src="https://img.kolonmall.com/BK-detail-'+str(index)+'.jpg">' for index in range(8))
+            job.items[0]['raw']['상세페이지 HTML']='<div>'+added+job.items[0]['raw']['상세페이지 HTML']+'</div>'
+            job.brand['additional_image_count']=9;job.brand['export_all_additional_images']=True
+            view=photos.gallery(job);excluded=[photo['id'] for photo in view['photos'] if '-model.jpg' in photo['url']]
+            photos.save(job,dict(expected_revision=0,excluded_ids=excluded))
+            black=next(row['raw'] for row in mapping.visible_items(job) if row['raw']['색상코드']=='BK')
+            extras=black['추가이미지'].split(',')
+            self.assertEqual(len(extras),5);self.assertNotIn('https://img.kolonmall.com/BK-detail-7.jpg',extras)
+            self.assertIn('BK-detail-7.jpg',black['상세페이지 HTML']);self.assertNotIn('-model.jpg',str(black))
+            group=mapping.snapshot(job)['groups'][0];color=next(color for color in group['colors'] if color['color_code']=='BK')
+            kept=sum(color['id'] in image['assigned_colors'] for image in group['images'])
+            self.assertEqual(black['상세페이지 HTML'].count('<img'),kept+1)  # the size diagram remains after every kept photo
+
+    def test_additional_only_export_keeps_the_first_photo_and_stops_at_five(self):
+        with tempfile.TemporaryDirectory() as folder:
+            job=self.old_job(folder);job.selected.remove('main_image');self.images.return_value=self.eligible_image()
+            added=''.join('<img src="https://img.kolonmall.com/BK-extra-'+str(index)+'.jpg">' for index in range(8))
+            job.items[0]['raw']['상세페이지 HTML']='<div>'+added+job.items[0]['raw']['상세페이지 HTML']+'</div>'
+            job.brand['export_all_additional_images']=True;job.brand['additional_image_count']=9
+            photos.gallery(job);photos.save(job,dict(expected_revision=0,excluded_ids=[]))
+            black=next(row['raw'] for row in mapping.visible_items(job) if row['raw']['색상코드']=='BK')
+            self.assertNotIn('대표이미지',black);self.assertEqual(len(black['추가이미지'].split(',')),5)
+            self.assertEqual(black['추가이미지'].split(',')[0],'https://img.kolonmall.com/BK-model.jpg')
+
+    def test_one_kept_photo_fills_all_five_additional_slots_with_duplicates(self):
+        with tempfile.TemporaryDirectory() as folder:
+            job=self.old_job(folder);view=photos.gallery(job)
+            kept='https://img.kolonmall.com/BK-front.jpg'
+            excluded=[photo['id'] for photo in view['photos'] if photo['url']!=kept]
+            photos.save(job,dict(expected_revision=0,excluded_ids=excluded))
+            rows=mapping.visible_items(job);self.assertEqual(len(rows),1)
+            self.assertEqual(rows[0]['raw']['대표이미지'],kept)
+            self.assertEqual(rows[0]['raw']['추가이미지'].split(','),[kept]*5)
+
+    def test_fewer_than_five_additional_photos_repeat_the_last_remaining_cut(self):
+        with tempfile.TemporaryDirectory() as folder:
+            job=self.old_job(folder);photos.gallery(job)
+            photos.save(job,dict(expected_revision=0,excluded_ids=[]))
+            for row in mapping.visible_items(job):
+                code=row['raw']['색상코드'];prefix='https://img.kolonmall.com/'+code
+                self.assertEqual(row['raw']['추가이미지'].split(','),[prefix+'-front.jpg']+[prefix+'-back.jpg']*4)
+
+    def test_all_discarded_photos_remove_the_entire_product_from_results_and_excel(self):
+        with tempfile.TemporaryDirectory() as folder:
+            job=self.old_job(folder);self.images.return_value=self.eligible_image();original=copy.deepcopy(job.items)
+            view=photos.gallery(job);self.assertEqual(len(view['photos']),8)
+            saved=photos.save(job,dict(expected_revision=0,excluded_ids=[photo['id'] for photo in view['photos']]))
+            self.assertEqual(saved['rows'],0);self.assertEqual(saved['kept'],0)
+            self.assertEqual(mapping.visible_items(job),[]);self.assertEqual(job.summary()['count'],0)
+            book=load_workbook(job.dir/'result.xlsx',read_only=True,data_only=True)
+            self.assertEqual(book['결과'].max_row,1);book.close()
+            reopened=Job.load(job.dir);self.assertEqual(mapping.visible_items(reopened),[])
+            self.assertTrue(all(photo['excluded'] for photo in photos.gallery(reopened)['photos']))
+            self.assertEqual(job.items,original)
+            photos.save(reopened,dict(expected_revision=saved['revision'],excluded_ids=[]))
+            self.assertEqual(len(mapping.visible_items(reopened)),2)
 
     def test_excluded_detail_candidate_does_not_remain_in_original_detail(self):
         with tempfile.TemporaryDirectory() as folder:

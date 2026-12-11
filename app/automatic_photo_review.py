@@ -123,11 +123,6 @@ def review_urls(job,item):
     return originals+[url for url in detail_urls(item) if url not in originals and isinstance(entries.get(url),dict) and entries[url].get('status')=='eligible']
 
 
-def pending_detail_photo(group,image,state):
-    # A new candidate must not silently change a previously confirmed review.
-    return bool(image.get('source_detail') and state.get('photo_review_confirmed') and group['id']+':'+image['id'] not in state.get('photo_review_known',[]))
-
-
 def enabled(job):
     return job.brand.get('id')=='brentwood_official' and job.brand.get('mapping_mode','automatic')=='automatic'
 
@@ -211,7 +206,7 @@ def detail(group,color,images,items):
     original=original_detail(source_item(items,color))
     # Use the validated proposed view: a trash save builds output before its
     # state is committed to disk, and restoration must work in that same step.
-    affected=any(not image.get('pending_detail_review') and color['id'] in image.get('preassigned_color_ids',[image.get('preassigned_color_id')]) and color['id'] not in image.get('assigned_colors',[]) for image in group['images'])
+    affected=any(color['id'] in image.get('preassigned_color_ids',[image.get('preassigned_color_id')]) and color['id'] not in image.get('assigned_colors',[]) for image in group['images'])
     if not affected:return original
     urls=list(dict.fromkeys(image['url'] for image in images))
     shots=''.join('<p><img src="'+html.escape(url,quote=True)+'" alt="상품 사진" style="display:block;width:100%;height:auto;margin:0 auto"></p>' for url in urls)
