@@ -37,7 +37,7 @@ class Sergius(Cafe24KidsBrands):
         self.assertTrue(all(r['_unmapped'] is None for r in rows))
         row = rows[0]
         self.assertEqual(row['대표이미지'], CDN + 'product/big/20261003/m124.jpg')
-        self.assertEqual(row['추가이미지'].split(','), [CDN + 'product/small/20261003/a124.jpg', CDN + 'upload/NNEditor/20261003/d124.jpg'])
+        self.assertEqual(row['추가이미지'].split(','), [CDN + 'product/small/20261003/a124.jpg'] + [CDN + 'upload/NNEditor/20261003/d124.jpg'] * 4)
         self.assertIn('s124.jpg', row['상세페이지 HTML'])
         self.assertNotIn('ico_close', row['상세페이지 HTML'])
         self.assertIn('겉감 - 폴리 100%', row['상세페이지 HTML'])  # SPECIFICATION 표

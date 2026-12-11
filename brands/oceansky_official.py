@@ -31,7 +31,7 @@ from regular_price import collect_regular_price
 
 # ───────────────────────── 사이트 설정 ─────────────────────────
 BRAND = '오션스카이'
-REVISION = '2026-12-08-oceansky-1'
+REVISION = '2026-12-08-oceansky-1-pad5'
 SITE = 'https://oceansky.kr'
 SITE_HOSTS = ('oceansky.kr', 'www.oceansky.kr', 'm.oceansky.kr')
 DETAIL_HOSTS = ('gsgmcorp.diskn.com', 'ecimg.cafe24img.com') + SITE_HOSTS
@@ -642,7 +642,12 @@ def crawl(ctx):
         if ctx.enabled('main_image'):
             record['main_image'] = photos[0]
         if ctx.enabled('additional_images'):
-            record['additional_images'] = ','.join(photos[1:] if ctx.enabled('main_image') else photos)
+            extras = (photos[1:] if ctx.enabled('main_image') else photos) or photos[:1]
+            while len(extras) < 5:  # 추가이미지 5칸: 모자라면 마지막 사진 반복(사진 1장이면 대표 재사용) — crawler_rules.gallery_slots 규칙
+                extras.append(extras[-1])
+            record['additional_images'] = ','.join(extras)
+            if len(photos) < 2:
+                ctx.log(f"{color['name']}: 유효한 상품 사진이 대표 1장뿐이라 추가이미지 5칸에 재사용", 'WARNING')
         if ctx.enabled('size'):
             record['size'] = ','.join(color['sizes'])
             record['색상별 사이즈 재고'] = color['name'] + ': ' + ','.join(f'{k}:{v}' for k, v in color['stock'].items())

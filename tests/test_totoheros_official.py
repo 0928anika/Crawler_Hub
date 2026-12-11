@@ -184,7 +184,7 @@ class Totoheros(unittest.TestCase):
         self.assertIsNone(row['_unmapped'])
         self.assertEqual((row['색상명'], row['사이즈'], row['판매가'], row['정상가']), ('오렌지', 'S,M,L', 68000, 170000))
         self.assertEqual(row['대표이미지'], WEB + 'big/202611/m5843.jpg')
-        self.assertEqual(row['추가이미지'].split(','), [WEB + 'extra/big/20261119/e5843_2.jpg'])  # 모델컷(_1) 제외
+        self.assertEqual(row['추가이미지'].split(','), [WEB + 'extra/big/20261119/e5843_2.jpg'] * 5)  # 모델컷(_1) 제외, 5칸 반복
         self.assertIn('12472111012_01.jpg', row['상세페이지 HTML'])
 
     def test_single_colour_duplicate_listings_give_one_row(self):
@@ -212,6 +212,19 @@ class Totoheros(unittest.TestCase):
         rows, failures, error, _, logs = self.run_crawl('12672100001', routes, images)
         self.assertIsNone(error, failures)
         self.assertEqual(rows[0]['대표이미지'], WEB + 'extra/big/20261119/e7700_2.jpg')
+
+    def test_single_product_shot_fills_five_additional_slots(self):
+        routes, images = {}, {}
+        html, imgs = detail_page('7702', 'TH한장점퍼', '12672100003', '2026', ['블랙'], ['100'], 90, ['Outerwear'])
+        routes[SITE + '/product/detail.html?product_no=7702&cate_no=24'] = html
+        routes[SITE + '/product/search.html?keyword=12672100003'] = search_page('/product/detail.html?product_no=7702&cate_no=24&display_group=1')
+        for i in range(3):  # 추가 사진은 전부 모델컷 → 흰 배경 상품컷은 대표 1장뿐
+            imgs[WEB + 'extra/big/20261119/e7702_%d.jpg' % i] = photo(91 + i, background=(100, 120, 140))
+        images.update(imgs)
+        rows, failures, error, _, logs = self.run_crawl('12672100003', routes, images)
+        self.assertIsNone(error, failures)
+        self.assertEqual(rows[0]['추가이미지'].split(','), [WEB + 'big/202611/m7702.jpg'] * 5)  # 대표 재사용으로 5칸
+        self.assertTrue(any('대표 1장뿐' in m for m in logs), logs)
 
     def test_only_model_shots_fails_clearly(self):
         routes, images = {}, {}

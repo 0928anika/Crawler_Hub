@@ -109,7 +109,7 @@ class Cafe24KidsBrands(unittest.TestCase):
         self.assertIsNone(row['_unmapped'])
         self.assertEqual((row['품번'], row['상품명'], row['색상명'], row['사이즈']), ('APP9A706', '앞절개 부츠컷 기모 워싱진', '그레이', '11호,13호,15호'))
         self.assertEqual(row['대표이미지'], CDN + 'product/big/2026/main.jpg')
-        self.assertEqual(row['추가이미지'], CDN + 'product/extra/big/2026/ex1.jpg')  # extra/small → extra/big 원본
+        self.assertEqual(row['추가이미지'].split(','), [CDN + 'product/extra/big/2026/ex1.jpg'] * 5)  # extra/small → extra/big 원본, 5칸 반복
         self.assertIn('P9A706_3.jpg', row['상세페이지 HTML'])
         self.assertEqual(row['판매가'], 59900)
 
@@ -167,7 +167,7 @@ class Cafe24KidsBrands(unittest.TestCase):
         self.assertIn('FFJG5174D09_01.jpg', rows[0]['상세페이지 HTML'])
         self.assertNotIn('os_top', rows[0]['상세페이지 HTML'])
         self.assertNotIn('D09x', rows[0]['상세페이지 HTML'])  # 추가 이미지는 상세에 넣지 않음
-        self.assertEqual(rows[0]['추가이미지'], CDN + 'product/extra/big/2026/D09x.jpg')
+        self.assertEqual(rows[0]['추가이미지'].split(','), [CDN + 'product/extra/big/2026/D09x.jpg'] * 5)
 
     def test_oceansky_full_code_keeps_only_that_colour(self):
         routes, images = self.oceansky_routes()
