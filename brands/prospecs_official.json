@@ -1,0 +1,177 @@
+{
+  "id": "prospecs_official",
+  "name": "프로스펙스",
+  "category": "스포츠웨어",
+  "crawl_source": "공식 홈페이지",
+  "script": "prospecs_official.py",
+  "execution_level": 1,
+  "interface": "portal_v1",
+  "mapping_mode": "automatic",
+  "image_mode": "url",
+  "output_headers": [
+    "품번",
+    "상품명",
+    "색상",
+    "상품 링크",
+    "색상명",
+    "색상코드",
+    "사이즈",
+    "판매가",
+    "정상가",
+    "카테고리",
+    "대표이미지",
+    "추가이미지",
+    "상세페이지 HTML",
+    "원본 상품명",
+    "공식 전체 품번"
+  ],
+  "extensions": [],
+  "official_color_codes": false,
+  "image_color_mapping": "verified",
+  "capabilities": {
+    "size": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "동일 상품코드의 공식 재고 API와 실제 버튼에 있는 사이즈를 품절 포함 수집. 095·070 등 원문 앞자리 0 보존. 실측표의 미판매 사이즈는 생성하지 않음."
+    },
+    "price": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "동일 SKU 공개 일반 판매가. .sale-price와 prodPriceInfo 대조. 회원·쿠폰·BENEFIT_PRICE 미사용."
+    },
+    "regular_price": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 상품 상단 .raw-price의 독립 정상가. 없으면 공백, 판매가나 할인율로 대체하지 않음."
+    },
+    "category": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "해당 공식 상품의 분류 경로."
+    },
+    "main_image": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 SKU·고시 색상명·동일 SKU 갤러리 연결 검증 후 자동 매핑. 선언된 _01 앞면 컷 우선, 실제 이미지 규격 확인. 색상코드는 임의 추정하지 않음."
+    },
+    "additional_images": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "동일 색상의 공식 갤러리만 최대 9장. 부족하면 검증된 동일 색상 사진 반복. 추천 상품·다른 색상 썸네일 제외."
+    },
+    "detail_page": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 이미지형 본문 및 최신 모듈형 본문 지원. 실제 상품 이미지·스펙·특징·사이즈표·고시 원문 보존. 배송·반품·추천 상품·리뷰 제외. 없는 사이즈표는 새로 만들지 않음."
+    }
+  },
+  "guide": {
+    "example": "PR3MD26W805",
+    "examples": [
+      "PR3MD26W805",
+      "PR3MD26W80",
+      "PW3WN26W701",
+      "PR0UR26S113"
+    ],
+    "pattern": "^(?:[Pp][A-Za-z0-9]{7,10}|https?://(?:www\\.|m\\.)?prospecs\\.com/product\\.do\\?\\S+)$",
+    "format": "공식 전체 품번 또는 공통 앞부분 8~10글자, 공식 상품 링크",
+    "method": "전체 품번은 공식 상품 직접 조회. 공통 앞부분은 공식 검색 API 전체 페이지에서 상품코드 접두어 대조.",
+    "required_columns": [
+      "품번"
+    ],
+    "invalid_examples": [
+      "다른 쇼핑몰 링크",
+      "브랜드명만 입력"
+    ],
+    "validation_note": "검색 0건·품번 불일치·접근 제한·본문 미수집을 구분합니다.",
+    "notes": "프로스펙스 prospecs.com 공식몰. 색상별 상품코드의 공식 색상명과 사진을 자동 연결합니다. 전체 품번은 해당 색상, 공통 앞부분은 일치하는 모든 색상 상품을 수집합니다. 별도 색상코드는 추측하지 않아 공백입니다. 최신 모듈형 상세는 상품사진·스펙·특징·실제 사이즈표·고시를 수집하고 통이미지형 상세도 지원합니다."
+  },
+  "notes": "프로스펙스 prospecs.com 공식몰. 색상별 상품코드의 공식 색상명과 사진을 자동 연결합니다. 전체 품번은 해당 색상, 공통 앞부분은 일치하는 모든 색상 상품을 수집합니다. 별도 색상코드는 추측하지 않아 공백입니다. 최신 모듈형 상세는 상품사진·스펙·특징·실제 사이즈표·고시를 수집하고 통이미지형 상세도 지원합니다.",
+  "fields": {
+    "product_code": {
+      "label": "품번",
+      "supported": true,
+      "status": "conditional",
+      "reason": "프로스펙스 공식 브랜드 P·상품코드·고시 색상명 대조. 별도 공식 색상코드가 없어 색상코드는 공백."
+    },
+    "product_name": {
+      "label": "상품명",
+      "supported": true,
+      "status": "conditional",
+      "reason": "프로스펙스 공식 브랜드 P·상품코드·고시 색상명 대조. 별도 공식 색상코드가 없어 색상코드는 공백."
+    },
+    "color": {
+      "label": "색상",
+      "supported": true,
+      "status": "conditional",
+      "reason": "프로스펙스 공식 브랜드 P·상품코드·고시 색상명 대조. 별도 공식 색상코드가 없어 색상코드는 공백."
+    },
+    "product_url": {
+      "label": "상품 링크",
+      "supported": true,
+      "status": "conditional",
+      "reason": "프로스펙스 공식 브랜드 P·상품코드·고시 색상명 대조. 별도 공식 색상코드가 없어 색상코드는 공백."
+    },
+    "size": {
+      "label": "사이즈",
+      "supported": true,
+      "status": "conditional",
+      "reason": "동일 상품코드의 공식 재고 API와 실제 버튼에 있는 사이즈를 품절 포함 수집. 095·070 등 원문 앞자리 0 보존. 실측표의 미판매 사이즈는 생성하지 않음."
+    },
+    "price": {
+      "label": "판매가",
+      "supported": true,
+      "status": "conditional",
+      "reason": "동일 SKU 공개 일반 판매가. .sale-price와 prodPriceInfo 대조. 회원·쿠폰·BENEFIT_PRICE 미사용."
+    },
+    "regular_price": {
+      "label": "정상가",
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 상품 상단 .raw-price의 독립 정상가. 없으면 공백, 판매가나 할인율로 대체하지 않음."
+    },
+    "category": {
+      "label": "카테고리",
+      "supported": true,
+      "status": "conditional",
+      "reason": "해당 공식 상품의 분류 경로."
+    },
+    "main_image": {
+      "label": "대표이미지",
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 SKU·고시 색상명·동일 SKU 갤러리 연결 검증 후 자동 매핑. 선언된 _01 앞면 컷 우선, 실제 이미지 규격 확인. 색상코드는 임의 추정하지 않음."
+    },
+    "additional_images": {
+      "label": "추가이미지",
+      "supported": true,
+      "status": "conditional",
+      "reason": "동일 색상의 공식 갤러리만 최대 9장. 부족하면 검증된 동일 색상 사진 반복. 추천 상품·다른 색상 썸네일 제외."
+    },
+    "detail_page": {
+      "label": "상세페이지",
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 이미지형 본문 및 최신 모듈형 본문 지원. 실제 상품 이미지·스펙·특징·사이즈표·고시 원문 보존. 배송·반품·추천 상품·리뷰 제외. 없는 사이즈표는 새로 만들지 않음."
+    }
+  },
+  "column_fields": {
+    "품번": "product_code",
+    "상품명": "product_name",
+    "색상": "color",
+    "상품 링크": "product_url",
+    "색상명": "color",
+    "색상코드": "color",
+    "사이즈": "size",
+    "판매가": "price",
+    "정상가": "regular_price",
+    "카테고리": "category",
+    "대표이미지": "main_image",
+    "추가이미지": "additional_images",
+    "상세페이지 HTML": "detail_page",
+    "원본 상품명": null,
+    "공식 전체 품번": null
+  },
+  "code_hash": "5c26e31c191d14480f32f36cd70823eedba94f2f61a80a7e1c5538604cd88323",
+  "additional_image_count": 9
+}
