@@ -14,6 +14,10 @@ def enabled(job):
     return job.brand.get('id')=='phantom_official_no_model' or automatic_photo_review.enabled(job) or bool(job.brand.get('photo_exclusion'))
 
 
+def requires_five_extras(job):
+    return enabled(job) or job.brand.get('id')=='fashionplus_item'
+
+
 def five_slots(values,fallback=''):
     values=[str(value).strip() for value in (values if isinstance(values,(list,tuple)) else str(values or '').split(',')) if str(value).strip()][:5]
     if not values and fallback:values=[str(fallback)]
@@ -24,7 +28,7 @@ def five_slots(values,fallback=''):
 def limit_row(job,headers,row):
     """Final export guard, including old automatic rows before a review save."""
     output=list(row)
-    if not enabled(job) or 'additional_images' not in job.selected:return output
+    if not requires_five_extras(job) or 'additional_images' not in job.selected:return output
     main=next((value for header,value in zip(headers,row) if field_for(header)=='main_image' and value),'')
     for index,header in enumerate(headers):
         if field_for(header)=='additional_images' and index<len(output):output[index]=','.join(five_slots(output[index],main))
@@ -32,7 +36,7 @@ def limit_row(job,headers,row):
 
 
 def limit_sheet(job,sheet):
-    if not enabled(job) or not sheet:return sheet
+    if not requires_five_extras(job) or not sheet:return sheet
     return [list(sheet[0])]+[limit_row(job,sheet[0],row) for row in sheet[1:]]
 
 
@@ -42,7 +46,7 @@ def limit_items(job,items):
     Cached rows can have been built under the former nine-slot policy. Update
     their image metadata directly; do not format full detail HTML a second time.
     """
-    if not enabled(job) or 'additional_images' not in job.selected:return items
+    if not requires_five_extras(job) or 'additional_images' not in job.selected:return items
     result=[]
     for item in items:
         if item.get('unmapped'):

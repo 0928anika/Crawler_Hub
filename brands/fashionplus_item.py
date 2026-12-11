@@ -3,7 +3,7 @@ import html,http.client,io,json,re,socket,time,hashlib,urllib.error,urllib.parse
 from bs4 import BeautifulSoup,NavigableString,Comment
 from PIL import Image,UnidentifiedImageError
 BASE='https://www.fashionplus.co.kr'
-REVISION='2026-11-20-fashionplus-item-7-retired-child'
+REVISION='2026-12-11-fashionplus-item-9-notice-five'
 MAX_BYTES=10_000_000
 class CollectionError(RuntimeError):pass
 class MissingResource(CollectionError):pass
@@ -195,6 +195,42 @@ def product_info(doc,number,sku_reference=None):
     record.update(product_code=sku,**{'상위품목ID':number})
     record.update({'판매자':seller,'판매자 상품번호':seller_number,'상품정보 원문':'\n'.join(k+': '+v for k,v in provided.items())})
     return record
+
+
+def notice_rows(doc):
+    """Read the product page's disclosure section, not seller/delivery tables."""
+    rows=[]
+    def text(cell):
+        copy=BeautifulSoup(str(cell),'html.parser')
+        for node in copy.select('script,style,noscript,iframe,object,template'):node.decompose()
+        for node in copy.select('br'):node.replace_with('\n')
+        return '\n'.join(re.sub(r'[^\S\n]+',' ',line).strip() for line in copy.get_text(' ',strip=False).splitlines()).strip()
+    for heading in doc.select('h4,h5'):
+        if re.sub(r'\s+','',heading.get_text()) not in ('상품정보제공고시','상품정보고시'):continue
+        section=heading.find_parent('section')
+        if section is None:continue
+        for table in section.find_all('table'):
+            if table.find_parent('section') is not section:continue
+            for row in table.select('tr'):
+                label,value=row.find('th'),row.find('td')
+                if label is None or value is None:continue
+                pair=(text(label),text(value))
+                if pair[0] and pair[1] and pair not in rows:rows.append(pair)
+    return rows
+
+
+def append_product_notice(markup,doc):
+    rows=notice_rows(doc)
+    if not rows:return markup
+    def normalized(pair):return tuple(' '.join(value.split()) for value in pair)
+    existing=set()
+    for row in BeautifulSoup(markup,'html.parser').select('table tr'):
+        label,value=row.find('th'),row.find('td')
+        if label is not None and value is not None:existing.add(normalized((label.get_text(' ',strip=True),value.get_text(' ',strip=True))))
+    if all(normalized(pair) in existing for pair in rows):return markup
+    def cell(value):return html.escape(value).replace('\n','<br>')
+    table=''.join('<tr><th scope="row" style="border:1px solid #ddd;padding:8px;vertical-align:top">'+cell(label)+'</th><td style="border:1px solid #ddd;padding:8px;vertical-align:top">'+cell(value)+'</td></tr>' for label,value in rows)
+    return markup+'<div style="width:100%;max-width:780px;margin:24px auto;text-align:left"><h3>상품정보제공고시</h3><table style="width:100%;border-collapse:collapse"><tbody>'+table+'</tbody></table></div>'
 
 
 def resolve_product(ctx,number):
@@ -413,7 +449,7 @@ def crawl(ctx):
         if ctx.enabled('regular_price'):record['regular_price']=read_price(doc,True)
         if ctx.enabled('category'):
             record['category']=' > '.join(n.get_text(' ',strip=True) for n in doc.select('.mm_breadcrumb a[href*="/goods/category/"]')) or None
-        if ctx.enabled('detail_page'):record['detail_page']=detail(ctx,link,cache)
+        if ctx.enabled('detail_page'):record['detail_page']=append_product_notice(detail(ctx,link,cache),doc)
         wants=ctx.enabled('main_image') or ctx.enabled('additional_images')
         photos=merge_photos(gallery(ctx,doc,cache),detail_candidates(ctx,link,cache),cache) if wants else []
         if wants and not photos:raise CollectionError('갤러리·상세페이지 상품컷 수집 결과 없음')
@@ -426,7 +462,7 @@ def crawl(ctx):
             color=palette[0];row=dict(record,color=color['color_name'] or color['color_code'],**color)
             if ctx.enabled('main_image'):row['main_image']=photos[0]
             if ctx.enabled('additional_images'):
-                extras=photos[1:] or photos[:1];row['additional_images']=','.join(extras[i%len(extras)] for i in range(max(5,len(extras))))
+                extras=photos[1:6] or photos[:1];row['additional_images']=','.join(extras[i%len(extras)] for i in range(5))
             ctx.emit_result(row)
         ctx.log(number+': 브랜드 '+record['브랜드']+' / 상품 사진 '+str(len(photos))+'장 / 옵션 '+str(len(raw_options))+'개','SUCCESS')
     except (CollectionError,ValueError,KeyError) as exc:ctx.fail_item(str(exc));raise
