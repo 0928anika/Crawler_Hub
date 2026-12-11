@@ -6,10 +6,11 @@ import shutil
 import color_mapping as mapping
 from storage import atomic_json
 from photo_thumbnails import preview_url
+import automatic_photo_review
 
 
 def enabled(job):
-    return job.brand.get('id')=='phantom_official_no_model' or bool(job.brand.get('photo_exclusion'))
+    return job.brand.get('id')=='phantom_official_no_model' or automatic_photo_review.enabled(job) or bool(job.brand.get('photo_exclusion'))
 
 
 def photo_key(group,image):

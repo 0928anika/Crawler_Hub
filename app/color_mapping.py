@@ -10,6 +10,7 @@ from color_palette import normalize_palette
 import local_images
 import am_requests
 import photo_exclusion
+import automatic_photo_review
 
 
 DETAIL_OPTION_ID='__detail__'
@@ -24,16 +25,17 @@ def key(value):
 
 
 def is_manual(job):
-    return job.brand.get('mapping_mode')=='manual'
+    return job.brand.get('mapping_mode')=='manual' or automatic_photo_review.enabled(job)
 
 
 def is_hybrid(job):
-    return is_manual(job) and bool(job.brand.get('hybrid_mapping'))
+    return is_manual(job) and (bool(job.brand.get('hybrid_mapping')) or automatic_photo_review.enabled(job))
 
 
 def automatic_items(job):
     if not is_hybrid(job):return []
     items=successful_items(job)
+    if automatic_photo_review.enabled(job):return [item for item in items if not automatic_photo_review.image_urls(item)]
     pending={str(item['code']).strip().upper() for item in items if item.get('unmapped')}
     return [item for item in items if not item.get('unmapped') and str(item['code']).strip().upper() not in pending]
 
@@ -81,6 +83,8 @@ def source_groups(job):
             ids=image.setdefault('preassigned_color_ids',[image['preassigned_color_id']] if image.get('preassigned_color_id') else [])
             if match and match['id'] not in ids:ids.append(match['id'])
             group['review_required']=True
+    if automatic_photo_review.enabled(job):
+        for group in automatic_photo_review.groups(successful_items(job)):groups[group['id']]=group
     if is_hybrid(job):
         # Include existing official mappings only for product codes that need review.
         for item in successful_items(job):
@@ -432,6 +436,10 @@ def detail_preview(job,group_id):
     group=next((g for g in view['groups'] if g['id']==group_id),None)
     if group is None:raise ValueError('매핑할 품번을 찾을 수 없습니다.')
     markup='';notice=''
+    if automatic_photo_review.enabled(job) and 'detail_page' in job.selected:
+        rows=final_items(job,dict(view,groups=[group]))
+        markup=''.join(next((str(v or '') for h,v in row['raw'].items() if field_for(h)=='detail_page'),'') for row in rows)
+        return dict(code=group['code'],name=group['name'],html=markup,notice='사진 제외한 색상은 남은 갤러리와 사이즈표·고시로 구성하며, 제외하지 않은 색상은 기존 상세를 유지합니다.',product_url=first_product_link(job,group['code']))
     if manual_detail(job):return dict(code=group['code'],name=group['name'],html=selected_detail(job,group),notice='선택한 순서대로 구성한 상세페이지입니다.' if group['detail']['selected'] else '상세페이지 옵션에서 사진을 선택하세요.',product_url=first_product_link(job,group['code']))
     if job.brand.get('mapping_detail_mode')=='selected_images_with_tail' and job.brand.get('mapping_tail_scope')=='color' and 'detail_page' in job.selected:
         rows=final_items(job,dict(view,groups=[group]))
@@ -482,12 +490,15 @@ def final_items(job,view):
         group_items=grouped.get(group['code'],[])
         first_link=first_product_link(job,group['code'],group_items)
         detail=local_images.detail_entry(job,group['code']) if local_images.enabled(job) else None
-        compact,overflow=('',False) if job.brand.get('mapping_detail_mode')=='selected_images_with_tail' else (detail['filename'],False) if detail else excel_detail(selected_detail(job,group) if manual_detail(job) else shared_detail(job,group,group_items)) if 'detail_page' in job.selected else ('',False)
+        compact,overflow=('',False) if automatic_photo_review.enabled(job) or job.brand.get('mapping_detail_mode')=='selected_images_with_tail' else (detail['filename'],False) if detail else excel_detail(selected_detail(job,group) if manual_detail(job) else shared_detail(job,group,group_items)) if 'detail_page' in job.selected else ('',False)
         if overflow:raise ValueError(group['code']+': 공통 상세 HTML이 셀 한도를 초과합니다.')
         for color in group['colors']:
             images=local_images.ordered_images(group,color['id'])
             if not images:continue  # Explicitly saved empty colors are omitted.
-            if job.brand.get('mapping_detail_mode')=='selected_images_with_tail' and 'detail_page' in job.selected:
+            if automatic_photo_review.enabled(job) and 'detail_page' in job.selected:
+                compact,overflow=excel_detail(automatic_photo_review.detail(group,color,images,group_items))
+                if overflow:raise ValueError(group['code']+': 사진 제외 후 상세 HTML이 셀 한도를 초과합니다.')
+            elif job.brand.get('mapping_detail_mode')=='selected_images_with_tail' and 'detail_page' in job.selected:
                 selected_urls=list(dict.fromkeys(i['url'] for i in images))
                 tail_items=group_items
                 if job.brand.get('mapping_tail_scope')=='color':
@@ -497,7 +508,7 @@ def final_items(job,view):
                 compact,overflow=excel_detail(markup)
                 if overflow:raise ValueError(group['code']+': 선택 사진 상세 HTML이 셀 한도를 초과합니다.')
 
-            base=by_id[images[0]['item_id']];record={}
+            base=(automatic_photo_review.source_item(group_items,color) if automatic_photo_review.enabled(job) else None) or by_id[images[0]['item_id']];record={}
             for header,value in base['raw'].items():
                 field=field_for(header)
                 if field not in ('color','main_image','additional_images','detail_page'):record[header]=value
@@ -642,6 +653,11 @@ def export_sheet(job):
     if view['finalized']:
         rows=visible_items(job);headers=result_headers(job)
         return [headers]+[[item['raw'].get(h) for h in headers] for item in rows]
+    if automatic_photo_review.enabled(job):
+        # Opening trash does not change the old automatic export or add a
+        # mapping-status column. Only a confirmed review rebuilds its rows.
+        headers=result_headers(job)
+        return [headers]+[[item['raw'].get(h) for h in headers] for item in kept_items(job,job.items)]
     if job.brand.get('group_manual_pending'):
         headers=result_headers(job)
         return [headers]+[[item['raw'].get(h) for h in headers] for item in visible_items(job)]
