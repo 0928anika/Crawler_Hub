@@ -74,8 +74,9 @@ class WorkbookTests(unittest.TestCase):
 
     def browser_context(self):
         page=Mock();page.url=c.product_url('1MQPNWV001');page.locator.return_value.evaluate.return_value=self.payload['html']
-        context=Mock(pages=[page]);context.request.post.return_value.ok=True
-        context.request.post.return_value.json.return_value={'status':'Y','files':[dict(name='상품_BK_D1.jpg',url='https://bucket.s3.amazonaws.com/path/1MQPNWV001_BK_WDetail_view_860_D1.jpg?X-Amz-Signature=SECRET')]}
+        context=Mock(pages=[page])
+        context.request.post.side_effect=RuntimeError('unable to get local issuer certificate / cookie: SECRET')
+        page.evaluate.return_value={'files':[dict(name='상품_BK_D1.jpg',source_name='1MQPNWV001_BK_WDetail_view_860_D1.jpg')]}
         return context,page
 
     def test_browser_reader_discards_signed_urls_and_form_values(self):
@@ -84,10 +85,30 @@ class WorkbookTests(unittest.TestCase):
         serialized=json.dumps(product)
         self.assertNotIn('X-Amz',serialized);self.assertNotIn('SECRET',serialized);self.assertNotIn('ts_save',serialized)
         context.cookies.assert_not_called();page.goto.assert_not_called();page.click.assert_not_called()
+        context.request.post.assert_not_called();page.evaluate.assert_called_once_with(c.PHOTO_MANIFEST_JS,'1MQPNWV001')
 
     def test_unselected_pictures_do_not_request_the_download_manifest(self):
         context,page=self.browser_context();product=c.read_browser_product(context,'1MQPNWV001',False)
-        self.assertEqual(product['files'],[]);context.request.post.assert_not_called()
+        self.assertEqual(product['files'],[]);context.request.post.assert_not_called();page.evaluate.assert_not_called()
+
+    def test_manifest_failures_do_not_expose_cookie_or_signed_response_details(self):
+        page=Mock();page.evaluate.side_effect=RuntimeError('cookie: SECRET; X-Amz-Signature=SECRET')
+        with self.assertRaisesRegex(ValueError,'Chrome 상품 탭') as error:c.read_photo_manifest(page,'1MQPNWV001')
+        self.assertNotIn('SECRET',str(error.exception));self.assertIsNone(error.exception.__cause__)
+
+    def test_browser_manifest_http_login_timeout_and_bad_json_have_clear_errors(self):
+        for result,message in (({'error':'http','status':403},'HTTP 403'),({'error':'json'},'로그인 상태'),({'error':'timeout'},'30초'),({'error':'origin'},'품번 불일치'),({'error':'empty'},'상품 사진'),({'error':'network'},'HTTPS 접속'),({'files':[]},'상품 사진 없음')):
+            with self.subTest(result=result):
+                page=Mock();page.evaluate.return_value=result
+                with self.assertRaisesRegex(ValueError,message):c.read_photo_manifest(page,'1MQPNWV001')
+
+    def test_changed_source_invalidates_the_persistent_old_tls_broker(self):
+        old={'ready':True,'version':'old-api-request-client'};new={'ready':True,'version':c.broker_version(),'started':10**12}
+        with tempfile.TemporaryDirectory() as folder:
+            def request(info,path,*args,**kwargs):return {'ok':True,'version':info['version']}
+            with patch.object(c,'broker_folder',return_value=Path(folder)),patch.object(c,'broker_info',side_effect=[old,new]),patch.object(c,'broker_request',side_effect=request) as requests,patch.object(c.subprocess,'Popen') as launch:
+                self.assertIs(c.ensure_broker(Mock()),new)
+            self.assertTrue(any(call.args[1]=='/stop' for call in requests.call_args_list));launch.assert_called_once()
 
     def test_expired_login_has_a_clear_failure(self):
         context,page=self.browser_context();page.locator.return_value.wait_for.side_effect=RuntimeError('not present');page.locator.return_value.count.return_value=1

@@ -12,7 +12,67 @@ from crawler_rules import check_public_image
 
 SITE='https://digitalworkbook.mountia.com'
 HOST='digitalworkbook.mountia.com'
-REVISION='2026-12-11-mountia-workbook-1'
+REVISION='2026-12-11-mountia-workbook-2'
+
+# Use Chrome's own authenticated HTTPS connection, like the site's photo button.
+# APIRequestContext has a separate TLS client/trust store and may reject a
+# certificate chain that the already logged-in Chrome can use normally.
+PHOTO_MANIFEST_JS=r'''async (base) => {
+    if (location.origin !== 'https://digitalworkbook.mountia.com' ||
+        location.pathname.replace(/\/+$/, '') !== '/productview' ||
+        (new URL(location.href).searchParams.get('PROD_CD') || '').toUpperCase() !== base)
+        return {error: 'origin'};
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 30000);
+    try {
+        const response = await fetch('/dn/ajax_downloadzip.asp?PROD_CD=' + encodeURIComponent(base), {
+            method: 'POST', credentials: 'same-origin', mode: 'same-origin',
+            cache: 'no-store', redirect: 'error', signal: controller.signal,
+            headers: {'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest'}
+        });
+        if (!response.ok) return {error: 'http', status: response.status};
+        if (Number(response.headers.get('content-length')) > 4000000) return {error: 'large'};
+        const text = await response.text();
+        if (text.length > 4000000) return {error: 'large'};
+        let manifest;
+        try { manifest = JSON.parse(text); } catch (_) { return {error: 'json'}; }
+        if (!manifest || manifest.status !== 'Y' || !Array.isArray(manifest.files) || !manifest.files.length)
+            return {error: 'empty'};
+        if (manifest.files.length > 1000) return {error: 'large'};
+        const files = [];
+        for (const row of manifest.files) {
+            if (!row || typeof row.url !== 'string') continue;
+            try {
+                const source = new URL(row.url, location.href);
+                if (!['https:', 'http:'].includes(source.protocol)) continue;
+                // Only filenames leave the page. Signed URLs, headers and
+                // response bodies must never reach a result or error log.
+                files.push({name: String(row.name || ''), source_name: source.pathname.split('/').pop()});
+            } catch (_) {}
+        }
+        return files.length ? {files} : {error: 'empty'};
+    } catch (_) {
+        return {error: controller.signal.aborted ? 'timeout' : 'network'};
+    } finally { clearTimeout(timer); }
+}'''
+
+
+def read_photo_manifest(page,base):
+    try:result=page.evaluate(PHOTO_MANIFEST_JS,base)
+    except Exception:
+        # Do not propagate Playwright call logs, which may include auth headers.
+        raise ValueError('[사진 목록 조회 실패] Chrome 상품 탭의 연결이 끊겼거나 페이지가 이동했습니다. 다시 실행하세요.') from None
+    if not isinstance(result,dict):raise ValueError('[사진 목록 구조 확인 실패] Chrome 응답 형식을 확인하지 못했습니다.')
+    error=result.get('error')
+    if error=='origin':raise ValueError('[품번 불일치] 사진 목록 요청 전에 워크북 상품 탭이 변경됐습니다.')
+    if error=='http':
+        status=result.get('status');status=status if isinstance(status,int) and 100<=status<=599 else '확인 불가'
+        raise ValueError('[사진 목록 조회 실패] Chrome 다운로드 목록 HTTP '+str(status)+' / 로그인·접속 상태를 확인하세요.')
+    reasons={'json':'로그인 상태 또는 사진 목록 JSON을 확인하세요.','empty':'공식 다운로드 목록에 상품 사진이 없습니다.','large':'공식 사진 목록 응답 최대 용량을 초과했습니다.','timeout':'Chrome 사진 목록 응답이 30초 안에 도착하지 않았습니다.','network':'Chrome에서 사진 목록을 요청하지 못했습니다. 해당 탭의 로그인·HTTPS 접속 상태를 확인하세요.'}
+    if error:raise ValueError('[사진 목록 조회 실패] '+reasons.get(error,'Chrome 사진 목록 응답을 확인하지 못했습니다.'))
+    files=result.get('files')
+    if not isinstance(files,list) or not files or len(files)>1000:raise ValueError('[상품 사진 없음] 워크북 다운로드 목록이 비어 있거나 형식이 다릅니다.')
+    return [dict(name=str(row.get('name') or ''),source_name=unquote(str(row.get('source_name') or ''))) for row in files if isinstance(row,dict)]
 
 
 def input_code(value):
@@ -53,16 +113,7 @@ def read_browser_product(context,code,needs_images=True):
     text=doc.select_one('.info_1').get_text(' ',strip=True)
     found=re.search(r'제품코드\s*:\s*([A-Z0-9]+)',text,re.I)
     if not found or found[1].upper()!=base:raise ValueError('[품번 불일치] 요청 품번과 워크북 상품 원문이 다릅니다.')
-    manifest={'files':[]}
-    if needs_images:
-        response=context.request.post(SITE+'/dn/ajax_downloadzip.asp?'+urlencode({'PROD_CD':base}),timeout=30000)
-        if not response.ok:raise ValueError('[사진 목록 조회 실패] 내부망 다운로드 목록 HTTP '+str(response.status))
-        try:manifest=response.json()
-        except Exception as exc:raise ValueError('[로그인 또는 사진 목록 확인 필요] 다운로드 목록 JSON을 확인하지 못했습니다.') from exc
-        if manifest.get('status')!='Y' or not isinstance(manifest.get('files'),list):raise ValueError('[상품 사진 없음] 워크북 다운로드 목록이 비어 있습니다.')
-    # Signed storage URLs are for the site's temporary ZIP download. Never expose
-    # them in output or logs. Retain only the official filename declarations.
-    names=[dict(name=str(row.get('name') or ''),source_name=unquote(urlsplit(str(row.get('url') or '')).path.rsplit('/',1)[-1])) for row in manifest['files'] if isinstance(row,dict)]
+    names=read_photo_manifest(page,base) if needs_images else []
     for node in doc.select('form,input,textarea,script,style,.info_btns'):node.decompose()
     return {'html':str(doc),'url':page.url,'files':names}
 
