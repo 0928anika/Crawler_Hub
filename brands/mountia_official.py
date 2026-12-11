@@ -13,7 +13,7 @@ from crawler_rules import check_public_image, validate_gallery_image, gallery_sl
 
 SITE = 'https://www.byn.kr'
 BRAND_PATH = 'mountia'
-REVISION = '2026-11-20-mountia-2'
+REVISION = '2026-12-11-mountia-3'
 POLICY = dict(checked_on='2026-11-10',source='https://marketplace.coupang.com/mba/listing',min_side=500,max_bytes=10000000,formats=['JPEG','PNG','WEBP'],max_aspect=1.8)
 # 블랙야크 공식 어댑터(byn.kr 공통 구조)를 마운티아 브랜드관(hta_brand=mountia)에 적용. 사용자 단독 마운티아 크롤러와 같은 선택자.
 # 원본 상품 고시는 텍스트, 숨겨진 사이즈 가이드는 HTML 표로 이미 제공된다.
@@ -40,9 +40,25 @@ def official(url):
 def identity(doc,base):
     node=doc.select_one('.prd-desc__code-value')
     if not node:raise ValueError('공식 상품코드 누락: 언어 선택/오류 페이지 또는 형식 변경')
-    sku=node.get_text(strip=True).upper();m=re.fullmatch(r'([A-Z0-9]{10})([A-Z0-9]{2})',sku)
+    sku=node.get_text(strip=True).upper();m=re.fullmatch(r'([A-Z0-9]{10})([A-Z0-9]{2})?',sku)
     if not m:raise ValueError('공식 전체 품번 형식 확인 실패: '+sku)
     if m[1]!=base:return None
+    code=m[2]
+    if not code:
+        # Current pages show only the base style. The selected official chip
+        # and the current pno's gallery explicitly declare STYLE_COLOR filenames.
+        selected=doc.select_one('.prd-info__color-chip--active img')
+        match=THUMB_CODE.search(selected.get('data-src') or selected.get('src') or '') if selected else None
+        if not match or match[1].upper()!=base or len(match[2])!=2:
+            raise ValueError('공식 활성 색상칩에서 품번·색상코드를 확인하지 못했습니다: '+base)
+        code=match[2].upper()
+        declared=set()
+        for image in doc.select('.prd-thumb__item[data-type="image"] img'):
+            found=THUMB_CODE.search(image.get('data-src') or image.get('src') or '')
+            if found:declared.add((found[1].upper(),found[2].upper()))
+        if declared!={(base,code)}:
+            raise ValueError('공식 활성 색상칩과 현재 상품 사진의 품번·색상이 일치하지 않습니다: '+base)
+        sku=base+code
     canonical = doc.select_one('meta[property="og:url"]')
     if canonical:
         brand = parse_qs(urlsplit(canonical.get('content', '')).query).get('hta_brand')
@@ -51,7 +67,7 @@ def identity(doc,base):
     color_node=doc.select_one('.prd-info__color-name');color=color_node.get_text(' ',strip=True) if color_node else ''
     name=clean_product_name(raw,['마운티아','MOUNTIA'],[base,sku])
     if not name:raise ValueError('공식 상품명 없음')
-    return dict(product_code=base,product_name=name,color=color or m[2],color_name=color,color_code=m[2],**{'원본 상품명':raw,'공식 전체 품번':sku})
+    return dict(product_code=base,product_name=name,color=color or code,color_name=color,color_code=code,**{'원본 상품명':raw,'공식 전체 품번':sku})
 
 
 def linked_colors(doc,final):
