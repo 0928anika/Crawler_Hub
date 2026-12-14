@@ -28,7 +28,7 @@ from urllib.parse import parse_qs, urlsplit
 
 from crawler_rules import check_public_image, validate_gallery_image, gallery_slots
 
-REVISION = '2026-12-15-coupang-viid-3-detail-text'
+REVISION = '2026-12-15-coupang-viid-4-detail-html'
 SITE = 'https://www.coupang.com'
 HOSTS = {'www.coupang.com', 'coupang.com', 'm.coupang.com'}
 IMAGE_HOSTS = {'image.coupangcdn.com', 'image1.coupangcdn.com', 'image2.coupangcdn.com', 'image3.coupangcdn.com',
@@ -109,7 +109,7 @@ EXTRACT_JS = r"""async () => {
     atf: atf ? {title: atf.title, pureTitle: atf.pureTitle, productId: atf.productId, brand: atf.brand,
       leafCategoryInfo: atf.leafCategoryInfo, attributeTitle: atf.attributeTitle, options} : null,
     brief, detail: det ? (det.querySelectorAll('img').length ? [...det.querySelectorAll('img')].map(i => i.getAttribute('src') || i.dataset.src || '').filter(Boolean) : []) : null,
-    detailBlocks, crumbs, mpn: (text.match(/Manufacturer Part Number:\s*([^\n]+)/) || [])[1] || '',
+    detailBlocks, detailHtml: det ? det.innerHTML.slice(0, 2000000) : null, crumbs, mpn: (text.match(/Manufacturer Part Number:\s*([^\n]+)/) || [])[1] || '',
     coupangIds: (text.match(/쿠팡상품번호:\s*(\d+)\s*-\s*(\d+)/) || []).slice(1),
     notSelling: /현재 판매 중인 상품이 아닙니다/.test(text),
     blocked: /요청하신 페이지의 사용권한이 없습니다/.test(text)
@@ -493,29 +493,115 @@ def detail_text_ok(text):
     return True
 
 
-def detail_html(ctx, data, cache):
-    blocks = data.get('detailBlocks')
-    if blocks is None:  # 예전 추출 결과(이미지 주소 목록)도 처리
-        blocks = [['img', raw] for raw in data.get('detail') or []]
-    parts, seen_images, seen_text, dropped = [], set(), set(), 0
-    for kind, value in blocks:
-        if kind == 'img':
-            url = image_url(value)
-            if url and url not in seen_images and checked(ctx, url, cache):
-                seen_images.add(url)
-                parts.append('<p><img src="' + html.escape(url, quote=True) + '" alt="상품 상세" style="max-width:100%"></p>')
-        elif kind == 'text':
-            text = str(value or '').strip()
-            if text in seen_text:
+DETAIL_KEEP = {'p', 'br', 'b', 'strong', 'em', 'i', 'ul', 'ol', 'li', 'dl', 'dt', 'dd', 'table', 'caption', 'thead', 'tbody',
+               'tfoot', 'tr', 'th', 'td', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'img', 'hr', 'div'}
+DETAIL_DROP = {'script', 'style', 'noscript', 'iframe', 'object', 'embed', 'form', 'input', 'button', 'select', 'textarea',
+               'svg', 'video', 'audio', 'link', 'meta', 'template'}
+TEXT_BLOCKS = ('p', 'li', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'dt', 'dd', 'div', 'caption')
+
+
+def detail_html_from_page(ctx, raw, cache):
+    """상세 영역 HTML에서 표·굵게·제목·목록·줄바꿈은 살리고, 색·크기·글씨체 같은 서식(style)은 뺌.
+    판매자 연락처·반품/교환·배송 안내 글(문단·표 단위)만 제외."""
+    from bs4 import BeautifulSoup, Comment
+    soup = BeautifulSoup(str(raw or ''), 'html.parser')
+    for node in soup.find_all(string=lambda value: isinstance(value, Comment)):
+        node.extract()
+    for tag in soup.find_all(DETAIL_DROP):
+        tag.decompose()
+    seen_images, dropped = set(), 0
+    for tag in list(soup.find_all(True)):
+        if tag.parent is None:
+            continue
+        if tag.name == 'img':
+            url = ''
+            for key in ('src', 'data-src', 'data-original', 'data-lazy-src'):
+                url = image_url(tag.get(key))
+                if url:
+                    break
+            if not url or url in seen_images or not checked(ctx, url, cache):
+                tag.decompose()
                 continue
-            seen_text.add(text)
-            if not detail_text_ok(text):
-                dropped += 1
-                continue
-            parts.append('<p>' + html.escape(text).replace('\n', '<br>') + '</p>')
+            seen_images.add(url)
+            tag.attrs = {'src': url, 'alt': '상품 상세', 'style': 'max-width:100%'}
+        elif tag.name in DETAIL_KEEP:
+            keep = {k: str(tag[k]) for k in ('colspan', 'rowspan') if tag.name in ('td', 'th') and str(tag.get(k, '')).isdigit()
+                    and 1 < int(tag[k]) <= 100}
+            tag.attrs = keep
+        else:
+            tag.unwrap()  # span·font·a·u 등: 글은 남기고 꾸밈만 뺌
+    # 판매자·반품/교환·배송 안내: 표는 표 통째로, 글은 문단 단위로
+    for table in soup.find_all('table'):
+        if table.parent is not None and SELLER_TEXT.search(table.get_text(' ', strip=True)):
+            table.decompose()
+            dropped += 1
+    for tag in soup.find_all(TEXT_BLOCKS):
+        if tag.parent is None or tag.find(['table', 'img', 'p', 'li', 'div', 'ul', 'ol', 'dl']) or tag.find_parent('table'):
+            continue
+        if tag.find('br'):
+            # 줄바꿈(<br>)으로 이어 쓴 상자: 판매자 안내 줄만 빼고 나머지 줄은 살림
+            line = []
+            for child in list(tag.children) + [None]:
+                if child is None or getattr(child, 'name', None) == 'br':
+                    text = ' '.join(getattr(n, 'get_text', lambda *a, **k: str(n))(' ', strip=True) if getattr(n, 'name', None) else str(n).strip() for n in line).strip()
+                    if text and not detail_text_ok(text):
+                        for n in line:
+                            n.extract()
+                        if child is not None:
+                            child.extract()
+                        dropped += 1
+                    line = []
+                else:
+                    line.append(child)
+            if not tag.get_text(strip=True) and not tag.find('img'):
+                tag.decompose()
+            continue
+        text = tag.get_text(' ', strip=True)
+        if text and not detail_text_ok(text):
+            tag.decompose()
+            dropped += 1
+    for node in list(soup.find_all(string=True)):  # 블록 밖에 바로 놓인 글
+        if node.parent is None or node.find_parent(['table'] + list(TEXT_BLOCKS)):
+            continue
+        if str(node).strip() and not detail_text_ok(str(node)):
+            node.extract()
+            dropped += 1
+    for tag in reversed(soup.find_all(['div', 'p', 'li', 'ul', 'ol', 'dl', 'b', 'strong', 'em', 'i', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6'])):
+        if tag.parent is not None and not tag.get_text(strip=True) and not tag.find(['img', 'table', 'br', 'hr']):
+            tag.decompose()  # 비어 있는 꾸밈 상자
     if dropped:
         ctx.log('상세 글 중 판매자 연락처·반품/교환·배송 안내 ' + str(dropped) + '건 제외', 'INFO')
-    markup = ''.join(parts) + brief_table(data.get('brief') or [])
+    markup = re.sub(r'\s+', ' ', str(soup)).strip()
+    return markup if (seen_images or re.sub(r'<[^>]+>', '', markup).strip()) else ''
+
+
+def detail_html(ctx, data, cache):
+    if data.get('detailHtml') is not None:
+        parts_markup = detail_html_from_page(ctx, data.get('detailHtml'), cache)
+    else:  # 예전 추출 결과(글·이미지 목록 / 이미지 주소 목록)도 처리
+        blocks = data.get('detailBlocks')
+        if blocks is None:
+            blocks = [['img', raw] for raw in data.get('detail') or []]
+        parts, seen_images, seen_text, dropped = [], set(), set(), 0
+        for kind, value in blocks:
+            if kind == 'img':
+                url = image_url(value)
+                if url and url not in seen_images and checked(ctx, url, cache):
+                    seen_images.add(url)
+                    parts.append('<p><img src="' + html.escape(url, quote=True) + '" alt="상품 상세" style="max-width:100%"></p>')
+            elif kind == 'text':
+                text = str(value or '').strip()
+                if text in seen_text:
+                    continue
+                seen_text.add(text)
+                if not detail_text_ok(text):
+                    dropped += 1
+                    continue
+                parts.append('<p>' + html.escape(text).replace('\n', '<br>') + '</p>')
+        if dropped:
+            ctx.log('상세 글 중 판매자 연락처·반품/교환·배송 안내 ' + str(dropped) + '건 제외', 'INFO')
+        parts_markup = ''.join(parts)
+    markup = parts_markup + brief_table(data.get('brief') or [])
     if not markup:
         ctx.log('상품상세 이미지·글·필수 표기 정보 없음(판매 종료 상품이거나 불러오지 못함): 상세 빈칸', 'WARNING')
         return ''

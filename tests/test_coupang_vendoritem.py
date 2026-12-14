@@ -125,6 +125,26 @@ class CoupangTest(unittest.TestCase):
         order = [row.index(x) for x in ('부드러운', NAVY.split('/')[-1], '모델 착용', WHITE.split('/')[-1], '필수 표기 정보')]
         self.assertEqual(order, sorted(order))
 
+    def test_detail_html_keeps_tables_and_emphasis_drops_styles_and_seller_text(self):
+        data = page()
+        data['detailHtml'] = ('<div style="font-family:Nanum;color:red"><p style="font-size:20px"><span style="color:blue">'
+                              '<b>부드러운</b> 코튼 소재</span></p><h3 class="x">SIZE</h3>'
+                              '<table style="width:500px"><tr><th>사이즈</th><th colspan="2">가슴</th></tr><tr><td>M</td><td>50</td><td>52</td></tr></table>'
+                              '<img src="data:image/gif;base64,AAA" data-src="' + NAVY + '">'
+                              '<div>모델 착용: M<br>판매자 연락처 02-1234<br>세탁기 사용 불가</div>'
+                              '<table><tr><td>반품/교환 주소</td><td>서울시</td></tr></table>'
+                              '<p><a href="http://evil.example">링크 글</a></p><script>alert(1)</script><ul><li>특징1</li><li>배송 안내: 2일</li></ul></div>')
+        row = self.run_with('92971716055', data).rows[0]['detail_page']
+        for kept in ('<b>부드러운</b> 코튼 소재', '<h3>SIZE</h3>', '<th colspan="2">가슴</th>', '<td>52</td>', 'https:' + NAVY,
+                     '모델 착용: M<br/>세탁기 사용 불가', '<li>특징1</li>', '링크 글', '필수 표기 정보'):
+            self.assertIn(kept, row)
+        for gone in ('font-family', 'color:', 'font-size:20px', '02-1234', '서울시', 'evil.example', 'alert', '배송 안내', 'data:image'):
+            self.assertNotIn(gone, row)
+        from detail_store import excel_detail
+        cell = excel_detail(row)[0]
+        self.assertIn('<th colspan="2"', cell)
+        self.assertIn('<b>부드러운</b>', cell)
+
     def test_not_selling_viid_kept_with_status(self):
         ctx = self.run_with('96402909989', page('96402909989', not_selling=True))
         row = ctx.rows[0]
