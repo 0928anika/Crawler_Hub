@@ -87,3 +87,46 @@ class SmartstoreIntegratedRecheck(unittest.TestCase):
         import inspect
         src = inspect.getsource(v.read_product_page)
         self.assertIn("page.on('requestfinished',receive)", src); self.assertIn('page.reload(', src)
+
+    def test_state_with_wrapped_product(self):
+        import json as _j
+        state = {'channel': {'url': 'ncsongpa269'}, 'simpleProductForDetailPage': {'A': {'id': 13930192509, 'name': 'x'}}}
+        html = '<script>window.__PRELOADED_STATE__=' + _j.dumps(state) + '</script>'
+        self.assertEqual(v.state_from(html)['simpleProductForDetailPage']['id'], 13930192509)
+
+    def _receive(self, url, body):
+        import json as _j
+        captured = {}; page = Mock(); handlers = {}
+        page.on.side_effect = lambda ev, fn: handlers.__setitem__(ev, fn)
+        page.url = 'https://smartstore.naver.com/ncsongpa269/products/13930192509'
+        page.content.return_value = ''
+        ctx = Mock(); ctx.enabled.return_value = False
+        resp = Mock(url=url, status=200); resp.body.return_value = _j.dumps(body).encode()
+        req = Mock(); req.response.return_value = resp
+        def stop(*a, **k):
+            handlers['requestfinished'](req); raise RuntimeError('stop')
+        with patch.object(v, 'wait_access', side_effect=lambda *a, **k: captured.update(page_captured=a[4]) or stop()):
+            with self.assertRaises(RuntimeError): v.read_product_page(ctx, Mock(), '13930192509', page=page)
+        return captured['page_captured']
+
+    def test_product_api_path_change_is_still_captured(self):
+        for url in ('https://smartstore.naver.com/i/v2/channels/UID/products/13930192509?withWindow=false',
+                    'https://smartstore.naver.com/n/v2/channels/UID/products/13930192509',
+                    'https://smartstore.naver.com/i/v1/products/13930192509'):
+            got = self._receive(url, {'id': 13930192509, 'name': '상품', 'channel': {'channelUid': 'UID'}})
+            self.assertEqual(got['product']['name'], '상품', url)
+        self.assertNotIn('product', self._receive('https://smartstore.naver.com/i/v2/channels/UID/products/13930192509', {'id': 1, 'name': 'x', 'channel': {'channelUid': 'UID'}}))
+
+    def test_wait_access_passes_on_brand_redirect_or_product_response(self):
+        page = Mock(); page.is_closed.return_value = False
+        page.url = 'https://brand.naver.com/somebrand/products/13930192509'
+        page.content.return_value = '<script>window.__PRELOADED_STATE__={"product":{"A":{"id":13930192509,"name":"x"}}}</script>'
+        self.assertEqual(v.wait_access(Mock(), page, '13930192509', 200, {})['product']['name'], 'x')
+        page.url = 'https://smartstore.naver.com/'; page.content.return_value = ''
+        self.assertEqual(v.wait_access(Mock(), page, '13930192509', 200, {'product': {'id': 13930192509, 'name': 'y'}}), {})
+
+    def test_timeout_message_says_where_it_stopped(self):
+        page = Mock(); page.is_closed.return_value = False; page.url = 'https://smartstore.naver.com/ncsongpa269/error'
+        page.content.return_value = ''
+        with self.assertRaisesRegex(ValueError, '현재 탭: smartstore.naver.com/ncsongpa269/error / 상품 응답 없음'):
+            v.wait_access(Mock(), page, '13930192509', 200, {}, timeout=0.3)
