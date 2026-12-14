@@ -4,6 +4,7 @@ PORTAL_API_VERSION = 1
 # 상품번호(숫자)는 직접 조회, 품번(VBR1823 등)은 스토어 내부 검색 후 모델명·상품명 재확인. 사진은 색상 수동 매핑 후보.
 # 브랜드스토어 응답 channel.url은 스마트스토어 ID일 수 있어 brandUrl까지 확인(channel_matches).
 # 2026-12-14 생성: brand.naver.com이 작업 환경에서 열리지 않아 실사이트 확인 전 — 첫 실행 로그 확인 필요.
+# 2026-12-14 v2: 첫 실행에서 고시만 수집·사진 0장 → 상세 본문 외부 이미지 서버/프록시 주소 허용, 흰 배경 세트컷 콜라주 오판 방지.
 import hashlib, html, io, json, re, time, base64, binascii, os, subprocess, tempfile
 import sys
 from pathlib import Path
@@ -29,7 +30,7 @@ def money(value):
 
 def public_image(ctx,url,cache,detail=False):
     parsed = urlsplit(url)
-    external=False
+    external=detail  # 상세 본문 이미지는 브랜드 자체 이미지 서버(외부 https)일 수 있음 — 상품 상세 응답에 들어 있는 주소만 여기로 옴
     if parsed.scheme!='https' or parsed.username or parsed.password or '..' in unquote(parsed.path).split('/') or not (external or parsed.hostname in ('shop-phinf.pstatic.net','shop1.phinf.naver.net','shop2.phinf.naver.net')):
         raise ValueError('확인되지 않은 상품 이미지 호스트: '+url)
     key=(url,detail)
@@ -43,7 +44,15 @@ def public_image(ctx,url,cache,detail=False):
     return result
 
 
+def white_border(image):
+    gray=image.convert('L').resize((120,120));px=gray.load()
+    edge=[px[x,y] for y in (0,1,118,119) for x in range(120)]+[px[x,y] for x in (0,1,118,119) for y in range(120)]
+    return sum(v>=240 for v in edge)/len(edge)
+
+
 def internal_gutter(image):
+    # 흰 배경 상품컷(브라·팬티 세트를 위아래로 놓은 컷 등)은 상품 사이 흰 틈이 있어도 콜라주가 아님
+    if white_border(image)>=.9:return False
     thumb=image.convert('RGB');thumb.thumbnail((160,160))
     for source in (thumb,thumb.transpose(Image.Transpose.ROTATE_90)):
         width,height=source.size;px=source.load()
@@ -161,9 +170,24 @@ def body_image_urls(source):
             except (ValueError,TypeError):pass
         url=str(declared.get('src') or node.get('data-src') or node.get('src') or '').strip()
         if url.startswith('//'):url='https:'+url
-        if urlsplit(url).hostname not in ('shop-phinf.pstatic.net','shop1.phinf.naver.net','shop2.phinf.naver.net'):continue
+        url=proxy_original(url)
+        parsed=urlsplit(url)
+        # 브랜드스토어 상세는 네이버 이미지(shop-phinf) 외에 브랜드 자체 이미지 서버 주소를 쓰는 경우가 많음 → https 이미지면 후보
+        if parsed.scheme!='https' or not parsed.hostname or parsed.username or parsed.password:continue
         if url not in found:found.append(url)
     return found
+
+
+def proxy_original(url):
+    """proxy-smartstore.naver.net/img/<base64 원본주소> → 원본 주소(만료되는 프록시 토큰은 쓰지 않음)."""
+    parsed=urlsplit(url)
+    if parsed.hostname!='proxy-smartstore.naver.net' or not parsed.path.startswith('/img/'):return url
+    encoded=unquote(parsed.path[len('/img/'):])
+    if len(encoded)>16000:return ''
+    try:decoded=base64.b64decode(encoded+'='*(-len(encoded)%4),altchars=b'-_',validate=True).decode('utf-8')
+    except (ValueError,UnicodeError,binascii.Error):return ''
+    decoded=decoded if decoded.startswith(('http://','https://')) else 'https://'+decoded
+    return re.sub(r'^http://','https://',decoded)
 
 
 def body_gallery(ctx,source,cache):
@@ -682,7 +706,7 @@ def broker_folder():
     return home/'browser-profiles/venus_naver_official/existing-connection'
 
 
-def broker_version():return 'venus-naver-v1'
+def broker_version():return 'venus-naver-v2'
 
 def compatible_broker_versions():return {broker_version()}
 
@@ -812,6 +836,8 @@ def collect_one(ctx,number,loaded):
         if ctx.enabled('regular_price'):record['regular_price']=selected_regular_price(product)
         if ctx.enabled('category'):record['category']=str((product.get('category') or {}).get('wholeCategoryName') or '')
         cache={};photos=[];body=''
+        ctx.log('수집 원본 확인: 상품 데이터 사진 '+str(len(product.get('productImages') or [])+(0 if product.get('productImages') else len([u for u in [product.get('representativeImageUrl')]+list(product.get('optionalImageUrls') or []) if u])))
+                +'장 · 상세 본문 '+str(len(source or ''))+'자 · 본문 이미지 '+str(len(body_image_urls(source)))+'장','INFO')
         prefetch_images(ctx,product,source,cache)
         if ctx.enabled('detail_page'):body=detail_markup(ctx,source,product,cache);record['detail_page']=body
         if ctx.enabled('main_image') or ctx.enabled('additional_images'):

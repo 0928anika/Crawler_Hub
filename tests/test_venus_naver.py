@@ -60,6 +60,27 @@ class VenusNaver(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, '스토어'):
                 v.crawl(ctx)
 
+    def test_detail_images_on_brand_server_and_proxy_are_kept(self):
+        import base64
+        original = 'https://www.venus-eshop.co.kr/detail/VBR1823_01.jpg'
+        proxy = 'https://proxy-smartstore.naver.net/img/' + base64.urlsafe_b64encode(original.encode()).decode().rstrip('=') + '?token=abc'
+        source = ('<div class="se-main-container"><img src="' + proxy + '"><img src="https://shop-phinf.pstatic.net/a.jpg">'
+                  '<img src="data:image/png;base64,AAA"><img src="http://insecure.example.com/x.jpg"></div>')
+        self.assertEqual(v.body_image_urls(source), [original, 'https://shop-phinf.pstatic.net/a.jpg'])
+        with self.assertRaises(ValueError):  # 썸네일(갤러리)은 네이버 이미지 서버만
+            v.public_image(Mock(), original, {}, False)
+
+    def test_set_shot_on_white_is_not_collage(self):
+        from PIL import Image, ImageDraw
+        img = Image.new('RGB', (1000, 1000), 'white')
+        d = ImageDraw.Draw(img)
+        d.rectangle((250, 120, 750, 430), fill=(30, 30, 30))   # 브라
+        d.rectangle((300, 560, 700, 880), fill=(30, 30, 30))   # 팬티 — 사이에 가로 흰 틈
+        self.assertFalse(v.internal_gutter(img))
+        panels = Image.new('RGB', (1000, 1000), (120, 110, 100))
+        ImageDraw.Draw(panels).rectangle((0, 480, 999, 520), fill='white')  # 배경 있는 사진 두 장 사이 흰 띠
+        self.assertTrue(v.internal_gutter(panels))
+
     def test_metadata(self):
         meta = json.loads((ROOT / 'brands' / 'venus_naver_official.json').read_text(encoding='utf-8'))
         self.assertEqual((meta['id'], meta['script'], meta['store_input'], meta['mapping_mode']),
