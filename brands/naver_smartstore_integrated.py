@@ -24,7 +24,7 @@ def money(value):
 
 def public_image(ctx,url,cache,detail=False):
     parsed = urlsplit(url)
-    external=False
+    external=detail  # 상세 본문 이미지는 브랜드 자체 이미지 서버(외부 https)일 수 있음 — 상품 상세 응답에 들어 있는 주소만 여기로 옴
     if parsed.scheme!='https' or parsed.username or parsed.password or '..' in unquote(parsed.path).split('/') or not (external or parsed.hostname in ('shop-phinf.pstatic.net','shop1.phinf.naver.net','shop2.phinf.naver.net')):
         raise ValueError('확인되지 않은 상품 이미지 호스트: '+url)
     key=(url,detail)
@@ -38,7 +38,15 @@ def public_image(ctx,url,cache,detail=False):
     return result
 
 
+def white_border(image):
+    gray=image.convert('L').resize((120,120));px=gray.load()
+    edge=[px[x,y] for y in (0,1,118,119) for x in range(120)]+[px[x,y] for x in (0,1,118,119) for y in range(120)]
+    return sum(v>=240 for v in edge)/len(edge)
+
+
 def internal_gutter(image):
+    # 흰 배경 상품컷(여러 상품을 위아래로 놓은 컷 등)은 상품 사이 흰 틈이 있어도 콜라주가 아님
+    if white_border(image)>=.9:return False
     thumb=image.convert('RGB');thumb.thumbnail((160,160))
     for source in (thumb,thumb.transpose(Image.Transpose.ROTATE_90)):
         width,height=source.size;px=source.load()
@@ -156,9 +164,24 @@ def body_image_urls(source):
             except (ValueError,TypeError):pass
         url=str(declared.get('src') or node.get('data-src') or node.get('src') or '').strip()
         if url.startswith('//'):url='https:'+url
-        if urlsplit(url).hostname not in ('shop-phinf.pstatic.net','shop1.phinf.naver.net','shop2.phinf.naver.net'):continue
+        url=proxy_original(url)
+        parsed=urlsplit(url)
+        # 상세 본문은 네이버 이미지(shop-phinf) 외에 판매자 자체 이미지 서버 주소를 쓰는 경우가 많음 → https 이미지면 후보
+        if parsed.scheme!='https' or not parsed.hostname or parsed.username or parsed.password:continue
         if url not in found:found.append(url)
     return found
+
+
+def proxy_original(url):
+    """proxy-smartstore.naver.net/img/<base64 원본주소> → 원본 주소(만료되는 프록시 토큰은 쓰지 않음)."""
+    parsed=urlsplit(url)
+    if parsed.hostname!='proxy-smartstore.naver.net' or not parsed.path.startswith('/img/'):return url
+    encoded=unquote(parsed.path[len('/img/'):])
+    if len(encoded)>16000:return ''
+    try:decoded=base64.b64decode(encoded+'='*(-len(encoded)%4),altchars=b'-_',validate=True).decode('utf-8')
+    except (ValueError,UnicodeError,binascii.Error):return ''
+    decoded=decoded if decoded.startswith(('http://','https://')) else 'https://'+decoded
+    return re.sub(r'^http://','https://',decoded)
 
 
 def body_gallery(ctx,source,cache):
@@ -323,9 +346,9 @@ def exact_model(product,code):
     return bool(re.search(r'(?<![A-Z0-9])'+re.escape(code)+r'(?![A-Z0-9])',str(product.get('name') or ''),re.I))
 
 
-def resolve_numbers(ctx,browser,identifier):
+def resolve_numbers(ctx,browser,identifier,page=None):
     if re.fullmatch(r'[1-9][0-9]{5,19}',identifier):return [identifier]
-    page=existing_product_tab(browser);numbers=[];seen=set()
+    page=page if page is not None else existing_product_tab(browser);numbers=[];seen=set()
     for index in range(1,11):
         ctx.checkpoint();url=SITE+'/'+STORE+'/search?'+urlencode({'q':identifier,'page':index})
         response=page.goto(url,wait_until='domcontentloaded',timeout=30000)
@@ -428,7 +451,8 @@ def selected_regular_price(product):
 
 def detail_markup(ctx,source,product,cache):
     doc=BeautifulSoup(source,'html.parser');area=doc.select_one('.se-main-container') or doc;parts=[];seen=set()
-    candidates=[]
+    candidates=[];dropped=[]
+    ctx.log('상세 본문 이미지 '+str(len(body_image_urls(source)))+'장 확인','INFO')
     for url in body_image_urls(source):
         if re.search(r'banner|shipping|delivery|coupon|배송|교환|반품',unquote(urlsplit(url).path),re.I):continue
         result=public_image(ctx,url,cache,True)
@@ -439,9 +463,15 @@ def detail_markup(ctx,source,product,cache):
         for (url,im),words in zip(batch,texts):
             if isinstance(words,Exception):raise ValueError('배송/판매자 안내 이미지 검사 미완료: '+str(words))
             cache[(url,True)]['ocr_words']=words
-            if re.search(r'배송안내|배송기간|교환반품|반품안내|고객센터|구매전필독|쿠폰|shipping|delivery|refund',re.sub(r'\s+','',words),re.I):
-                ctx.log('배송/판매자 안내가 포함된 상세 이미지 제외: '+url,'WARNING');continue
+            # 긴 상세 통이미지는 맨 아래 배송/교환 안내가 붙어 있어도 상품 상세이므로 유지
+            tall=im.height>=im.width*2.5
+            if not tall and re.search(r'배송안내|배송기간|교환반품|반품안내|고객센터|구매전필독|쿠폰|shipping|delivery|refund',re.sub(r'\s+','',words),re.I):
+                ctx.log('배송/판매자 안내가 포함된 상세 이미지 제외: '+url,'WARNING');dropped.append(url);continue
             parts.append('<p><img src="'+html.escape(url,quote=True)+'" style="max-width:100%;height:auto"></p>')
+    if candidates and not parts:
+        # 전부 안내 이미지로 판정되면 상세가 통째로 비므로 원본 순서대로 유지
+        ctx.log('상세 이미지가 모두 안내 이미지로 판정되어 원본 그대로 유지합니다: '+str(len(dropped))+'장','WARNING')
+        parts=['<p><img src="'+html.escape(u,quote=True)+'" style="max-width:100%;height:auto"></p>' for u in dropped]
     for node in area.select('p'):
         value=node.get_text(' ',strip=True).replace('\u200b','').strip()
         if value and not re.search(r'배송|택배|교환|반품|환불|고객센터|쿠폰',value):parts.append('<p>'+html.escape(value)+'</p>')
@@ -588,24 +618,83 @@ def existing_product_tab(browser):
     raise ValueError('[상품 탭 필요] 기존 Chrome의 현재 탭에서 지정 스토어 상품 페이지를 열어두세요. 다른 사이트의 탭은 바꾸거나 새 창/탭을 만들지 않습니다.')
 
 
+@contextmanager
+def background_store_tab(ctx,browser):
+    # develop 팜스프링스 네이버 fd953de 방식: 스토어 탭이 뒤에 있어도(다른 탭/프로그램 작업 중) 수집이 멈추지 않게
+    page=existing_product_tab(browser);session=None
+    try:
+        try:
+            session=browser.new_cdp_session(page)
+            # no_defaults 연결은 Playwright 포커스 에뮬레이션을 생략 → 비활성 탭에서 rAF·지연 로딩·클릭 안정성 검사가 멈춤
+            session.send('Emulation.setFocusEmulationEnabled',{'enabled':True})
+            session.send('Page.setWebLifecycleState',{'state':'active'})
+        except Exception as exc:
+            raise ValueError('[백그라운드 수집 설정 실패] 스토어 탭 활성 상태를 설정하지 못했습니다: '+str(exc)) from exc
+        ctx.log('스토어 탭 백그라운드 수집 활성화 · 다른 탭이나 프로그램에서 작업할 수 있습니다.','INFO')
+        yield page
+    finally:
+        if session is not None:
+            try:session.send('Emulation.setFocusEmulationEnabled',{'enabled':False})
+            except Exception:pass
+            try:session.detach()
+            except Exception:pass
+
+
+def collect_browser_items(ctx,browser,identifier):
+    with background_store_tab(ctx,browser) as page:
+        numbers=resolve_numbers(ctx,browser,identifier,page=page);items=[]
+        for number in numbers:
+            product,source,url=read_product_page(ctx,browser,number,page=page)
+            if not identifier.isdigit() and not exact_model(product,identifier):continue
+            keys=('id','name','channel','category','naverShoppingSearchInfo','optionStandards','options','optionCombinations','productImages','representativeImageUrl','optionalImageUrls','salePrice','discountedSalePrice','benefitsView','productInfoProvidedNoticeView','productBasicInfo','optionUsable','_sourceUnavailable')
+            product={k:product[k] for k in keys if k in product}
+            ctx.log('공식 상품 데이터 확인: '+number+' / '+str(product.get('name') or '')+' / 옵션 '+str(len(product.get('optionCombinations') or []))+'개 / 본문 '+str(len(source))+'자','INFO')
+            items.append({'product':product,'source':source})
+        if not items:raise ValueError('스토어 검색 결과에서 정확한 품번 미확인: '+identifier)
+        return items
+
+
+DETAIL_AREA_SCRIPT = r"""() => {
+  const big = (img) => {
+    const w = img.naturalWidth || parseInt(img.getAttribute('width') || '0', 10) || img.getBoundingClientRect().width;
+    return w >= 400;
+  };
+  const pick = (root) => [...root.querySelectorAll('img')].filter(big).length;
+  const named = [...document.querySelectorAll('.se-main-container, #INTRODUCE, [class*="detail_content"], [class*="productDetail"], [class*="DetailContent"], [id*="DETAIL"], [id*="detail"]')];
+  let best = null, score = 0;
+  for (const el of named) { const n = pick(el); if (n > score) { best = el; score = n; } }
+  if (best) return best.outerHTML;
+  return '';
+}"""
+
+
 def content_html(value):
     if isinstance(value,str):return value if re.search(r'<(?:div|p|img|table|section|html)\b',value,re.I) else ''
     if not isinstance(value,dict):return ''
     for key in ('renderContent','detailContent','productDetailContent','content'):
         result=content_html(value.get(key))
         if result:return result
+    # 상세 응답은 키 이름이 다를 수 있음 → 이미지가 든 HTML 문자열이면 사용
+    for item in value.values():
+        if isinstance(item,str) and re.search(r'<img\b',item,re.I):return item
+        if isinstance(item,dict):
+            result=content_html(item)
+            if result:return result
     return ''
 
 
-def read_product_page(ctx,browser,number):
+def read_product_page(ctx,browser,number,page=None):
     url=SITE+'/'+STORE+'/products/'+number
     needs_body=any(ctx.enabled(k) for k in ('detail_page','main_image','additional_images'))
     captured={}
-    page=existing_product_tab(browser)
-    def receive(response):
+    page=page if page is not None else existing_product_tab(browser)
+    def receive(request):
+        # develop 팜스프링스와 동일: 응답 본문이 다 받아진 뒤(requestfinished)에 읽음
+        response=request.response()
+        if response is None:return
         parsed=urlsplit(response.url)
         if parsed.hostname!='smartstore.naver.com':return
-        match=re.fullmatch(r'/n/v2/channels/([^/]+)/products/([0-9]+)(/contents(?:/.*)?)?',parsed.path)
+        match=re.fullmatch(r'/n/v[0-9]+/channels/([^/]+)/products/([0-9]+)(/contents(?:/.*)?)?',parsed.path)
         if not match or match[2]!=number:return
         key='contents' if match[3] else 'product'
         if key=='contents' and not needs_body:return
@@ -617,11 +706,14 @@ def read_product_page(ctx,browser,number):
             if key=='product' and (data.get('channel') or {}).get('channelUid')!=match[1]:raise ValueError('상품 응답 채널 불일치')
             captured[key]=data
         except Exception as exc:captured['error']=str(exc)
-    page.on('response',receive)
+    page.on('requestfinished',receive)
     try:
         ctx.stage('네이버 스토어 상품번호 직접 조회: '+number)
         ctx.checkpoint();response=None
         if page.url.split('?')[0].rstrip('/')!=url:response=page.goto(url,wait_until='domcontentloaded',timeout=30000)
+        else:
+            # 이미 그 상품 페이지가 열려 있으면 상세 본문 응답이 다시 오지 않으므로 새로고침해서 받음
+            response=page.reload(wait_until='domcontentloaded',timeout=30000)
         ctx.checkpoint();status=response.status if response else 200
         current_source=page.content()
         if '현재 판매중지된 상품' in BeautifulSoup(current_source,'html.parser').get_text(' ',strip=True):
@@ -646,29 +738,32 @@ def read_product_page(ctx,browser,number):
         verify_product(product,number)
         source=''
         if needs_body:
-            for _ in range(25):
+            for attempt in range(40):
                 ctx.checkpoint()
                 if captured.get('error'):raise ValueError(captured['error'])
                 source=content_html(captured.get('contents')) or content_html(product)
-                if source:break
-                area=page.locator('.se-main-container').first
-                if area.count():source=area.evaluate('(el)=>el.outerHTML');break
+                if source:ctx.log('상세 본문: 네이버 상세 응답에서 확인','INFO');break
+                # 응답을 못 잡았으면 화면의 상세 영역을 통째로 가져옴(스마트에디터·HTML 상세 모두)
+                if attempt>=8:
+                    source=page.evaluate(DETAIL_AREA_SCRIPT) or ''
+                    if source:ctx.log('상세 본문: 화면 상세 영역에서 확인','INFO');break
                 expand=page.get_by_role('button',name=re.compile(r'^상세(?:정보|설명).*펼쳐보기$'))
                 if expand.count():
                     try:expand.first.click(timeout=1500)
                     except Exception:pass
                 page.mouse.wheel(0,800);page.wait_for_timeout(250)
-            if not source:ctx.log('상세 본문 로딩 미완료: 상품 정보·사진·고시는 계속 수집합니다.','WARNING')
+            if not source:
+                ctx.log('상세 본문 로딩 미완료: 상세 응답 '+('있음' if captured.get('contents') else '없음')+' · 응답 키 '+','.join(sorted((captured.get('contents') or {}).keys()) if isinstance(captured.get('contents'),dict) else [])[:200]+' / 상품 정보·사진·고시는 계속 수집합니다.','WARNING')
         enrich_notice(ctx,page,product)
         return product,source,url
-    finally:page.remove_listener('response',receive)
+    finally:page.remove_listener('requestfinished',receive)
 
 def broker_folder():
     home=Path(os.environ.get('CRAWLER_HUB_HOME') or (Path(os.environ.get('LOCALAPPDATA',str(Path.home()))) / 'CrawlerHub'))
     return home/'browser-profiles/naver_smartstore_integrated/existing-connection'
 
 
-def broker_version():return 'smartstore-integrated-v6'
+def broker_version():return 'smartstore-integrated-v7'
 
 def compatible_broker_versions():return {broker_version()}
 
@@ -798,6 +893,8 @@ def collect_one(ctx,number,loaded):
         if ctx.enabled('regular_price'):record['regular_price']=selected_regular_price(product)
         if ctx.enabled('category'):record['category']=str((product.get('category') or {}).get('wholeCategoryName') or '')
         cache={};photos=[];body=''
+        ctx.log('수집 원본 확인: 상품 데이터 사진 '+str(len(product.get('productImages') or [])+(0 if product.get('productImages') else len([u for u in [product.get('representativeImageUrl')]+list(product.get('optionalImageUrls') or []) if u])))
+                +'장 · 상세 본문 '+str(len(source or ''))+'자 · 본문 이미지 '+str(len(body_image_urls(source)))+'장','INFO')
         prefetch_images(ctx,product,source,cache)
         if ctx.enabled('detail_page'):body=detail_markup(ctx,source,product,cache);record['detail_page']=body
         if ctx.enabled('main_image') or ctx.enabled('additional_images'):
@@ -878,14 +975,7 @@ def run_existing_chrome_broker():
                 length=int(self.headers.get('Content-Length','0'))
                 if not 0<length<10000:raise ValueError('잘못된 요청 크기')
                 data=json.loads(self.rfile.read(length));STORE=store_slug(data.get('store'));identifier=input_identifier(data.get('number',''));control.fields=set(data.get('fields') or [])
-                numbers=resolve_numbers(control,Handler.browser,identifier);items=[]
-                for number in numbers:
-                    product,source,url=read_product_page(control,Handler.browser,number)
-                    if not identifier.isdigit() and not exact_model(product,identifier):continue
-                    keys=('id','name','channel','category','naverShoppingSearchInfo','optionStandards','options','optionCombinations','productImages','representativeImageUrl','optionalImageUrls','salePrice','discountedSalePrice','benefitsView','productInfoProvidedNoticeView','productBasicInfo','optionUsable','_sourceUnavailable')
-                    product={k:product[k] for k in keys if k in product}
-                    items.append({'product':product,'source':source})
-                if not items:raise ValueError('스토어 검색 결과에서 정확한 품번 미확인: '+identifier)
+                items=collect_browser_items(control,Handler.browser,identifier)
                 return self.send_json({'ok':True,'items':items,'logs':control.logs})
             except Exception as exc:return self.send_json({'ok':False,'error':str(exc),'logs':control.logs})
     server=HTTPServer(('127.0.0.1',0),Handler);server.timeout=30
