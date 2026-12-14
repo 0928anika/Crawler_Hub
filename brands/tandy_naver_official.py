@@ -12,7 +12,7 @@ from crawler_rules import check_public_image
 SITE = 'https://brand.naver.com'
 STORE = 'tandy'
 CHANNEL_UID = '2sWDySU6RkJj3EVR1PssD'
-REVISION = '2026-12-14-tandy-existing-chrome-background-1'
+REVISION = '2026-12-14-tandy-image-retry-2'
 
 
 def input_identifier(value):
@@ -704,17 +704,56 @@ def source_url(value):
     return url
 
 
+class ImageAccessError(ValueError):
+    """An unavailable photo may be omitted; invalid transformations still fail."""
+
+
+def image_retry_wait(ctx,seconds):
+    deadline=time.monotonic()+seconds
+    while True:
+        ctx.checkpoint();remaining=deadline-time.monotonic()
+        if remaining<=0:return
+        time.sleep(min(.2,remaining))
+
+
 def load_asset(ctx,url,cache):
     if url not in cache:
         if not url.startswith(CROP_ENDPOINT+'?'):source_url(url)
-        result=check_public_image(url,timeout=25,retries=1,max_bytes=64*1024*1024,checkpoint=ctx.checkpoint)
-        if result['status']!='accessible':raise ValueError('이미지 확인 실패: '+url+' / '+', '.join(result.get('reasons',[])))
+        timeout=8 if url.startswith(CROP_ENDPOINT+'?') else 15
+        for attempt in range(3):
+            result=check_public_image(url,timeout=timeout,retries=0,max_bytes=64*1024*1024,checkpoint=ctx.checkpoint)
+            if result['status']=='accessible':break
+            if result['status']!='unknown' or attempt==2:
+                status='일시적 이미지 연결 실패 (3회 시도)' if result['status']=='unknown' else '이미지 접근·파일 확인 실패'
+                raise ImageAccessError(status+': '+url+' / '+', '.join(result.get('reasons',[])))
+            delay=(.5,1.5)[attempt]
+            ctx.log('일시적 이미지 연결 오류 · '+str(delay)+'초 후 재시도 '+str(attempt+2)+'/3: '+url+' / '+', '.join(result.get('reasons',[])),'WARNING')
+            image_retry_wait(ctx,delay)
         with Image.open(io.BytesIO(result['data'])) as image:
             if image.format not in ('JPEG','PNG','WEBP') or getattr(image,'is_animated',False):raise ValueError('정지 상품 이미지 형식 확인 실패')
             if image.width*image.height>80_000_000:raise ValueError('이미지 픽셀 한도 초과')
             image.load();result=dict(result,image=image.convert('RGB'))
         cache[url]=result
     return cache[url]
+
+
+def image_batch(ctx,entries,operation):
+    """Four public image requests at most; retain source order and log on caller."""
+    from concurrent.futures import ThreadPoolExecutor
+    def run(entry):
+        messages=[]
+        class Control:
+            def checkpoint(self):ctx.checkpoint()
+            def log(self,message,level='INFO'):messages.append((message,level))
+        try:result=operation(Control(),entry)
+        except ImageAccessError as exc:result=exc
+        return result,messages
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        futures=[pool.submit(run,entry) for entry in entries]
+        for future in futures:
+            ctx.checkpoint();result,messages=future.result()
+            for message,level in messages:ctx.log(message,level)
+            yield result
 
 
 def transform_url(source,box=None):
@@ -783,7 +822,10 @@ def photo_boxes(image):
 
 
 def collect_photos(ctx,product,source,cache):
-    candidates=[];seen=set();digests=set()
+    candidates=[];seen=set();digests=set();unavailable=[];specs=[];segments=[]
+    def omit(exc):
+        unavailable.append(str(exc))
+        ctx.log('접근 실패 사진 제외 · 다른 사진 수집 계속: '+str(exc),'WARNING')
     def add(url,origin):
         if not url or len(url)>MAX_URL or url in seen:return
         data=load_asset(ctx,url,cache)['data'];digest=hashlib.sha256(data).hexdigest()
@@ -795,7 +837,7 @@ def collect_photos(ctx,product,source,cache):
         if BANNER.search(unquote(urlsplit(url).path)):continue
         # Retain gallery candidates as well: a gallery image is not assumed to
         # be a model shot, nor silently assigned by its apparent shoe color.
-        add(square_photo(ctx,url,None,cache),url)
+        specs.append((url,None))
     urls=[]
     for node in BeautifulSoup(source or '','html.parser').select('img'):
         raw=node.get('data-src') or node.get('ec-data-src') or node.get('src') or ''
@@ -805,7 +847,12 @@ def collect_photos(ctx,product,source,cache):
         if BANNER.search(unquote(urlsplit(url).path)+' '+str(node.get('alt') or '')):continue
         if url not in urls:urls.append(url)
     for offset in range(0,len(urls),4):
-        batch=urls[offset:offset+4];pictures=[load_asset(ctx,url,cache)['image'] for url in batch]
+        batch=[];pictures=[]
+        originals=urls[offset:offset+4]
+        for url,picture in zip(originals,image_batch(ctx,originals,lambda control,url:load_asset(control,url,cache)['image'])):
+            if isinstance(picture,ImageAccessError):omit(picture);continue
+            batch.append(url);pictures.append(picture)
+        if not batch:continue
         texts=ocr_many(ctx,pictures)
         for url,image,text in zip(batch,pictures,texts):
             if isinstance(text,Exception):raise ValueError('상세 사진 OCR 확인 실패: '+str(text))
@@ -814,14 +861,27 @@ def collect_photos(ctx,product,source,cache):
                 ctx.log('명시된 STYLE VIEW 연출컷 제외: '+url,'INFO');continue
             if INFO_TEXT.search(text) and image.height<image.width*2.2:
                 ctx.log('상품정보 표 이미지는 사진 후보에서 제외: '+url,'INFO');continue
-            boxes=photo_boxes(image)
-            for index in range(0,len(boxes),4):
-                group=boxes[index:index+4];words=ocr_many(ctx,[image.crop(box) for box in group])
-                for box,word in zip(group,words):
-                    if isinstance(word,Exception):raise ValueError('개별 상품컷 OCR 확인 실패: '+str(word))
-                    if INFO_TEXT.search(word) or BANNER.search(re.sub(r'\s+','',word)):continue
-                    add(square_photo(ctx,url,box,cache),url)
-    if not candidates:raise ValueError('200자 이하 URL과 상품컷 규격을 통과한 사진이 없습니다.')
+            segments.extend((url,box,image.crop(box)) for box in photo_boxes(image))
+    # Start the Windows OCR helper once for several source images' cuts rather
+    # than paying process startup separately for each original body image.
+    if segments:ctx.stage('상세 사진 '+str(len(segments))+'구간 일괄 검사')
+    for offset in range(0,len(segments),16):
+        group=segments[offset:offset+16];words=ocr_many(ctx,[cut for _,_,cut in group])
+        for (url,box,_),word in zip(group,words):
+            if isinstance(word,Exception):raise ValueError('개별 상품컷 OCR 확인 실패: '+str(word))
+            if INFO_TEXT.search(word) or BANNER.search(re.sub(r'\s+','',word)):continue
+            specs.append((url,box))
+    # OCR and source downloads finish before crop requests: shared originals
+    # are immutable cached images, while each worker validates its own URL.
+    specs=list(dict.fromkeys(specs))
+    ctx.stage('상품 사진 '+str(len(specs))+'장 검증 · 최대 4장씩 동시 처리')
+    for (url,box),photo in zip(specs,image_batch(ctx,specs,lambda control,spec:square_photo(control,spec[0],spec[1],cache))):
+        if isinstance(photo,ImageAccessError):omit(photo);continue
+        add(photo,url)
+    if not candidates:
+        reason=' / 접근 실패 '+str(len(unavailable))+'건 / '+unavailable[-1] if unavailable else ''
+        raise ValueError('200자 이하 URL과 상품컷 규격을 통과한 사진이 없습니다.'+reason)
+    if unavailable:ctx.log('사진 수집 완료: 정상 '+str(len(candidates))+'장 · 접근 실패로 제외 '+str(len(unavailable))+'건. 사진 제외 화면에서 남은 사진을 확인하세요.','WARNING')
     return candidates
 
 
