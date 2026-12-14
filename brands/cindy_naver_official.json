@@ -1,0 +1,171 @@
+{
+  "id": "cindy_naver_official",
+  "name": "신디",
+  "category": "여성 애슬레저",
+  "crawl_source": "네이버 공식",
+  "script": "cindy_naver_official.py",
+  "execution_level": 1,
+  "mapping_mode": "manual",
+  "image_color_mapping": "manual",
+  "official_color_codes": true,
+  "output_headers": [
+    "품번",
+    "상품명",
+    "색상",
+    "상품 링크",
+    "색상명",
+    "색상코드",
+    "사이즈",
+    "판매가",
+    "정상가",
+    "카테고리",
+    "대표이미지",
+    "추가이미지",
+    "상세페이지 HTML"
+  ],
+  "extensions": [],
+  "capabilities": {
+    "size": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 options와 optionCombinations로 색상별 사이즈 전체를 확인. 품절 포함. 전 색상이 동일한 경우에만 공통 값 출력, 다르면 빈칸."
+    },
+    "price": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 benefitsView.discountedSalePrice 현재 공개 판매가. 모든 옵션 추가금 0이 확인된 경우만 공통 값 출력, 다른 경우 빈칸."
+    },
+    "category": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 product.category.wholeCategoryName."
+    },
+    "main_image": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 productImages 전체의 REPRESENTATIVE/OPTIONAL 개별 컷. 공개 바이트·형식·픽셀·용량·비율 및 분할 띠 검사 후 색상 추측 없이 수동 후보 전달."
+    },
+    "additional_images": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "대표와 같은 전체 후보를 수동 매핑으로 전달. 매핑 전에 후보 수를 제한하지 않음."
+    },
+    "detail_page": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 상품 응답의 실제 본문 원본과 WO-SIZE 보존. 프록시 원본 복원·검증 및 UUID 전체 OCR로 공통/셀러 배너 제외. 별도 고시·사이즈표 생성 없음."
+    },
+    "regular_price": {
+      "supported": false,
+      "status": "unsupported",
+      "reason": "독립 정상가/소비자가 필드 미확인. salePrice는 할인 전 기본 판매가 필드이므로 정상가 대체값으로 재사용하지 않음."
+    }
+  },
+  "guide": {
+    "example": "CDTA26W01",
+    "examples": [
+      "CDTA26W01",
+      "CDTA26W06",
+      "CDTA26W1E"
+    ],
+    "pattern": "^[A-Za-z0-9][A-Za-z0-9-]{4,29}$",
+    "format": "색상 접미사 없는 기본 품번",
+    "notes": "Chrome에서 brand.naver.com/cindy 스토어 탭을 열고 최초 연결을 허용하세요. 이후 다른 탭·프로그램 작업 및 Chrome 최소화 중에도 수집합니다. 실제 색상 옵션은 수동 매핑합니다. 품번_색상코드 지정은 지원하지 않습니다.",
+    "method": "로그인한 기존 Chrome 연결을 유지하고 신디 공식 스토어 원문 검색의 모델명·정확한 품번 카드를 확인합니다. 실제 상품번호·공식 채널을 재검증합니다.",
+    "required_columns": [
+      "품번"
+    ],
+    "invalid_examples": [
+      "CDTA26W01_BK"
+    ],
+    "validation_note": "검색 0건·정확한 품번 미확인·접근 제한·본문 미로딩을 구분합니다. 다른 품번을 임의로 열지 않습니다."
+  },
+  "notes": "신디 공식 스토어 brand.naver.com/cindy 전용. 팜스프링스·베스띠벨리와 같은 기존 Chrome 연결 도우미/승인 방식이며 후속 품번에 같은 연결을 재사용합니다. 비활성 탭·최소화 상태에서도 검색과 상세 로딩을 유지합니다. 정확한 공식 품번·상품번호·채널을 검증하고 모든 유효 갤러리 사진을 수동 매핑 후보로 전달합니다. 09 BLACK 등 공식 옵션의 코드를 보존하고 품절 사이즈도 포함합니다. 상세 API 본문을 우선 사용하고 선언된 네이버 프록시의 이랜드 원본 주소를 복원·검증합니다. 요청 품번 본문과 WO-SIZE를 보존하고 공통 배너/라이브/배송 안내는 제외합니다. UUID 본문은 Windows 한국어 OCR을 사용합니다. 고시·사이즈표 별도 생성 없음. 선택한 상세가 비면 실패로 표시합니다.",
+  "interface": "portal_v1",
+  "fields": {
+    "product_code": {
+      "label": "품번",
+      "supported": true,
+      "status": "conditional",
+      "reason": "출력 컬럼 지원 · 상품별 누락 가능"
+    },
+    "product_name": {
+      "label": "상품명",
+      "supported": true,
+      "status": "conditional",
+      "reason": "출력 컬럼 지원 · 상품별 누락 가능"
+    },
+    "color": {
+      "label": "색상",
+      "supported": true,
+      "status": "conditional",
+      "reason": "출력 컬럼 지원 · 상품별 누락 가능"
+    },
+    "product_url": {
+      "label": "상품 링크",
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 채널·상품번호를 대조한 신디 네이버 상품 링크."
+    },
+    "size": {
+      "label": "사이즈",
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 options와 optionCombinations로 색상별 사이즈 전체를 확인. 품절 포함. 전 색상이 동일한 경우에만 공통 값 출력, 다르면 빈칸."
+    },
+    "price": {
+      "label": "판매가",
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 benefitsView.discountedSalePrice 현재 공개 판매가. 모든 옵션 추가금 0이 확인된 경우만 공통 값 출력, 다른 경우 빈칸."
+    },
+    "category": {
+      "label": "카테고리",
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 product.category.wholeCategoryName."
+    },
+    "main_image": {
+      "label": "대표이미지",
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 productImages 전체의 REPRESENTATIVE/OPTIONAL 개별 컷. 공개 바이트·형식·픽셀·용량·비율 및 분할 띠 검사 후 색상 추측 없이 수동 후보 전달."
+    },
+    "additional_images": {
+      "label": "추가이미지",
+      "supported": true,
+      "status": "conditional",
+      "reason": "대표와 같은 전체 후보를 수동 매핑으로 전달. 매핑 전에 후보 수를 제한하지 않음."
+    },
+    "detail_page": {
+      "label": "상세페이지",
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 상품 응답의 실제 본문 원본과 WO-SIZE 보존. 프록시 원본 복원·검증 및 UUID 전체 OCR로 공통/셀러 배너 제외. 별도 고시·사이즈표 생성 없음."
+    },
+    "regular_price": {
+      "label": "정상가",
+      "supported": false,
+      "status": "unsupported",
+      "reason": "독립 정상가/소비자가 필드 미확인. salePrice는 할인 전 기본 판매가 필드이므로 정상가 대체값으로 재사용하지 않음."
+    }
+  },
+  "column_fields": {
+    "품번": "product_code",
+    "상품명": "product_name",
+    "색상": "color",
+    "색상명": "color",
+    "색상코드": "color",
+    "사이즈": "size",
+    "판매가": "price",
+    "카테고리": "category",
+    "대표이미지": "main_image",
+    "추가이미지": "additional_images",
+    "상세페이지 HTML": "detail_page",
+    "정상가": "regular_price",
+    "상품 링크": "product_url"
+  },
+  "code_hash": "0b287cce45fce51b1830391ed7c68ab6ca8a392b58f50ac26fe45277116fcf63",
+  "image_mode": "url",
+  "additional_image_count": 5
+}

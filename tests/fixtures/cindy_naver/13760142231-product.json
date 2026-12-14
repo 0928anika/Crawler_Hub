@@ -1,0 +1,186 @@
+{
+  "id": "13760142231",
+  "name": "골지 플레어 팬츠 CDTA26W01",
+  "channel": {
+    "channelUid": "2xzpjL0wJKCFp5FU02xQg"
+  },
+  "naverShoppingSearchInfo": {
+    "manufacturerName": "㈜이랜드리테일",
+    "brandName": "신디",
+    "brandId": 222335,
+    "modelName": "CDTA26W01"
+  },
+  "options": [
+    {
+      "id": 11895359970,
+      "optionType": "COMBINATION",
+      "groupName": "색상"
+    },
+    {
+      "id": 11895359971,
+      "optionType": "COMBINATION",
+      "groupName": "사이즈"
+    }
+  ],
+  "optionCombinations": [
+    {
+      "id": 60043115969,
+      "optionName1": "09 BLACK",
+      "optionName2": "00S",
+      "stockQuantity": 2,
+      "price": 0,
+      "regOrder": 0,
+      "registerDate": "2026-09-14T00:56:16.707+00:00",
+      "sellerManagerCode": "CDTA26W010900S"
+    },
+    {
+      "id": 60043115970,
+      "optionName1": "09 BLACK",
+      "optionName2": "00M",
+      "stockQuantity": 2,
+      "price": 0,
+      "regOrder": 1,
+      "registerDate": "2026-09-14T00:56:16.708+00:00",
+      "sellerManagerCode": "CDTA26W010900M"
+    },
+    {
+      "id": 60043115971,
+      "optionName1": "09 BLACK",
+      "optionName2": "00L",
+      "stockQuantity": 0,
+      "price": 0,
+      "regOrder": 2,
+      "registerDate": "2026-09-14T00:56:16.709+00:00",
+      "sellerManagerCode": "CDTA26W010900L"
+    },
+    {
+      "id": 60043115972,
+      "optionName1": "28 BROWN",
+      "optionName2": "00S",
+      "stockQuantity": 13,
+      "price": 0,
+      "regOrder": 3,
+      "registerDate": "2026-09-14T00:56:16.710+00:00",
+      "sellerManagerCode": "CDTA26W012800S"
+    },
+    {
+      "id": 60043115973,
+      "optionName1": "28 BROWN",
+      "optionName2": "00M",
+      "stockQuantity": 5,
+      "price": 0,
+      "regOrder": 4,
+      "registerDate": "2026-09-14T00:56:16.711+00:00",
+      "sellerManagerCode": "CDTA26W012800M"
+    },
+    {
+      "id": 60043115974,
+      "optionName1": "28 BROWN",
+      "optionName2": "00L",
+      "stockQuantity": 0,
+      "price": 0,
+      "regOrder": 5,
+      "registerDate": "2026-09-14T00:56:16.712+00:00",
+      "sellerManagerCode": "CDTA26W012800L"
+    }
+  ],
+  "productImages": [
+    {
+      "order": 1,
+      "url": "https://shop-phinf.pstatic.net/20260914_122/1789347367814jbjgB_JPEG/57879815944699037_426323328.jpg",
+      "width": 1400,
+      "height": 1400,
+      "imageType": "REPRESENTATIVE"
+    },
+    {
+      "order": 1,
+      "url": "https://shop-phinf.pstatic.net/20260914_152/1789347369129drtNT_JPEG/55988024251224625_1113198481.jpg",
+      "width": 1400,
+      "height": 1400,
+      "imageType": "OPTIONAL"
+    },
+    {
+      "order": 2,
+      "url": "https://shop-phinf.pstatic.net/20260914_180/1789347370444tK7jP_JPEG/68741317563447575_1306347279.jpg",
+      "width": 1400,
+      "height": 1400,
+      "imageType": "OPTIONAL"
+    },
+    {
+      "order": 3,
+      "url": "https://shop-phinf.pstatic.net/20260914_147/1789347371907abJHo_JPEG/55988026992231564_709342276.jpg",
+      "width": 1400,
+      "height": 1400,
+      "imageType": "OPTIONAL"
+    },
+    {
+      "order": 4,
+      "url": "https://shop-phinf.pstatic.net/20260914_100/1789347373527fDMWF_JPEG/26000603633293150_1803585874.jpg",
+      "width": 1400,
+      "height": 1400,
+      "imageType": "OPTIONAL"
+    },
+    {
+      "order": 5,
+      "url": "https://shop-phinf.pstatic.net/20260914_236/1789347375048FEnJU_JPEG/64533827154556730_288402315.jpg",
+      "width": 1400,
+      "height": 1400,
+      "imageType": "OPTIONAL"
+    }
+  ],
+  "salePrice": 49900,
+  "benefitsView": {
+    "discountedSalePrice": 49900,
+    "sellerImmediateDiscountAmount": 0
+  },
+  "category": {
+    "categoryId": "50000810",
+    "categoryName": "바지",
+    "category1Id": "50000000",
+    "category2Id": "50000167",
+    "category3Id": "50000810",
+    "category1Name": "패션의류",
+    "category2Name": "여성의류",
+    "category3Name": "바지",
+    "wholeCategoryId": "50000000>50000167>50000810",
+    "wholeCategoryName": "패션의류>여성의류>바지",
+    "categoryLevel": 3,
+    "lastLevel": true,
+    "sortOrder": 7,
+    "validCategory": true,
+    "receiptIssue": true,
+    "exceptionalCategoryTypes": [
+      "GROUP_PRODUCT_MAX",
+      "FREE_RETURN_INSURANCE",
+      "MANUFACTURE_DEFINE_NO",
+      "SAFE_CRITERION"
+    ],
+    "pointAccumulationYn": false
+  },
+  "productInfoProvidedNoticeView": {
+    "basic": {
+      "제품소재": "[겉감]면52% 나일론42% 폴리우레탄6%",
+      "색상": "09 BLACK, 28 BROWN",
+      "치수": "[L사이즈 기준/단위:cm]허리둘레76 밑위35.5 엉덩이둘레104 허벅지둘레57 밑단27.5 총장101.5 (재는 위치에 따라 약간의 오차가 있을 수 있습니다.)",
+      "제조자(사)": "㈜이랜드리테일",
+      "제조국": "중국산(중국)",
+      "세탁방법 및 취급시 주의사항": "가급적 드라이클리닝 하시고 물세탁의 경우 울샴푸(중성세제)를 이용해 가볍게 손세탁 하십시오. (케어라벨참조)",
+      "제조연월": "20260101",
+      "품질보증기준": "관련법 및 소비자분쟁 해결기준에 따름",
+      "A/S 책임자와 전화번호": "********"
+    },
+    "additional": {
+      "재화등의 배송방법에 관한 정보": "택배",
+      "주문 이후 예상되는 배송기간": "대금 지급일로부터 3일 이내에 발송",
+      "제품하자·오배송 등에 따른 청약철회 등의 경우 청약철회 등의 기한 및 통신판매업자가 부담하는 반품비용 등에 관한 정보": "전자상거래 등에서의 소비자보호에 관한 법률 등에 의한 제품의 하자 또는 오배송 등으로 인한 청약철회의 경우에는 상품 수령 후 3개월 이내, 그 사실을 안 날 또는 알 수 있었던 날로부터 30일 이내에 청약철회를 할 수 있으며, 반품 비용은 통신판매업자가 부담합니다.",
+      "제품하자가 아닌 소비자의 단순변심에 따른 청약철회 시 소비자가 부담하는 반품비용 등에 관한 정보": "편도 2500원 (최초 배송비 무료인 경우 5000원 부과)",
+      "제품하자가 아닌 소비자의 단순변심에 따른 청약철회가 불가능한 경우 그 구체적 사유와 근거": "전자상거래 등에서의 소비자보호에 관한 법률 등에 의한 청약철회 제한 사유에 해당하는 경우 및 기타 객관적으로 이에 준하는 것으로 인정되는 경우 청약철회가 제한될 수 있습니다.",
+      "재화등의 교환·반품·보증 조건 및 품질보증기준": "소비자분쟁해결기준(공정거래위원회 고시) 및 관계법령에 따릅니다.",
+      "재화등의 A/S 관련 전화번호": "********",
+      "대금을 환불받기 위한 방법과 환불이 지연될 경우 지연배상금을 지급받을 수 있다는 지연배상금 지급의 구체적인 조건·절차": "주문취소 및 대금의 환불은 네이버페이 마이페이지에서 신청할 수 있으며, 전자상거래 등에서의 소비자보호에 관한 법률에 따라 소비자의 청약철회 후 판매자가 재화 등을 반환 받은 날로부터 3영업일 이내에 지급받은 대금의 환급을 정당한 사유 없이 지연하는 때에는 소비자는 지연기간에 대해서 연 15%의 지연배상금을 판매자에게 청구할 수 있습니다.",
+      "소비자피해보상의 처리, 재화등에 대한 불만 처리 및 소비자와 사업자 사이의 분쟁처리에 관한 사항": "소비자분쟁해결기준(공정거래위원회 고시) 및 관계법령에 따릅니다.",
+      "거래에 관한 약관의 내용 또는 확인할 수 있는 방법": "상품상세 페이지 및 페이지 하단의 이용약관 링크를 통해 확인할 수 있습니다."
+    }
+  },
+  "optionUsable": true
+}
