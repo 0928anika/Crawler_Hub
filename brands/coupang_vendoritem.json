@@ -67,7 +67,7 @@
     "detail_page": {
       "supported": true,
       "status": "conditional",
-      "reason": "상품상세 이미지와 글(.product-detail-content, 위에서부터 순서대로) + 필수 표기 정보 표. 판매자 연락처·반품/교환·배송 안내 글만 제외."
+      "reason": "상품상세(.product-detail-content) 이미지·글·표를 순서대로(굵게·제목·목록·표 유지, 색·크기·글씨체 서식은 제외) + 필수 표기 정보 표. 판매자 연락처·반품/교환·배송 안내 글·표만 제외."
     }
   },
   "guide": {
@@ -161,7 +161,7 @@
       "label": "상세페이지",
       "supported": true,
       "status": "conditional",
-      "reason": "상품상세 이미지와 글(.product-detail-content, 위에서부터 순서대로) + 필수 표기 정보 표. 판매자 연락처·반품/교환·배송 안내 글만 제외."
+      "reason": "상품상세(.product-detail-content) 이미지·글·표를 순서대로(굵게·제목·목록·표 유지, 색·크기·글씨체 서식은 제외) + 필수 표기 정보 표. 판매자 연락처·반품/교환·배송 안내 글·표만 제외."
     }
   },
   "column_fields": {
@@ -186,5 +186,5 @@
     "기타 옵션": null,
     "쿠폰 적용가": null
   },
-  "code_hash": "05dbbb3bfa0d4bd9e81737c386cae41a1074091ddae1868b6a8a8ad0dca6b829"
+  "code_hash": "9462d6718d84e2476267b36586d2a89b7e5b3dd219e567bd8578ea35a28f0e9a"
 }
