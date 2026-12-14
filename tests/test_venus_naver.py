@@ -130,6 +130,33 @@ class VenusNaver(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, '상품 탭 필요'): v.collect_browser_items(Mock(), browser, '1')
         browser.new_cdp_session.assert_not_called(); page.goto.assert_not_called()
 
+    def test_contents_html_under_unknown_key(self):
+        self.assertIn('<img', v.content_html({'id': 1, 'data': {'html': '<div><img src="https://a/b.jpg"></div>'}}))
+        self.assertEqual(v.content_html({'id': 1, 'title': 'x'}), '')
+
+    def test_long_detail_image_with_shipping_footer_is_kept(self):
+        from PIL import Image
+        long_img = Image.new('RGB', (860, 4000), 'white'); short = Image.new('RGB', (860, 600), 'white')
+        src = ('<div class="se-main-container"><img src="https://shop-phinf.pstatic.net/long.jpg">'
+               '<img src="https://shop-phinf.pstatic.net/info.jpg"></div>')
+        def fake(ctx, url, cache, detail=False):
+            im = long_img if 'long' in url else short
+            buf = __import__('io').BytesIO(); im.save(buf, 'JPEG'); cache[(url, True)] = {'status': 'accessible', 'data': buf.getvalue()}
+            return cache[(url, True)]
+        with patch.object(v, 'public_image', side_effect=fake), patch.object(v, 'ocr_many', side_effect=lambda ctx, ims: ['상품설명 배송안내' for _ in ims]), \
+             patch.object(v, 'notice_table', return_value='<table></table>'):
+            html_out = v.detail_markup(Mock(), src, {}, {})
+        self.assertIn('long.jpg', html_out); self.assertNotIn('info.jpg', html_out)
+        with patch.object(v, 'public_image', side_effect=fake), patch.object(v, 'ocr_many', side_effect=lambda ctx, ims: ['배송안내' for _ in ims]), \
+             patch.object(v, 'notice_table', return_value=''):
+            only = v.detail_markup(Mock(), '<div><img src="https://shop-phinf.pstatic.net/info.jpg"></div>', {}, {})
+        self.assertIn('info.jpg', only)  # 전부 안내로 판정되면 원본 유지
+
+    def test_detail_reads_on_request_finished(self):
+        import inspect
+        src = inspect.getsource(v.read_product_page)
+        self.assertIn("page.on('requestfinished',receive)", src); self.assertIn('page.reload(', src)
+
     def test_metadata(self):
         meta = json.loads((ROOT / 'brands' / 'venus_naver_official.json').read_text(encoding='utf-8'))
         self.assertEqual((meta['id'], meta['script'], meta['store_input'], meta['mapping_mode']),
