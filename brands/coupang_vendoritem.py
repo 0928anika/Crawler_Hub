@@ -28,7 +28,7 @@ from urllib.parse import parse_qs, urlsplit
 
 from crawler_rules import check_public_image, validate_gallery_image, gallery_slots
 
-REVISION = '2026-11-27-coupang-viid-2-keeper'
+REVISION = '2026-12-15-coupang-viid-3-detail-text'
 SITE = 'https://www.coupang.com'
 HOSTS = {'www.coupang.com', 'coupang.com', 'm.coupang.com'}
 IMAGE_HOSTS = {'image.coupangcdn.com', 'image1.coupangcdn.com', 'image2.coupangcdn.com', 'image3.coupangcdn.com',
@@ -79,6 +79,27 @@ EXTRACT_JS = r"""async () => {
     const c = [...tr.children].map(x => x.innerText.trim()); const out = [];
     for (let i = 0; i + 1 < c.length; i += 2) out.push([c[i], c[i + 1]]); return out; });
   const det = document.querySelector('.product-detail-content');
+  // 상세 영역을 위에서부터 순서대로: 이미지와 글(문단 단위)
+  const detailBlocks = [];
+  if (det) {
+    const walker = document.createTreeWalker(det, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT);
+    let lastBlock = null;
+    for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+      if (n.nodeType === 1) {
+        if (n.tagName === 'IMG') { const s = n.getAttribute('src') || n.dataset.src || ''; if (s) detailBlocks.push(['img', s]); lastBlock = null; }
+        else if (n.tagName === 'BR' && detailBlocks.length && detailBlocks[detailBlocks.length - 1][0] === 'text') detailBlocks[detailBlocks.length - 1][1] += '\n';
+        continue;
+      }
+      if (n.parentElement && n.parentElement.closest('script,style,noscript')) continue;
+      const t = n.textContent.replace(/[ \t\r\f\v\u00a0]+/g, ' ').trim();
+      if (!t) continue;
+      const block = n.parentElement && n.parentElement.closest('p,li,h1,h2,h3,h4,h5,h6,td,th,dt,dd,div');
+      const last = detailBlocks[detailBlocks.length - 1];
+      if (last && last[0] === 'text' && block === lastBlock) last[1] += (last[1].endsWith('\n') ? '' : ' ') + t;
+      else detailBlocks.push(['text', t]);
+      lastBlock = block;
+    }
+  }
   let crumbs = [];
   for (const s of document.querySelectorAll('script[type="application/ld+json"]')) {
     try { for (const x of [].concat(JSON.parse(s.textContent))) if (x['@type'] === 'BreadcrumbList') crumbs = x.itemListElement.map(i => i.name); } catch (e) {}
@@ -88,7 +109,7 @@ EXTRACT_JS = r"""async () => {
     atf: atf ? {title: atf.title, pureTitle: atf.pureTitle, productId: atf.productId, brand: atf.brand,
       leafCategoryInfo: atf.leafCategoryInfo, attributeTitle: atf.attributeTitle, options} : null,
     brief, detail: det ? (det.querySelectorAll('img').length ? [...det.querySelectorAll('img')].map(i => i.getAttribute('src') || i.dataset.src || '').filter(Boolean) : []) : null,
-    crumbs, mpn: (text.match(/Manufacturer Part Number:\s*([^\n]+)/) || [])[1] || '',
+    detailBlocks, crumbs, mpn: (text.match(/Manufacturer Part Number:\s*([^\n]+)/) || [])[1] || '',
     coupangIds: (text.match(/쿠팡상품번호:\s*(\d+)\s*-\s*(\d+)/) || []).slice(1),
     notSelling: /현재 판매 중인 상품이 아닙니다/.test(text),
     blocked: /요청하신 페이지의 사용권한이 없습니다/.test(text)
@@ -459,20 +480,48 @@ def gallery(ctx, urls, viid, cache):
     return gallery_slots(accepted)
 
 
+SELLER_TEXT = re.compile(r'판매자|사업자|통신판매|연락처|전화\s*번호|고객\s*센터|반품|교환|주소|A/?S\s*(책임|담당|문의)|문의\s*(처|전화)|택배|배송\s*(안내|기간|비|조건)')
+
+
+def detail_text_ok(text):
+    """상세 글: 상품 설명은 넣고, 판매자 연락처·반품/교환·배송 안내 글만 뺌."""
+    text = text.strip()
+    if not text or SELLER_TEXT.search(text):
+        return False
+    if re.fullmatch(r'[\W_]+', text):  # 기호·구분선만 있는 줄
+        return False
+    return True
+
+
 def detail_html(ctx, data, cache):
-    parts = []
-    for raw in data.get('detail') or []:
-        url = image_url(raw)
-        if url and url not in [p[0] for p in parts] and checked(ctx, url, cache):
-            parts.append((url, '<p><img src="' + html.escape(url, quote=True) + '" alt="상품 상세" style="max-width:100%"></p>'))
-    markup = ''.join(p[1] for p in parts) + brief_table(data.get('brief') or [])
+    blocks = data.get('detailBlocks')
+    if blocks is None:  # 예전 추출 결과(이미지 주소 목록)도 처리
+        blocks = [['img', raw] for raw in data.get('detail') or []]
+    parts, seen_images, seen_text, dropped = [], set(), set(), 0
+    for kind, value in blocks:
+        if kind == 'img':
+            url = image_url(value)
+            if url and url not in seen_images and checked(ctx, url, cache):
+                seen_images.add(url)
+                parts.append('<p><img src="' + html.escape(url, quote=True) + '" alt="상품 상세" style="max-width:100%"></p>')
+        elif kind == 'text':
+            text = str(value or '').strip()
+            if text in seen_text:
+                continue
+            seen_text.add(text)
+            if not detail_text_ok(text):
+                dropped += 1
+                continue
+            parts.append('<p>' + html.escape(text).replace('\n', '<br>') + '</p>')
+    if dropped:
+        ctx.log('상세 글 중 판매자 연락처·반품/교환·배송 안내 ' + str(dropped) + '건 제외', 'INFO')
+    markup = ''.join(parts) + brief_table(data.get('brief') or [])
     if not markup:
-        ctx.log('상품상세 이미지·필수 표기 정보 없음(판매 종료 상품이거나 불러오지 못함): 상세 빈칸', 'WARNING')
+        ctx.log('상품상세 이미지·글·필수 표기 정보 없음(판매 종료 상품이거나 불러오지 못함): 상세 빈칸', 'WARNING')
         return ''
     if len(markup) > 32767:
         raise CrawlError('상세 HTML이 Excel 셀 한도(32,767자) 초과')
     return '<div>' + markup + '</div>'
-
 
 def build_record(ctx, data, viid):
     if data.get('blocked'):

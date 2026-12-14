@@ -110,6 +110,21 @@ class CoupangTest(unittest.TestCase):
         self.assertEqual(row['product_url'], 'https://www.coupang.com/vp/products/7921593691?vendorItemId=92971716055')
         self.assertFalse(ctx.failures)
 
+    def test_detail_text_kept_in_order_seller_text_dropped(self):
+        data = page()
+        data['detailBlocks'] = [['text', '부드러운 코튼 소재의 니트입니다.\n사계절 착용 가능'], ['img', NAVY],
+                                ['text', '모델 착용 사이즈: M <세탁 주의>'], ['text', '판매자 연락처: 02-123-4567'],
+                                ['text', '반품 주소: 서울시 어딘가'], ['text', '──────'], ['img', WHITE],
+                                ['text', '모델 착용 사이즈: M <세탁 주의>']]
+        row = self.run_with('92971716055', data).rows[0]['detail_page']
+        self.assertIn('<p>부드러운 코튼 소재의 니트입니다.<br>사계절 착용 가능</p>', row)
+        self.assertIn('모델 착용 사이즈: M &lt;세탁 주의&gt;', row)
+        self.assertEqual(row.count('모델 착용 사이즈'), 1)
+        for gone in ('02-123-4567', '반품 주소', '──'):
+            self.assertNotIn(gone, row)
+        order = [row.index(x) for x in ('부드러운', NAVY.split('/')[-1], '모델 착용', WHITE.split('/')[-1], '필수 표기 정보')]
+        self.assertEqual(order, sorted(order))
+
     def test_not_selling_viid_kept_with_status(self):
         ctx = self.run_with('96402909989', page('96402909989', not_selling=True))
         row = ctx.rows[0]
