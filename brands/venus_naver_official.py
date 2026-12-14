@@ -20,6 +20,9 @@ SITE = 'https://brand.naver.com'
 STORE = 'venus'
 POLICY = dict(min_side=500,max_bytes=10000000,max_aspect=1.8,formats=['JPEG','PNG','WEBP'])
 
+NAVER_STORE_HOSTS = ('brand.naver.com',)
+
+
 def money(value):
     if isinstance(value,bool):return None
     try:
@@ -383,6 +386,11 @@ def state_from(source):
         if not match: continue
         raw=re.sub(r'"(?:\\.|[^"\\])*"|\bundefined\b',lambda m:'null' if m[0]=='undefined' else m[0],text[match.end():])
         state=json.JSONDecoder().raw_decode(raw)[0]
+        for key in ('product','simpleProductForDetailPage'):
+            value=state.get(key)
+            if isinstance(value,dict) and 'id' not in value:
+                inner=next((v for v in value.values() if isinstance(v,dict) and v.get('id')),None)
+                if inner is not None:state[key]=inner
         if not channel_matches(state.get('channel')): raise ValueError('지정 스토어와 응답 불일치')
         return state
     return {}
@@ -563,8 +571,9 @@ def wait_access(ctx,page,number,status,captured,timeout=180):
                 ctx.stage('로그인 후 원래 상품으로 복귀: '+number)
                 captured.clear();page.goto(SITE+'/'+STORE+'/products/'+number,wait_until='domcontentloaded',timeout=30000)
                 resumed=True;continue
-            if parsed.hostname=='brand.naver.com' and parsed.path=='/'+STORE+'/products/'+number:
-                state=state_from(page.content())
+            on_product=parsed.hostname in NAVER_STORE_HOSTS and parsed.path.lower().rstrip('/').endswith('/products/'+number)
+            if on_product or (captured.get('product') or {}).get('name'):
+                state=state_from(page.content()) if on_product else {}
                 product=next((v for v in (captured.get('product'),state.get('product'),state.get('simpleProductForDetailPage')) if isinstance(v,dict) and str(v.get('id') or '')==number),{})
                 if str(product.get('id') or '')==number and product.get('name'):
                     captured.pop('error',None);return state
@@ -577,7 +586,9 @@ def wait_access(ctx,page,number,status,captured,timeout=180):
             ctx.stage('수집용 크롬에서 접속 확인 대기 · 로그인/인증 또는 상품 새로고침 후 자동 계속 (최대 3분)')
             ctx.log('열린 수집용 크롬에서 상품을 정상으로 열어주세요. 접속 제한을 상품 없음으로 처리하지 않습니다. 같은 창은 다음 상품에도 유지됩니다.','WARNING');announced=True
         page.wait_for_timeout(250)
-    raise ValueError('[접속 확인 시간 초과] 수집용 크롬에서 상품을 정상으로 연 뒤 다시 실행하세요. 창과 세션은 유지됩니다.')
+    try:where=urlsplit(page.url);where=(where.hostname or '')+where.path
+    except Exception:where='확인 불가'
+    raise ValueError('[접속 확인 시간 초과] 수집용 크롬에서 상품을 정상으로 연 뒤 다시 실행하세요. 창과 세션은 유지됩니다. / 현재 탭: '+where+' / 상품 응답 '+('있음' if captured.get('product') else '없음'))
 
 
 def parse_notice_markup(markup):
@@ -708,8 +719,9 @@ def read_product_page(ctx,browser,number,page=None):
         response=request.response()
         if response is None:return
         parsed=urlsplit(response.url)
-        if parsed.hostname!='brand.naver.com':return
-        match=re.fullmatch(r'/n/v[0-9]+/channels/([^/]+)/products/([0-9]+)(/contents(?:/.*)?)?',parsed.path)
+        if parsed.hostname not in NAVER_STORE_HOSTS:return
+        # 네이버가 상품 API 경로를 바꿔도(/n/v2 → /i/v2 등) 상품번호로 받음
+        match=re.fullmatch(r'/[a-z]+/v[0-9]+/(?:channels/([^/]+)/)?products/([0-9]+)(/contents(?:/.*)?)?',parsed.path)
         if not match or match[2]!=number:return
         key='contents' if match[3] else 'product'
         if key=='contents' and not needs_body:return
@@ -718,7 +730,8 @@ def read_product_page(ctx,browser,number,page=None):
             raw=response.body()
             if len(raw)>8000000:raise ValueError('네이버 응답 크기 초과')
             data=json.loads(raw)
-            if key=='product' and (data.get('channel') or {}).get('channelUid')!=match[1]:raise ValueError('상품 응답 채널 불일치')
+            if key=='product' and match[1] and (data.get('channel') or {}).get('channelUid')!=match[1]:raise ValueError('상품 응답 채널 불일치')
+            if key=='product' and str(data.get('id') or '')!=number:return
             captured[key]=data
         except Exception as exc:captured['error']=str(exc)
     page.on('requestfinished',receive)
@@ -778,7 +791,7 @@ def broker_folder():
     return home/'browser-profiles/venus_naver_official/existing-connection'
 
 
-def broker_version():return 'venus-naver-v4'
+def broker_version():return 'venus-naver-v5'
 
 def compatible_broker_versions():return {broker_version()}
 
