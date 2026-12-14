@@ -1,5 +1,5 @@
 PORTAL_API_VERSION = 1
-"""폴햄키즈 공식(굿웨어몰 goodwearmall.com, 브랜드 그룹 KBR) — 자동 색상 매핑 / URL 방식.
+"""폴햄키즈 공식(굿웨어몰 goodwearmall.com, 브랜드 그룹 KBR) — 공식 색상 연결 / 사진 제외 검수.
 
 polhamkids.co.kr는 인증서가 맞지 않아 열리지 않고, 폴햄키즈 공식 판매처는 신성통상 통합몰 굿웨어몰이다.
 폴햄 크롤러(polham_official, PBR)와 같은 공식 API 구조를 브랜드 그룹 KBR로 검증한다.
@@ -20,7 +20,7 @@ from crawler_rules import check_public_image, validate_gallery_image, gallery_sl
 SITE = 'https://www.goodwearmall.com'
 IMAGE_SITE = 'https://img.goodwearmall.com'
 BRAND_GROUP = 'KBR'                      # 굿웨어몰 브랜드 그룹: 폴햄키즈(POLHAM KIDS). 폴햄은 PBR
-REVISION = '2026-12-11-polhamkids-2'
+REVISION = '2026-12-14-polhamkids-3-photo-review'
 
 
 def fetch(ctx, path, params=None):
@@ -133,6 +133,32 @@ def body_images(goods):
     return urls
 
 
+def review_photo_urls(goods):
+    # Expose every declared product photo, including inactive gallery slots and
+    # body/AI photos. Selection and the five-extra limit happen after review.
+    urls=gallery_urls(goods)+body_images(goods)
+    for row in goods.get('godImgList',[]):
+        turn=int(row.get('imgTurn') or 0)
+        if turn==100 or 101<=turn<=115 or 201<=turn<=215:
+            urls.append(image_url(row.get('imgUrl')))
+    for row in goods.get('godAiModelImgList',[]):urls.append(ai_url(row.get('godModelImgUrl')))
+    for row in goods.get('godAiImgList',[]):urls.append(ai_url(row.get('godImgUrl')))
+    protected={image_url(goods.get('acmsrImgUrl'))}
+    fragments=[goods.get('gdSizeLktb') or '']
+    for entry in goods.get('godDetailList',[]):
+        if entry.get('godDetailTpCd') in ('SIZE_LKTB','MOBILE_SIZE_LKTB','AFF_NTFC_DETAIL_HTML'):
+            fragments.append(entry.get('godDetailCont') or '')
+    for fragment in fragments:
+        for node in BeautifulSoup(fragment,'html.parser').select('img'):
+            protected.add(image_url(node.get('data-src') or node.get('src')))
+    result=[]
+    for url in urls:
+        if not url or url in protected or url in result:continue
+        if re.search(r'banner|coupon|shipping|delivery|/realsize/|_SPEC_IMG|배송|교환|반품|쿠폰',url,re.I):continue
+        result.append(url)
+    return result
+
+
 def measurement(goods):
     table = goods.get('gdSizeLktb') or ''
     if not table:
@@ -163,7 +189,7 @@ def checked(ctx, url, cache, detail=False):
     return result
 
 
-def gallery(ctx, urls, sku, cache):
+def gallery_candidates(ctx, urls, sku, cache):
     accepted, digests = [], set()
     for url in urls:
         result = checked(ctx, url, cache)
@@ -171,33 +197,48 @@ def gallery(ctx, urls, sku, cache):
             continue
         validation = validate_gallery_image(
             result['data'], role='product_shot', mapping_verified=True, single_shot_verified=True,
-            mapping_evidence='공식 색상별 godNo의 godImgList ' + sku,
-            content_evidence='공식 개별 상품컷 영역. 상품 본문·측정 그림·색상칩·리뷰 제외')
+            mapping_evidence='공식 색상별 godNo의 갤러리·상품 본문 사진 ' + sku,
+            content_evidence='공식 상품 사진 후보. 모델컷 포함 사용자 검수. 측정 그림·고시·배너·색상칩·리뷰 제외')
         digest = hashlib.sha256(result['data']).hexdigest()
         if validation['passed'] and digest not in digests:
             digests.add(digest)
             accepted.append(dict(url=url, validation=validation))
         elif not validation['passed']:
             ctx.log('갤러리 제외: ' + url + ' / ' + ', '.join(validation['reasons']), 'WARNING')
-    return gallery_slots(accepted)
+    return accepted
+
+
+def gallery(ctx, urls, sku, cache):
+    return gallery_slots(gallery_candidates(ctx,urls,sku,cache))
+
+
+def notice_tables(goods):
+    for entry in goods.get('godDetailList',[]):
+        if entry.get('godDetailTpCd')!='AFF_NTFC_DETAIL_HTML':continue
+        doc=BeautifulSoup(entry.get('godDetailCont') or '','html.parser')
+        tables=''.join(table_html(node) for node in doc.find_all('table'))
+        if tables:return tables
+    return ''
 
 
 def detail(ctx, goods, cache):
+    # Immutable tail only. The mapping engine prepends all kept color photos;
+    # retaining the original body here would reintroduce discarded model cuts.
     diagram, tables = measurement(goods)
     parts = []
-    urls = body_images(goods)
-    if diagram and diagram not in urls:
-        urls.append(diagram)
-    for url in urls:
-        result = checked(ctx, url, cache, detail=True)
+    if diagram:
+        result = checked(ctx, diagram, cache, detail=True)
         if result:
-            parts.append('<p><img src="' + html.escape(url, quote=True) + '" alt="상품 상세" style="max-width:100%;height:auto"></p>')
-        elif cache[(url, True)]['status'] == 'unknown':
-            raise ValueError('상세 원본 이미지 조회 미완료: ' + url)
+            parts.append('<p><img src="' + html.escape(diagram, quote=True) + '" alt="사이즈 측정 그림" style="max-width:100%;height:auto"></p>')
+        elif cache[(diagram, True)]['status'] == 'unknown':
+            raise ValueError('사이즈 측정 그림 조회 미완료: ' + diagram)
     if tables:
         parts.append('<h3>실측사이즈</h3>' + tables)
     else:
         ctx.log('공식 실측사이즈 표가 없어 해당 부분을 생략합니다.', 'WARNING')
+    notice=notice_tables(goods)
+    if notice:parts.append('<h3>상품정보고시</h3>'+notice)
+    else:ctx.log('공식 상품정보고시 표가 없어 해당 부분을 생략합니다.', 'WARNING')
     result = '<div>' + ''.join(parts) + '</div>' if parts else ''
     if len(result.encode('utf-16-le')) // 2 > 32767:
         raise ValueError('상세 HTML Excel 셀 한도 초과')
@@ -211,6 +252,11 @@ def crawl(ctx):
         ctx.fail_item('기본 품번 10자리 또는 품번+공식 색상코드를 입력하세요.')
         raise ValueError('입력 품번 형식 오류')
     base, requested = match.groups()
+    wants_photos=ctx.enabled('main_image') or ctx.enabled('additional_images')
+    if ctx.enabled('detail_page') and not wants_photos:
+        message='선택한 사진으로 상세페이지를 구성하려면 대표이미지 또는 추가이미지도 선택해주세요.'
+        ctx.fail_item(message)
+        raise ValueError(message)
     pending = search(ctx, base)
     if not pending:
         message = '공식 홈페이지 검색 결과 없음: ' + base + ' / 굿웨어몰에서 해당 품번의 상품·색상 링크를 확인할 수 없습니다.'
@@ -270,18 +316,20 @@ def crawl(ctx):
             if ctx.enabled('category'):
                 names = re.findall(r"var\s+key\s*=\s*'stdCtgryNm_(\d+)'\s*;\s*var\s+value\s*=\s*'([^']*)'", source)
                 record['category'] = ' > '.join(value for level, value in sorted(names, key=lambda item: int(item[0])) if int(level) > 1 and value)
-            if ctx.enabled('main_image') or ctx.enabled('additional_images'):
-                main, extras, warning = gallery(ctx, gallery_urls(goods), sku, cache)
-                if not main:raise ValueError('색상별 대표/추가이미지로 사용할 수 있는 공식 상품컷이 없습니다: '+sku)
-                if warning:
-                    ctx.log(warning, 'WARNING')
-                if ctx.enabled('main_image'):
-                    record['main_image'] = main or ''
-                if ctx.enabled('additional_images'):
-                    record['additional_images'] = ','.join(extras)
-            if ctx.enabled('detail_page'):
-                record['detail_page'] = detail(ctx, goods, cache)
-            ctx.emit_result(record)
+            if wants_photos:
+                accepted=gallery_candidates(ctx,review_photo_urls(goods),sku,cache)
+                if not accepted:raise ValueError('사진 제외 화면에 표시할 공식 상품 사진이 없습니다: '+sku)
+                tail=detail(ctx,goods,cache) if ctx.enabled('detail_page') else ''
+                if ctx.enabled('detail_page'):record['detail_page']=tail
+                palette=[dict(color_name=god.get('colorNm') or '',color_code=color_code,
+                              **({'size':record['size']} if 'size' in record else {}))]
+                for photo in accepted:
+                    ctx.emit_unmapped(record,palette,photo['url'],shared_detail_html=tail,mapped_color=palette[0],
+                                      mapping_evidence='폴햄키즈 공식 KBR / '+base+' / 색상별 godNo '+sku)
+                ctx.log(base+'_'+color_code+': 공식 색상 연결 '+str(len(accepted))+'장 · 사진 제외에서 남길 사진을 고른 뒤 저장하세요.','INFO')
+            else:
+                ctx.allow_automatic_results=True
+                ctx.emit_result(record)
             completed.add(color_code)
         except (OSError, ValueError, KeyError) as exc:
             message = sku + ' / ' + str(exc)
