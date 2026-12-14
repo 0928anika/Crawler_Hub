@@ -643,7 +643,7 @@ def read_product_page(ctx,browser,number):
     def receive(response):
         parsed=urlsplit(response.url)
         if parsed.hostname!='brand.naver.com':return
-        match=re.fullmatch(r'/n/v2/channels/([^/]+)/products/([0-9]+)(/contents(?:/.*)?)?',parsed.path)
+        match=re.fullmatch(r'/n/v[0-9]+/channels/([^/]+)/products/([0-9]+)(/contents(?:/.*)?)?',parsed.path)
         if not match or match[2]!=number:return
         key='contents' if match[3] else 'product'
         if key=='contents' and not needs_body:return
@@ -689,8 +689,9 @@ def read_product_page(ctx,browser,number):
                 if captured.get('error'):raise ValueError(captured['error'])
                 source=content_html(captured.get('contents')) or content_html(product)
                 if source:break
-                area=page.locator('.se-main-container').first
-                if area.count():source=area.evaluate('(el)=>el.outerHTML');break
+                # 스마트에디터(.se-main-container)가 아닌 HTML 상세(브랜드스토어에 흔함)도 상세 영역 통째로 가져옴
+                area=page.locator('.se-main-container, #INTRODUCE, [class*="detail_content"], [class*="productDetail"]').first
+                if area.count() and area.locator('img').count():source=area.evaluate('(el)=>el.outerHTML');break
                 expand=page.get_by_role('button',name=re.compile(r'^상세(?:정보|설명).*펼쳐보기$'))
                 if expand.count():
                     try:expand.first.click(timeout=1500)
