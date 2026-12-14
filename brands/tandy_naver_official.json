@@ -1,0 +1,176 @@
+{
+  "id": "tandy_naver_official",
+  "name": "탠디",
+  "category": "패션잡화",
+  "crawl_source": "네이버 공식",
+  "script": "tandy_naver_official.py",
+  "execution_level": 1,
+  "mapping_mode": "manual",
+  "image_color_mapping": "manual",
+  "official_color_codes": true,
+  "output_headers": [
+    "품번",
+    "상품명",
+    "색상",
+    "상품 링크",
+    "색상명",
+    "색상코드",
+    "사이즈",
+    "판매가",
+    "정상가",
+    "카테고리",
+    "대표이미지",
+    "추가이미지",
+    "상세페이지 HTML"
+  ],
+  "extensions": [],
+  "capabilities": {
+    "size": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 options와 optionCombinations로 색상별 사이즈 전체를 확인. 품절 포함. 전 색상이 동일한 경우에만 공통 값 출력, 다르면 빈칸."
+    },
+    "price": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 benefitsView.discountedSalePrice 현재 공개 판매가. 모든 옵션 추가금 0이 확인된 경우만 공통 값 출력, 다른 경우 빈칸."
+    },
+    "category": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 product.category.wholeCategoryName."
+    },
+    "main_image": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 갤러리와 상세 상품컷 크롭 후보. 실제 1000×1000 JPG/PNG·흰 여백 및 URL 200자 이하 검증. 남긴 사진의 첫 장."
+    },
+    "additional_images": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "남긴 동일 색상 사진에서 정확히 5장. 부족하면 남긴 사진만 반복, 초과분은 추가이미지에 넣지 않음."
+    },
+    "detail_page": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "남긴 갤러리 사진만으로 재구성하고 상품정보/제공고시의 유효 텍스트만 끝에 추가. 참조·마스킹·배송 제외. 원본 긴 본문 재삽입 없음."
+    },
+    "regular_price": {
+      "supported": false,
+      "status": "unsupported",
+      "reason": "독립 정상가/소비자가 필드 미확인. salePrice는 할인 전 기본 판매가 필드이므로 정상가 대체값으로 재사용하지 않음."
+    }
+  },
+  "guide": {
+    "example": "HA18001",
+    "examples": [
+      "HA18001",
+      "HA17002"
+    ],
+    "pattern": "^[A-Za-z0-9][A-Za-z0-9-]{4,29}$",
+    "format": "색상 접미사 없는 단일 기본 품번",
+    "notes": "탠디 스토어 탭을 열고 기존 Chrome 연결을 허용하세요. 복수 색상 사진은 실제 색상 옵션에 먼저 매핑한 뒤 사진 제외에서 검수합니다. 색상별 사진 연결이 명시되지 않으면 자동 추측하지 않습니다.",
+    "method": "탠디 공식 채널과 단일 품번/set 모델명을 검증합니다. 원래 갤러리와 상세의 개별 상품컷을 수집하고 1000×1000 흰 여백 URL 변환 후 실제 파일을 검증합니다.",
+    "required_columns": [
+      "품번"
+    ],
+    "invalid_examples": [
+      "HA18001_블랙"
+    ],
+    "validation_note": "검색 0건·정확한 품번 미확인·접근 제한·본문 미로딩을 구분합니다. 다른 품번을 임의로 열지 않습니다."
+  },
+  "notes": "탠디 공식 네이버 스토어 전용. 기존 Chrome 연결을 재사용하며 비활성 탭·최소화 상태에서도 수집합니다. 대표 갤러리를 유지하고 상세의 개별 상품컷을 URL 크롭하여 사진 제외 후보에 추가합니다. 최종 대표/추가 URL은 200자 이하, 1000×1000 흰 여백 JPG/PNG로 검증하며 초과 주소는 제외합니다. 추가이미지는 정확히 5장(부족하면 남긴 사진 반복). 대표·추가·상세는 남긴 사진만 사용하고 원본 긴 본문은 재삽입하지 않습니다. 상품정보와 제공고시의 구체 값을 합쳐 참조/마스킹/배송 문구를 제외한 텍스트 표만 상세 끝에 붙입니다. 명시된 STYLE VIEW 연출컷·통짜 합성·고시 이미지는 사진 후보에서 제외하며 애매한 모델/다리 사진은 사용자가 수동 검수합니다. 복수 색상은 명시적 원본 색상코드 근거가 없으면 색상 매핑 후 사진 제외를 사용합니다. 여러 품번을 섞은 기획전은 수집하지 않습니다.",
+  "interface": "portal_v1",
+  "fields": {
+    "product_code": {
+      "label": "품번",
+      "supported": true,
+      "status": "conditional",
+      "reason": "출력 컬럼 지원 · 상품별 누락 가능"
+    },
+    "product_name": {
+      "label": "상품명",
+      "supported": true,
+      "status": "conditional",
+      "reason": "출력 컬럼 지원 · 상품별 누락 가능"
+    },
+    "color": {
+      "label": "색상",
+      "supported": true,
+      "status": "conditional",
+      "reason": "출력 컬럼 지원 · 상품별 누락 가능"
+    },
+    "product_url": {
+      "label": "상품 링크",
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 채널·상품번호를 대조한 탠디 네이버 상품 링크."
+    },
+    "size": {
+      "label": "사이즈",
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 options와 optionCombinations로 색상별 사이즈 전체를 확인. 품절 포함. 전 색상이 동일한 경우에만 공통 값 출력, 다르면 빈칸."
+    },
+    "price": {
+      "label": "판매가",
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 benefitsView.discountedSalePrice 현재 공개 판매가. 모든 옵션 추가금 0이 확인된 경우만 공통 값 출력, 다른 경우 빈칸."
+    },
+    "category": {
+      "label": "카테고리",
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 product.category.wholeCategoryName."
+    },
+    "main_image": {
+      "label": "대표이미지",
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 갤러리와 상세 상품컷 크롭 후보. 실제 1000×1000 JPG/PNG·흰 여백 및 URL 200자 이하 검증. 남긴 사진의 첫 장."
+    },
+    "additional_images": {
+      "label": "추가이미지",
+      "supported": true,
+      "status": "conditional",
+      "reason": "남긴 동일 색상 사진에서 정확히 5장. 부족하면 남긴 사진만 반복, 초과분은 추가이미지에 넣지 않음."
+    },
+    "detail_page": {
+      "label": "상세페이지",
+      "supported": true,
+      "status": "conditional",
+      "reason": "남긴 갤러리 사진만으로 재구성하고 상품정보/제공고시의 유효 텍스트만 끝에 추가. 참조·마스킹·배송 제외. 원본 긴 본문 재삽입 없음."
+    },
+    "regular_price": {
+      "label": "정상가",
+      "supported": false,
+      "status": "unsupported",
+      "reason": "독립 정상가/소비자가 필드 미확인. salePrice는 할인 전 기본 판매가 필드이므로 정상가 대체값으로 재사용하지 않음."
+    }
+  },
+  "column_fields": {
+    "품번": "product_code",
+    "상품명": "product_name",
+    "색상": "color",
+    "색상명": "color",
+    "색상코드": "color",
+    "사이즈": "size",
+    "판매가": "price",
+    "카테고리": "category",
+    "대표이미지": "main_image",
+    "추가이미지": "additional_images",
+    "상세페이지 HTML": "detail_page",
+    "정상가": "regular_price",
+    "상품 링크": "product_url"
+  },
+  "code_hash": "c77cbc0f817052ab797494c7f633b4f1a62d3312eebf8e9a729b556679af5c4d",
+  "image_mode": "url",
+  "additional_image_count": 5,
+  "hybrid_mapping": true,
+  "photo_exclusion": true,
+  "mapping_detail_mode": "selected_images_with_tail",
+  "mapping_tail_scope": "color",
+  "mapping_image_order": "source",
+  "export_all_additional_images": true
+}
