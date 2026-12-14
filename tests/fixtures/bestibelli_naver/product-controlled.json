@@ -1,0 +1,62 @@
+{
+  "id": 13763163321,
+  "name": "베스띠벨리 후드 점퍼 BPDJX7626",
+  "channel": {
+    "channelUid": "2vOUAqCeqoUGl9ZV9WkbC",
+    "brandUrl": "bestibelli"
+  },
+  "naverShoppingSearchInfo": {
+    "modelName": "BPDJX7626"
+  },
+  "category": {
+    "wholeCategoryName": "패션의류>여성의류>점퍼"
+  },
+  "salePrice": 199000,
+  "benefitsView": {
+    "discountedSalePrice": 159200
+  },
+  "options": [
+    {
+      "groupName": "색상"
+    },
+    {
+      "groupName": "사이즈"
+    }
+  ],
+  "optionCombinations": [
+    {
+      "optionName1": "GY(그레이)",
+      "optionName2": "055",
+      "price": 0,
+      "stockQuantity": 1
+    },
+    {
+      "optionName1": "GY(그레이)",
+      "optionName2": "066",
+      "price": 0,
+      "stockQuantity": 0
+    },
+    {
+      "optionName1": "BK(블랙)",
+      "optionName2": "055",
+      "price": 0,
+      "stockQuantity": 1
+    },
+    {
+      "optionName1": "BK(블랙)",
+      "optionName2": "066",
+      "price": 0,
+      "stockQuantity": 0
+    }
+  ],
+  "productImages": [
+    {
+      "imageType": "REPRESENTATIVE",
+      "url": "https://shop-phinf.pstatic.net/fixture/bestibelli-main.jpg"
+    },
+    {
+      "imageType": "OPTIONAL",
+      "url": "https://shop-phinf.pstatic.net/fixture/bestibelli-back.jpg"
+    }
+  ]
+}
