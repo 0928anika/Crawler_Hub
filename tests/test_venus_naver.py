@@ -81,6 +81,55 @@ class VenusNaver(unittest.TestCase):
         ImageDraw.Draw(panels).rectangle((0, 480, 999, 520), fill='white')  # 배경 있는 사진 두 장 사이 흰 띠
         self.assertTrue(v.internal_gutter(panels))
 
+    def _browser(self, url=None):
+        browser = Mock(); page = Mock(); page.url = url or 'https://brand.naver.com/venus'; browser.pages = [page]
+        return browser, page
+
+    def test_background_collection_pins_one_tab_for_search_and_all_products(self):
+        browser, page = self._browser(); active = []
+        session = browser.new_cdp_session.return_value
+        session.send.side_effect = lambda method, params: active.append((method, params))
+        product = {'id': '1', 'name': 'VBR1823', 'privateData': 'x'}
+        def resolve(*args, **kwargs):
+            self.assertIs(kwargs['page'], page)
+            self.assertIn(('Emulation.setFocusEmulationEnabled', {'enabled': True}), active)
+            return ['1', '2']
+        def read(ctx, b, number, **kwargs):
+            self.assertIs(kwargs['page'], page)
+            self.assertNotIn(('Emulation.setFocusEmulationEnabled', {'enabled': False}), active)
+            return dict(product, id=number), '<div>본문</div>', ''
+        with patch.object(v, 'resolve_numbers', side_effect=resolve), patch.object(v, 'read_product_page', side_effect=read):
+            items = v.collect_browser_items(Mock(), browser, '1')
+        self.assertEqual([i['product']['id'] for i in items], ['1', '2'])
+        self.assertTrue(all('privateData' not in i['product'] for i in items))
+        self.assertIn(('Page.setWebLifecycleState', {'state': 'active'}), active)
+        self.assertEqual(active[-1], ('Emulation.setFocusEmulationEnabled', {'enabled': False}))
+        session.detach.assert_called_once(); page.bring_to_front.assert_not_called(); browser.new_page.assert_not_called()
+
+    def test_errors_keep_reason_and_release_emulation(self):
+        for method, message in [('resolve_numbers', '[검색 결과 0건] VBR1823'), ('read_product_page', '[상세 본문 미로딩]')]:
+            browser, page = self._browser()
+            with patch.object(v, 'resolve_numbers', return_value=['1']), patch.object(v, method, side_effect=ValueError(message)):
+                with self.assertRaises(ValueError) as error: v.collect_browser_items(Mock(), browser, 'VBR1823')
+            self.assertEqual(str(error.exception), message)
+            session = browser.new_cdp_session.return_value
+            self.assertEqual(session.send.call_args.args, ('Emulation.setFocusEmulationEnabled', {'enabled': False}))
+            session.detach.assert_called_once()
+
+    def test_setup_failure_is_reported_not_treated_as_no_product(self):
+        browser, page = self._browser(); session = browser.new_cdp_session.return_value
+        session.send.side_effect = [{}, RuntimeError('target unavailable'), RuntimeError('target closed')]
+        session.detach.side_effect = RuntimeError('target closed')
+        with patch.object(v, 'resolve_numbers') as resolve:
+            with self.assertRaisesRegex(ValueError, '백그라운드 수집 설정 실패.*target unavailable'):
+                v.collect_browser_items(Mock(), browser, 'VBR1823')
+        resolve.assert_not_called(); session.detach.assert_called_once()
+
+    def test_unrelated_tab_is_never_used(self):
+        browser, page = self._browser('https://example.com/work')
+        with self.assertRaisesRegex(ValueError, '상품 탭 필요'): v.collect_browser_items(Mock(), browser, '1')
+        browser.new_cdp_session.assert_not_called(); page.goto.assert_not_called()
+
     def test_metadata(self):
         meta = json.loads((ROOT / 'brands' / 'venus_naver_official.json').read_text(encoding='utf-8'))
         self.assertEqual((meta['id'], meta['script'], meta['store_input'], meta['mapping_mode']),
