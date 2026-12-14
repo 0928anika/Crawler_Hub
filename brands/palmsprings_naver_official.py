@@ -124,9 +124,9 @@ def empty_search_query(text):
     return match[1].strip() if match else None
 
 
-def resolve_numbers(ctx,browser,identifier):
+def resolve_numbers(ctx,browser,identifier,page=None):
     if re.fullmatch(r'[1-9][0-9]{5,19}',identifier):return [identifier]
-    page=existing_product_tab(browser);numbers=[];seen=set();total=None
+    page=page if page is not None else existing_product_tab(browser);numbers=[];seen=set();total=None
     pending=[search_url(identifier)];visited=set()
     while pending:
         url=pending.pop(0)
@@ -418,6 +418,29 @@ def existing_product_tab(browser):
     raise ValueError('[상품 탭 필요] 기존 Chrome의 현재 탭에서 지정 스토어 상품 페이지를 열어두세요. 다른 사이트의 탭은 바꾸거나 새 창/탭을 만들지 않습니다.')
 
 
+@contextmanager
+def background_store_tab(ctx,browser):
+    page=existing_product_tab(browser);session=None
+    try:
+        try:
+            session=browser.new_cdp_session(page)
+            # no_defaults preserves the user's Chrome settings, but also skips
+            # Playwright's focus emulation. Hidden tabs otherwise pause rAF and
+            # delay Naver's lazy content and locator actionability checks.
+            session.send('Emulation.setFocusEmulationEnabled',{'enabled':True})
+            session.send('Page.setWebLifecycleState',{'state':'active'})
+        except Exception as exc:
+            raise ValueError('[백그라운드 수집 설정 실패] 스토어 탭 활성 상태를 설정하지 못했습니다: '+str(exc)) from exc
+        ctx.log('스토어 탭 백그라운드 수집 활성화 · 다른 탭이나 프로그램에서 작업할 수 있습니다.','INFO')
+        yield page
+    finally:
+        if session is not None:
+            try:session.send('Emulation.setFocusEmulationEnabled',{'enabled':False})
+            except Exception:pass
+            try:session.detach()
+            except Exception:pass
+
+
 def content_html(value):
     if isinstance(value,str):return value if re.search(r'<(?:div|p|img|table|section|html)\b',value,re.I) else ''
     if not isinstance(value,dict):return ''
@@ -427,11 +450,11 @@ def content_html(value):
     return ''
 
 
-def read_product_page(ctx,browser,number):
+def read_product_page(ctx,browser,number,page=None):
     url=SITE+'/'+STORE+'/products/'+number
     needs_body=any(ctx.enabled(k) for k in ('detail_page','main_image','additional_images'))
     captured={}
-    page=existing_product_tab(browser)
+    page=page if page is not None else existing_product_tab(browser)
     def receive(request):
         response=request.response()
         if response is None:return
@@ -498,6 +521,20 @@ def read_product_page(ctx,browser,number):
         enrich_notice(ctx,page,product)
         return product,source,url
     finally:page.remove_listener('requestfinished',receive)
+
+
+def collect_browser_items(ctx,browser,identifier):
+    with background_store_tab(ctx,browser) as page:
+        numbers=resolve_numbers(ctx,browser,identifier,page=page);items=[]
+        for number in numbers:
+            product,source,url=read_product_page(ctx,browser,number,page=page)
+            if not identifier.isdigit() and not exact_model(product,identifier):continue
+            keys=('id','name','channel','category','naverShoppingSearchInfo','optionStandards','options','optionCombinations','productImages','representativeImageUrl','optionalImageUrls','salePrice','discountedSalePrice','benefitsView','productInfoProvidedNoticeView','productBasicInfo','optionUsable','_sourceUnavailable')
+            product={k:product[k] for k in keys if k in product}
+            ctx.log('공식 상품 데이터 확인: '+number+' / '+str(product.get('name') or '')+' / 옵션 '+str(len(product.get('optionCombinations') or []))+'개 / 본문 '+str(len(source))+'자','INFO')
+            items.append({'product':product,'source':source})
+        if not items:raise ValueError('스토어 검색 결과에서 정확한 품번 미확인: '+identifier)
+        return items
 
 
 def broker_folder():
@@ -636,15 +673,7 @@ def run_existing_chrome_broker():
                 length=int(self.headers.get('Content-Length','0'))
                 if not 0<length<10000:raise ValueError('잘못된 요청 크기')
                 data=json.loads(self.rfile.read(length));STORE=store_slug(data.get('store'));identifier=input_identifier(data.get('number',''));control.fields=set(data.get('fields') or [])
-                numbers=resolve_numbers(control,Handler.browser,identifier);items=[]
-                for number in numbers:
-                    product,source,url=read_product_page(control,Handler.browser,number)
-                    if not identifier.isdigit() and not exact_model(product,identifier):continue
-                    keys=('id','name','channel','category','naverShoppingSearchInfo','optionStandards','options','optionCombinations','productImages','representativeImageUrl','optionalImageUrls','salePrice','discountedSalePrice','benefitsView','productInfoProvidedNoticeView','productBasicInfo','optionUsable','_sourceUnavailable')
-                    product={k:product[k] for k in keys if k in product}
-                    control.log('공식 상품 데이터 확인: '+number+' / '+str(product.get('name') or '')+' / 옵션 '+str(len(product.get('optionCombinations') or []))+'개 / 본문 '+str(len(source))+'자','INFO')
-                    items.append({'product':product,'source':source})
-                if not items:raise ValueError('스토어 검색 결과에서 정확한 품번 미확인: '+identifier)
+                items=collect_browser_items(control,Handler.browser,identifier)
                 return self.send_json({'ok':True,'items':items,'logs':control.logs})
             except Exception as exc:return self.send_json({'ok':False,'error':str(exc),'logs':control.logs})
     server=HTTPServer(('127.0.0.1',0),Handler);server.timeout=30

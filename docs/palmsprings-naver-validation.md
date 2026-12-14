@@ -27,3 +27,20 @@
 - `python tools/manage_brands.py check`: 등록 정보·코드 해시·문법 검사 통과.
 
 기존 Chrome 연결과 승인 방식을 사용하며 같은 브랜드의 후속 품번은 유지된 연결을 재사용한다. Chrome 및 다른 사이트의 사용자 탭을 종료하지 않는다. 새 크롤러 파일은 다른 브랜드 파일이나 미완성 UI 기능을 가져오지 않는다.
+
+## 2026-12-14 비활성 탭 수집 수정
+
+기존 Chrome 설정을 보존하는 `connect_over_cdp(no_defaults=True)`는 Playwright의 기본 포커스 에뮬레이션도 생략한다. 그 상태에서 다른 탭으로 이동하면 `requestAnimationFrame`이 멈춰 동적 검색 카드, 상세 펼치기 버튼의 안정성 검사, 지연 로딩이 진행되지 않을 수 있다. 분리된 Chrome에서 동일한 연결 방식으로 비활성 탭의 프레임 카운터가 멈추는 것을 재현했다. [Chrome 비활성 탭 동작](https://developer.chrome.com/blog/background_tabs/), [포커스 에뮬레이션과 페이지 가시성](https://developer.chrome.com/docs/devtools/rendering/apply-effects#emulate-a-focused-page).
+
+수집 요청마다 기존 스토어 탭 하나를 고정하고, 검색부터 모든 상품의 상세·고시 조회가 끝날 때까지 그 탭에만 `Emulation.setFocusEmulationEnabled`를 적용한다. 이미 동결된 탭은 `Page.setWebLifecycleState(active)`로 재개한다. 실제 탭이나 Windows 창을 앞으로 가져오지 않는다. 성공·검색 결과 0건·상세 오류·설정 중 오류 모두 에뮬레이션을 해제하고 CDP 세션을 분리한다. 설정 실패를 상품 없음으로 처리하지 않는다. 기존 Chrome 연결 승인 및 로그인 방식은 유지한다.
+
+검증:
+
+- 단위·회귀 검증 27개 통과. 같은 탭 고정, 오류 사유 보존, 실패 시 정리, 타 사이트 탭 보호, 기존 사은품 제거·크롭·검색어 원문 처리 포함.
+- 별도 임시 프로필의 헤드리스 Chrome을 실제 CDP `no_defaults=True`로 연결한 브라우저 회귀 검증 1개 통과. 사용자 Chrome이나 실제 로그인 세션은 사용하지 않았다.
+- 다른 탭이 실제 포커스를 가진 상태에서 기존 코드의 프레임 정지를 재현하고, 동결된 스토어 탭에서 수정된 수집 경로로 품번 검색 → 지연 생성 상품 카드 → 상세 펼치기 → 본문·고시·사이즈 이미지 확인까지 완료했다. 상품번호 직접 조회도 확인했다. 이후 원래 비활성 상태로 복귀하며 다른 탭의 실제 포커스가 유지된다.
+- 검색 결과 0건 이후에도 같은 정리가 실행되고 다른 상품은 열리지 않는 것을 확인했다. 공식 상품·본문 응답은 저장된 검증 자료로 재생했으며, 이번 검증에서 실제 네이버 서버 수집을 다시 실행한 것은 아니다.
+- `PALMSPRINGS_BROWSER_TEST=1 python -m unittest discover -s tests -p test_palmsprings_background_browser.py -v`로 브라우저 검증을 실행한다. 일반 단위 검증에서는 이 테스트를 건너뛴다.
+- 등록 정보·코드 해시·문법 검사 통과.
+
+수정 파일의 해시로 연결 도우미 버전을 구분하므로 새 수집에서는 이전 도우미를 재사용하지 않는다. 기존 작업은 생성 당시의 실행 사본을 유지하므로 업데이트 후 새로 만든 수집부터 이 변경이 적용된다.
