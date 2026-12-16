@@ -1,23 +1,20 @@
 PORTAL_API_VERSION = 1
 """FILA official Shopify pages: exact style/color, public originals and notices."""
-import hashlib
 import html
-import io
 import json
 import re
-import time
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from urllib.parse import parse_qsl,quote,urlencode,urljoin,urlsplit,urlunsplit
 
 from bs4 import BeautifulSoup
-from PIL import Image
-from crawler_rules import check_public_image,validate_gallery_image,gallery_slots
+from crawler_rules import validate_gallery_image,gallery_slots
+from fila_images import check_fila_photo
 from detail_store import excel_detail
 
 SITE='https://www.fila.co.kr'
 HOSTS={'www.fila.co.kr','fila.co.kr'}
-REVISION='2026-12-16-fila-official-1'
+REVISION='2026-12-16-fila-official-photo-tls-2'
 STYLE=r'[A-Z]{2}[0-9]{3}[A-Z]{2}[0-9]{2}[A-Z][0-9]{3}'
 HANDLE=re.compile(r'1100('+STYLE+r')([0-9]{3})',re.I)
 SKIP=re.compile(r'logo|icon|banner|swatch|size.?chart|notice|delivery|shipping|coupon|gift|event|placeholder',re.I)
@@ -221,7 +218,11 @@ def browser_client(ctx):
             except Error as exc:failures.append(str(exc).splitlines()[0])
         if browser is None:raise CrawlError('휠라 수집용 브라우저 실행 실패: '+' / '.join(failures))
         try:
-            context=browser.new_context(locale='ko-KR');page=context.new_page();page.set_default_timeout(8000)
+            context=browser.new_context(locale='ko-KR')
+            # DOM/JSON and Crema tables remain loaded; gallery media are
+            # fetched once by the bounded parallel public-image checker.
+            context.route('**/*',lambda route:route.abort() if route.request.resource_type in ('image','media','font') else route.continue_())
+            page=context.new_page();page.set_default_timeout(8000)
             yield BrowserClient(ctx,page)
         finally:browser.close()
 
@@ -229,21 +230,14 @@ def browser_client(ctx):
 def checked_images(ctx,urls,cache):
     pending=[url for url in unique(urls) if url not in cache]
     def read(url):
-        for attempt in range(3):
-            result=check_public_image(url,timeout=8,retries=0,max_bytes=30_000_000,checkpoint=ctx.checkpoint)
-            if result['status']!='unknown' or attempt==2:break
-            for _ in range(5 if attempt==0 else 15):ctx.checkpoint();time.sleep(.1)
-        result['attempts']=attempt+1
-        if result['status']=='accessible':
-            with Image.open(io.BytesIO(result['data'])) as image:
-                if getattr(image,'is_animated',False):return url,dict(status='inaccessible',reasons=['움직이는 이미지'])
-            result['digest']=hashlib.sha256(result['data']).hexdigest()
-        return url,result
+        return url,check_fila_photo(url,checkpoint=ctx.checkpoint)
     with ThreadPoolExecutor(max_workers=4) as pool:
         for url,result in pool.map(read,pending):ctx.checkpoint();cache[url]=result
     for url in pending:
         if cache[url]['status']!='accessible':ctx.log('공식 이미지 제외: '+url+' / '+', '.join(cache[url].get('reasons',[])),'WARNING')
         elif cache[url].get('attempts',1)>1:ctx.log('이미지 연결 재시도 후 복구: '+str(cache[url]['attempts'])+'회 / '+url,'INFO')
+        for warning in cache[url].get('warnings',[]):
+            if 'BasicConstraints' in warning:ctx.log(warning,'INFO')
 
 
 def record_for(ctx,data,page_data,cache):
@@ -277,7 +271,7 @@ def record_for(ctx,data,page_data,cache):
             if result['status']!='accessible' or result['digest'] in seen:continue
             validation=validate_gallery_image(result['data'],role='product_shot',mapping_verified=True,single_shot_verified=True,
                 mapping_evidence='공식 색상별 상품 '+data['full']+'의 product__media-gallery',content_evidence='공식 상품 갤러리 원본')
-            if validation['passed']:candidates.append(dict(url=url,validation=validation));seen.add(result['digest'])
+            if validation['passed']:candidates.append(dict(url=result.get('image_url',url),validation=validation));seen.add(result['digest'])
             else:ctx.log('대표·추가 이미지 규격 제외: '+url+' / '+', '.join(validation['reasons']),'WARNING')
         main,extras,warning=gallery_slots(candidates)
         if not main:raise CrawlError('해당 색상의 규격 통과 갤러리 사진이 없습니다: '+data['full'])
@@ -288,7 +282,7 @@ def record_for(ctx,data,page_data,cache):
         kept=[];seen=set()
         for url in urls:
             result=cache[url]
-            if result['status']=='accessible' and result['digest'] not in seen:kept.append(url);seen.add(result['digest'])
+            if result['status']=='accessible' and result['digest'] not in seen:kept.append(result.get('image_url',url));seen.add(result['digest'])
         if not kept:raise CrawlError('실제 상품 상세 이미지를 확인하지 못했습니다: '+data['full'])
         body='<div>'+''.join('<p><img src="'+html.escape(url,quote=True)+'" style="display:block;max-width:100%;height:auto;margin:auto"></p>' for url in kept)
         body+=table(notice_rows(data['doc']),'상품정보고시')+table(fit_rows(data['main']),'핏 & 스펙')+page_data.get('sizes','')+'</div>'

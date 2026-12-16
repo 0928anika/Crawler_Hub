@@ -8,12 +8,35 @@ from io import BytesIO
 import re
 from PIL import Image, UnidentifiedImageError
 from urllib.parse import urlsplit, parse_qsl
-from urllib.request import Request, build_opener
+from urllib.request import Request, build_opener, HTTPSHandler
 from urllib.error import HTTPError, URLError
+import ssl
 import time
 
 
-def check_public_image(url, *, timeout=10, max_bytes=10_000_000, retries=1, checkpoint=None):
+_LEGACY_CA_HOSTS=set()
+
+
+def certificate_error(exc):
+    """urllib nests TLS errors in reason; do not treat these as transient."""
+    seen=set()
+    while isinstance(exc,BaseException) and id(exc) not in seen:
+        seen.add(id(exc))
+        if isinstance(exc,ssl.SSLCertVerificationError):return exc
+        exc=getattr(exc,'reason',None) or exc.__cause__
+    return None
+
+
+def public_opener(legacy_ca=False):
+    if not legacy_ca:return build_opener()
+    context=ssl.create_default_context()
+    # Compatibility for a trusted CA with a non-critical BasicConstraints
+    # extension. Chain trust, expiry and hostname verification stay enabled.
+    context.verify_flags &= ~ssl.VERIFY_X509_STRICT
+    return build_opener(HTTPSHandler(context=context))
+
+
+def check_public_image(url, *, timeout=10, max_bytes=10_000_000, retries=1, checkpoint=None, tls_compatibility=False):
     """Bounded GET using a fresh opener: no session cookies/auth/referer.
 
     status: accessible / inaccessible (observed rejection) / unknown (transient).
@@ -27,12 +50,22 @@ def check_public_image(url, *, timeout=10, max_bytes=10_000_000, retries=1, chec
     if any(k.casefold() in ('expires','signature','sig','token','x-amz-signature','x-amz-expires','x-goog-signature') for k,_ in parse_qsl(parts.query)):
         result['warnings'].append('서명·토큰 URL: 만료 가능성 확인 필요')
     # A fresh opener bypasses a crawler's global cookie/auth opener.
-    opener=build_opener()
+    legacy_ca=tls_compatibility and parts.hostname in _LEGACY_CA_HOSTS
+    opener=public_opener(legacy_ca)
     for attempt in range(max(0,min(int(retries),2))+1):
         if checkpoint:checkpoint()
         try:
             req=Request(url,headers={'User-Agent':'CrawlerPortal/0.5 image-check','Accept':'image/*'},method='GET')
-            with opener.open(req,timeout=timeout) as response:
+            try:response=opener.open(req,timeout=timeout)
+            except (URLError,OSError) as exc:
+                cert=certificate_error(exc)
+                if not (tls_compatibility and not legacy_ca and cert is not None and
+                        'basic constraints of ca cert not marked critical' in str(cert).casefold()):raise
+                if checkpoint:checkpoint()
+                response=public_opener(True).open(req,timeout=timeout)
+                _LEGACY_CA_HOSTS.add(parts.hostname);legacy_ca=True;opener=public_opener(True)
+                result['warnings'].append('신뢰된 CA의 BasicConstraints 호환 검증 적용 · 인증서 체인·호스트 검증 유지')
+            with response:
                 result['final_url']=response.geturl()
                 if urlsplit(result['final_url']).scheme not in ('http','https'):
                     return result | dict(status='inaccessible',reasons=['비 HTTP(S) 리다이렉트'])
@@ -56,6 +89,8 @@ def check_public_image(url, *, timeout=10, max_bytes=10_000_000, retries=1, chec
                 return result | dict(status='inaccessible',reasons=['공개 GET 거부: HTTP '+str(code)])
             result['reasons']=['공개 GET 확인 실패: HTTP '+str(code)]
         except (URLError,TimeoutError,OSError) as exc:
+            if certificate_error(exc) is not None:
+                return result | dict(status='inaccessible',error_type='tls',reasons=['HTTPS 인증서 검증 실패: '+str(exc)])
             result['reasons']=['일시적 접근 확인 실패: '+str(exc)]
         if attempt<max(0,min(int(retries),2)):
             if checkpoint:checkpoint()

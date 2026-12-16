@@ -30,9 +30,14 @@ def sources(job):
         return index
 
 
-def download(url):
+def download(url,*,tls_compatibility=False):
     parsed=urlsplit(url)
     if parsed.scheme not in ('http','https') or not parsed.hostname or parsed.username or parsed.password:raise ValueError('공개 원본 이미지 주소가 아닙니다.')
+    if tls_compatibility:
+        from crawler_rules import check_public_image
+        result=check_public_image(url,timeout=6,retries=1,max_bytes=MAX_BYTES,tls_compatibility=True)
+        if result['status']!='accessible':raise ValueError('미리보기 원본 조회 실패: '+' / '.join(result.get('reasons',[])))
+        return result['data']
     error=None
     for _ in range(3):
         try:
@@ -59,7 +64,9 @@ def thumbnail(job,image_id):
     with _LOCKS[int(digest[:8],16)%len(_LOCKS)]:
         if file.is_file():return file.read_bytes()
         with _DOWNLOADS:
-            source=local_images.fs_path(local_images.asset_path(job,image['asset_path'])).read_bytes() if image.get('asset_path') else download(image['url'])
+            if image.get('asset_path'):source=local_images.fs_path(local_images.asset_path(job,image['asset_path'])).read_bytes()
+            elif job.brand.get('id')=='fila_official':source=download(image['url'],tls_compatibility=True)
+            else:source=download(image['url'])
             with Image.open(io.BytesIO(source)) as opened:
                 if opened.width*opened.height>60_000_000:raise ValueError('미리보기 원본이 6천만 픽셀을 초과합니다.')
                 opened.thumbnail((EDGE,EDGE),Image.Resampling.LANCZOS)

@@ -1,4 +1,4 @@
-"""Read-only photo-review adapter for existing Brentwood automatic results.
+"""Read-only photo-review adapters for existing automatic brand results.
 
 Do not change a job's brand metadata, frozen engine, journal or original rows.
 The same adapter reads rows arriving from a worker that was already running.
@@ -19,6 +19,7 @@ from color_palette import normalize_palette
 from schema import field_for
 from storage import atomic_json
 from crawler_rules import check_public_image
+from fila_images import check_fila_photo
 
 DETAIL_CACHE='brentwood-detail-photos.json'
 DETAIL_CACHE_VERSION=1
@@ -26,9 +27,13 @@ _DETAIL_LOCKS=[threading.Lock() for _ in range(16)]
 _NON_PHOTO=re.compile(r'size.?chart|size.?guide|diagram|measure|notice|banner|coupon|shipping|delivery|color.?chip|swatch|logo|icon|사이즈|실측|고시|배송|반품|쿠폰',re.I)
 
 
+def cache_file(job):
+    return 'fila-detail-photos.json' if job.brand.get('id')=='fila_official' else DETAIL_CACHE
+
+
 def cache_stamp(job):
     try:
-        stat=(job.dir/DETAIL_CACHE).stat()
+        stat=(job.dir/cache_file(job)).stat()
         return stat.st_mtime_ns,stat.st_ctime_ns,stat.st_size
     except FileNotFoundError:return None
 
@@ -46,7 +51,7 @@ def detail_cache(job):
     stamp=cache_stamp(job);cached=getattr(job,'_brentwood_detail_photo_cache',None)
     if cached and cached[0]==stamp:return cached[1]
     try:
-        path=job.dir/DETAIL_CACHE
+        path=job.dir/cache_file(job)
         if path.stat().st_size>4_000_000:raise ValueError('cache too large')
         data=json.loads(path.read_text('utf-8'))
         if data.get('version')!=DETAIL_CACHE_VERSION or not isinstance(data.get('images'),dict):raise ValueError('cache version')
@@ -56,7 +61,7 @@ def detail_cache(job):
 
 
 def info_heading(node):
-    return node.name in ('h2','h3','h4') and re.sub(r'\s+','',node.get_text()) in ('상품정보고시','상품정보제공고시','사이즈정보','사이즈표')
+    return node.name in ('h2','h3','h4') and re.sub(r'\s+','',node.get_text()) in ('상품정보고시','상품정보제공고시','사이즈정보','사이즈표','실측사이즈','핏&스펙')
 
 
 @lru_cache(maxsize=512)
@@ -91,14 +96,25 @@ def checked_detail_photo(url):
     except Exception:return dict(status='unknown',checked=time.time())
 
 
+def checked_fila_photo(url):
+    try:
+        result=check_fila_photo(url,retries=1)
+        status=result['status']
+        return dict(status='eligible' if status=='accessible' else 'unknown' if status=='unknown' else 'rejected',
+                    url=result.get('image_url',url),width=result.get('width'),height=result.get('height'),checked=time.time())
+    except Exception:return dict(status='unknown',checked=time.time())
+
+
 def prepare_detail_photos(job,items):
     """Check only saved image URLs; never search or fetch a product page again."""
     if not enabled(job):return
+    fila=job.brand.get('id')=='fila_official'
     with _DETAIL_LOCKS[hash(str(job.dir))%len(_DETAIL_LOCKS)]:
         stored=detail_cache(job);entries=dict(stored['images']);urls=[]
         for item in items:
             originals=set(image_urls(item))
-            urls.extend(url for url in detail_urls(item) if url not in originals and url not in urls)
+            candidates=image_urls(item)+list(detail_urls(item)) if fila else detail_urls(item)
+            urls.extend(url for url in candidates if (fila or url not in originals) and url not in urls)
         pending=[]
         for url in urls:
             cached=entries.get(url,{})
@@ -108,8 +124,8 @@ def prepare_detail_photos(job,items):
             if status not in ('eligible','rejected','unknown') or age>12*3600 or (status=='unknown' and age>30):pending.append(url)
         if not pending:return
         with ThreadPoolExecutor(max_workers=4) as pool:
-            for url,result in zip(pending,pool.map(checked_detail_photo,pending)):entries[url]=result
-        atomic_json(job.dir/DETAIL_CACHE,dict(version=DETAIL_CACHE_VERSION,images=entries))
+            for url,result in zip(pending,pool.map(checked_fila_photo if fila else checked_detail_photo,pending)):entries[url]=result
+        atomic_json(job.dir/cache_file(job),dict(version=DETAIL_CACHE_VERSION,images=entries))
         count=sum(entries[url].get('status')=='eligible' for url in urls)
         rejected=sum(entries[url].get('status')=='rejected' for url in urls)
         unknown=sum(entries[url].get('status')=='unknown' for url in urls)
@@ -120,11 +136,18 @@ def review_urls(job,item):
     originals=image_urls(item)
     if job is None:return originals
     entries=detail_cache(job)['images']
+    if job.brand.get('id')=='fila_official':
+        urls=[]
+        for url in originals+list(detail_urls(item)):
+            entry=entries.get(url)
+            target=entry.get('url',url) if isinstance(entry,dict) and entry.get('status')=='eligible' else url if entry is None and url in originals else None
+            if target and target not in urls:urls.append(target)
+        return urls
     return originals+[url for url in detail_urls(item) if url not in originals and isinstance(entries.get(url),dict) and entries[url].get('status')=='eligible']
 
 
 def enabled(job):
-    return job.brand.get('id')=='brentwood_official' and job.brand.get('mapping_mode','automatic')=='automatic'
+    return job.brand.get('id') in ('brentwood_official','fila_official') and job.brand.get('mapping_mode','automatic')=='automatic'
 
 
 def key(value):return hashlib.sha256(str(value).encode('utf-8')).hexdigest()[:24]
@@ -166,6 +189,9 @@ def groups(items,job=None):
     for item in items:
         if item.get('unmapped'):continue
         originals=image_urls(item);urls=review_urls(job,item);color=palette(item)
+        if job is not None and job.brand.get('id')=='fila_official':
+            entries=detail_cache(job)['images']
+            originals=[entries.get(url,{}).get('url',url) for url in originals]
         if not urls or color is None:continue
         code=str(item['code']).strip().upper();gid=key(code)
         group=result.setdefault(gid,dict(id=gid,code=code,name=item['name'],colors=[],images=[],review_required=True))
@@ -174,7 +200,8 @@ def groups(items,job=None):
         for url in urls:
             iid=key(url);image=next((entry for entry in group['images'] if entry['id']==iid),None)
             if image is None:
-                image=dict(id=iid,url=url,item_id=item['id'],preassigned_color_id=match['id'],preassigned_color_ids=[],mapping_evidence='기존 브렌우드 공식 자동 매핑 결과의 대표·추가 이미지')
+                name=(job.brand.get('name') or job.brand.get('id')) if job is not None else '브렌우드'
+                image=dict(id=iid,url=url,item_id=item['id'],preassigned_color_id=match['id'],preassigned_color_ids=[],mapping_evidence='기존 '+name+' 공식 자동 매핑 결과의 대표·추가 이미지')
                 if url not in originals:image.update(source_detail=True,mapping_evidence='기존 색상별 상세에 저장된 이미지 · 사용자 검수 후 사용')
                 group['images'].append(image)
             elif url in originals:image.pop('source_detail',None)
@@ -202,12 +229,20 @@ def notice_and_sizes(markup):
     return str(heading)+''.join(str(node) for node in heading.next_siblings)
 
 
-def detail(group,color,images,items):
+def detail(group,color,images,items,*,job=None):
     original=original_detail(source_item(items,color))
     # Use the validated proposed view: a trash save builds output before its
     # state is committed to disk, and restoration must work in that same step.
     affected=any(color['id'] in image.get('preassigned_color_ids',[image.get('preassigned_color_id')]) and color['id'] not in image.get('assigned_colors',[]) for image in group['images'])
-    if not affected:return original
+    fila=job is not None and job.brand.get('id')=='fila_official'
+    if not affected and not fila:return original
     urls=list(dict.fromkeys(image['url'] for image in images))
     shots=''.join('<p><img src="'+html.escape(url,quote=True)+'" alt="상품 사진" style="display:block;width:100%;height:auto;margin:0 auto"></p>' for url in urls)
-    return '<div>'+shots+notice_and_sizes(original)+'</div>'
+    tail=notice_and_sizes(original)
+    if fila:
+        # FILA's notice and measurements are text/tables. Product photos may
+        # enter only through the kept gallery, including legacy saved jobs.
+        doc=BeautifulSoup(tail,'html.parser')
+        for image in doc.select('img'):image.decompose()
+        tail=str(doc)
+    return '<div>'+shots+tail+'</div>'

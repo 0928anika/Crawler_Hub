@@ -40,6 +40,8 @@ def automatic_items(job):
     if not is_hybrid(job):return []
     if fashionplus_review(job):return []
     items=successful_items(job)
+    if job.brand.get('id')=='fila_official':
+        return [item for item in items if not automatic_photo_review.image_urls(item) and not automatic_photo_review.detail_urls(item)]
     if automatic_photo_review.enabled(job):return [item for item in items if not automatic_photo_review.review_urls(job,item)]
     pending={str(item['code']).strip().upper() for item in items if item.get('unmapped')}
     return [item for item in items if not item.get('unmapped') and str(item['code']).strip().upper() not in pending]
@@ -90,7 +92,7 @@ def source_groups(job):
             group['review_required']=True
     if automatic_photo_review.enabled(job):
         for group in automatic_photo_review.groups(successful_items(job),job=job):groups[group['id']]=group
-    if is_hybrid(job):
+    if is_hybrid(job) and job.brand.get('id')!='fila_official':
         # Include existing official mappings only for product codes that need review.
         for item in successful_items(job):
             if item.get('unmapped'):continue
@@ -506,7 +508,7 @@ def final_items(job,view):
             images=local_images.ordered_images(group,color['id'])
             if not images:continue  # Explicitly saved empty colors are omitted.
             if automatic_photo_review.enabled(job) and 'detail_page' in job.selected:
-                compact,overflow=excel_detail(automatic_photo_review.detail(group,color,images,group_items))
+                compact,overflow=excel_detail(automatic_photo_review.detail(group,color,images,group_items,job=job))
                 if overflow:raise ValueError(group['code']+': 사진 제외 후 상세 HTML이 셀 한도를 초과합니다.')
             elif job.brand.get('mapping_detail_mode')=='selected_images_with_tail' and 'detail_page' in job.selected:
                 selected_urls=list(dict.fromkeys(i['url'] for i in images))

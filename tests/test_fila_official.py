@@ -17,6 +17,7 @@ from PIL import Image
 ROOT=Path(__file__).resolve().parents[1]
 sys.path[:0]=[str(ROOT/'app'),str(ROOT/'brands')]
 import fila_official as c
+import fila_images
 from crawler_sdk import CrawlContext
 
 FIXTURE=ROOT/'tests/fixtures/fila'
@@ -112,16 +113,16 @@ class FilaTests(unittest.TestCase):
         self.assertNotIn('키즈',doc.get_text());self.assertEqual(len(doc.select('tr')),7)
 
     def test_image_connection_reset_recovers_with_bounded_retry(self):
-        stream=io.BytesIO();Image.new('RGB',(800,1000),'black').save(stream,format='JPEG')
+        stream=io.BytesIO();Image.new('RGB',(1000,1000),'black').save(stream,format='JPEG')
         good=dict(status='accessible',data=stream.getvalue());unknown=dict(status='unknown',reasons=['WinError 10054'])
         cache={};ctx=Context();url=c.SITE+'/cdn/shop/files/test.jpg'
-        with patch.object(c,'check_public_image',side_effect=[copy.deepcopy(unknown),copy.deepcopy(unknown),good]) as check,patch.object(c.time,'sleep'):
+        with patch.object(fila_images,'check_public_image',side_effect=[copy.deepcopy(unknown),copy.deepcopy(unknown),good]) as check,patch.object(fila_images.time,'sleep'):
             c.checked_images(ctx,[url],cache)
         self.assertEqual(check.call_count,3);self.assertEqual(cache[url]['status'],'accessible');self.assertEqual(cache[url]['attempts'],3)
-        self.assertTrue(all(call.kwargs['timeout']==8 and call.kwargs['retries']==0 for call in check.call_args_list))
+        self.assertTrue(all(call.kwargs['timeout']==6 and call.kwargs['retries']==0 and call.kwargs['tls_compatibility'] for call in check.call_args_list))
 
     def test_missing_image_is_not_retried_as_a_transient_failure(self):
-        with patch.object(c,'check_public_image',return_value=dict(status='inaccessible',reasons=['404'])) as check:
+        with patch.object(fila_images,'check_public_image',return_value=dict(status='inaccessible',reasons=['404'])) as check:
             cache={};c.checked_images(Context(),[c.SITE+'/cdn/shop/files/missing.jpg'],cache)
         self.assertEqual(check.call_count,1)
 
