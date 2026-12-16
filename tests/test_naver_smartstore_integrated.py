@@ -121,6 +121,42 @@ class Tests(unittest.TestCase):
   markup=c.notice_table(Mock(),{'productBasicInfo':{'상품번호':'13885830324','모델명':'JP4SHU131'}})
   self.assertNotIn('상품번호',markup);self.assertNotIn('13885830324',markup)
   self.assertIn('JP4SHU131',markup)
+ def test_songpa_13886099797_named_color_cross_checks_description(self):
+  product={'id':13886099797,'name':'GGPX 골지 니트 가디건 세트 GOAOP032F',
+           'options':[{'groupName':'베이지'}],'optionCombinations':[{'optionName1':'베이지','price':0}],
+           'productBasicInfo':{'색상(패션)':'베이지','사이즈':'88, FREE'},
+           'salePrice':119000,'benefitsView':{'discountedSalePrice':47600}}
+  src='<div class="se-main-container"><p>상품품번 : GOAOP032F</p><p><span>색상</span><span> : 033(베이지)</span></p><p>사이즈 : FREE</p></div>'
+  palette,prices=c.option_palette(product,src)
+  self.assertEqual([(v['color_name'],v['color_code'],v['size']) for v in palette],[('베이지','033','FREE')])
+  self.assertEqual(prices,[0])
+  ctx=Mock(product_code=str(product['id']),snapshot_collected_at=None)
+  ctx.enabled.side_effect=lambda k:k in ('detail_page','price','regular_price','size')
+  c.collect_one(ctx,str(product['id']),(product,src,c.SITE+'/ncsongpa318/products/13886099797'))
+  result=ctx.emit_result.call_args.args[0]
+  self.assertEqual([result[k] for k in ('color_name','color_code','size','price','regular_price')],['베이지','033','FREE',47600,119000])
+  self.assertIn('033(베이지)',result['detail_page'])
+  self.assertEqual(c.option_palette(product)[0][0]['size'],'')
+ def test_single_color_standard_uses_only_supported_fields(self):
+  product={'optionStandards':[{'optionGroupName':'네이비','optionName':'네이비'}]}
+  src='<p>색상：029(네이비)<br>사이즈 : M</p>'
+  color=c.option_palette(product,src)[0][0]
+  self.assertEqual((color['color_name'],color['color_code'],color['size']),('네이비','029','M'))
+ def test_ambiguous_options_are_not_projected_onto_one_color(self):
+  product={'options':[{'groupName':'베이지'}],'optionCombinations':[{'optionName1':'베이지'}]}
+  with self.assertRaisesRegex(ValueError,'복합 옵션'):c.option_palette(product,'<p>색상 : 123(블랙)</p>')
+  src='<p>색상 : 033(베이지)</p><p>사이즈 : FREE</p>'
+  with self.assertRaisesRegex(ValueError,'복합 옵션'):
+   c.option_palette(dict(product,optionCombinations=[{'optionName1':'베이지'},{'optionName1':'핑크'}]),src)
+  with self.assertRaisesRegex(ValueError,'포장'):
+   c.option_palette(dict(product,options=[{'groupName':'색상'},{'groupName':'포장'}]),src)
+ def test_regular_combination_sizes_still_follow_each_row(self):
+  product={'options':[{'groupName':'사이즈'},{'groupName':'색상'}],
+           'optionCombinations':[{'optionName1':'M','optionName2':'블랙','price':0},
+                                 {'optionName1':'S','optionName2':'화이트','price':500}]}
+  palette,deltas=c.option_palette(product,'<p>사이즈 : FREE</p>')
+  self.assertEqual([(v['color_name'],v['size']) for v in palette],[('블랙','M'),('화이트','S')])
+  self.assertEqual(deltas,[0,500])
  def test_no_options_keeps_real_blank_color_and_size(self):
   colors,deltas=c.option_palette({'id':'13626441762','name':'옵션 없는 상품','optionUsable':False})
   self.assertEqual(colors[0]['color_name'],'');self.assertEqual(colors[0]['color_code'],'');self.assertEqual(colors[0]['size'],'')

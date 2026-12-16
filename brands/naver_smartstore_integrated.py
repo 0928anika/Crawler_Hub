@@ -484,6 +484,8 @@ def listing_for_page(ctx,number,source,state,listing):
 
 def color_value(label):
     label=str(label).strip()
+    coded=re.fullmatch(r'(\d{2,3})\s*\(\s*([^()]+?)\s*\)',label)
+    if coded:return dict(color_code=coded[1],color_name=coded[2])
     match=re.fullmatch(r'\(([^()]+)\)\s*(.+)',label) or re.fullmatch(r'([0-9]{2,3})\s+(.+)',label)
     return dict(color_code=match[1],color_name=match[2]) if match else dict(color_code='',color_name=label)
 
@@ -495,13 +497,66 @@ def notice_value(product,key):
     return value
 
 
-def option_palette(product):
+def named_color_option(product,source):
+    """A seller can use the actual color as both the group name and its only value."""
+    groups=product.get('options') or []
+    rows=product.get('optionCombinations') or []
+    if rows:
+        if len(groups)!=1:return None
+        group=str(groups[0].get('groupName') or '').strip()
+        labels={str(row.get('optionName1') or '').strip() for row in rows}
+        if any(row.get('optionName2') or row.get('optionName3') for row in rows):return None
+    else:
+        standards=product.get('optionStandards') or []
+        names={str(o.get('optionGroupName') or '').strip() for o in standards}
+        if len(names)!=1:return None
+        group=names.pop()
+        labels={str(o.get('optionName') or '').strip() for o in standards}
+    if len(labels)!=1 or not group:return None
+    label=labels.pop()
+    if not label:return None
+    def norm(value):return re.sub(r'\s+','',str(value)).casefold()
+    color=color_value(label)
+    key=norm(color['color_name'])
+    if norm(group) not in (key,norm(label),'옵션','옵션선택','선택','색상선택','색상(패션)'):return None
+
+    # Check the custom field against this item's own description or attributes.
+    # Do not infer a sellable size from search facets such as "88, FREE".
+    doc=BeautifulSoup(source or '','html.parser')
+    area=doc.select_one('.se-main-container') or doc
+    for br in area.select('br'):br.replace_with('\n')
+    lines='\n'.join(p.get_text() for p in area.select('p')) or area.get_text()
+    lines=re.sub(r'[\u200b\ufeff]','',lines)
+    fields={'색상':set(),'사이즈':set()}
+    for line in lines.splitlines():
+        match=re.fullmatch(r'\s*(색상|사이즈)\s*[:：]\s*(.+?)\s*',line)
+        if match:fields[match[1]].add(match[2])
+    basic=product.get('productBasicInfo') or {}
+    evidence=[basic.get('색상(패션)'),basic.get('색상'),notice_value(product,'색상')]
+    details=[color_value(v) for v in fields['색상']]
+    if len(details)==1 and norm(details[0]['color_name'])==key:
+        color['color_code']=color['color_code'] or details[0]['color_code']
+    elif not any(v and norm(color_value(str(v))['color_name'])==key for v in evidence):
+        return None
+    sizes=fields['사이즈']
+    size=next(iter(sizes)) if len(sizes)==1 else ''
+    if not sizes:size=notice_value(product,'치수') or str(basic.get('사이즈') or '').strip()
+    if not re.fullmatch(r'(?:FREE(?:\s*SIZE)?|프리(?:사이즈)?|ONE\s*SIZE|F|[2-5]?X{0,3}[SML]|\d{2,3})',size,re.I):size=''
+    scope='단일 색상 옵션 · '+('본문 사이즈' if sizes and size else '고시 또는 상품정보 사이즈' if size else '사이즈 미확인')
+    return [dict(color,size=size,size_scope=scope)],[row.get('price') for row in rows]
+
+
+def option_palette(product,source=''):
     groups=product.get('options') or []
     colorpos=next((i+1 for i,g in enumerate(groups) if str(g.get('groupName','')).strip().casefold() in ('색상','컬러','color','colour')),None)
     sizepos=next((i+1 for i,g in enumerate(groups) if str(g.get('groupName','')).strip().casefold() in ('사이즈','size')),None)
     rows=product.get('optionCombinations') or [];colors={};deltas=[]
     if rows:
-        if any(i+1 not in (colorpos,sizepos) for i in range(len(groups))): raise ValueError('색상/사이즈 외 복합 옵션: 구조 확인 필요')
+        if any(i+1 not in (colorpos,sizepos) for i in range(len(groups))):
+            single=named_color_option(product,source)
+            if single:return single
+            names=', '.join(str(g.get('groupName') or '?') for g in groups)
+            raise ValueError('색상/사이즈 외 복합 옵션: 구조 확인 필요 / '+names)
         fixed=notice_value(product,'색상')
         for row in rows:
             label=str(row.get('optionName'+str(colorpos)) or '').strip() if colorpos else fixed
@@ -517,6 +572,9 @@ def option_palette(product):
         labels=[v for v in labels if v];sizes=[v for v in sizes if v]
         scope='색상별 옵션'
         if not labels:
+            if not sizes:
+                single=named_color_option(product,source)
+                if single:return single
             fixed=notice_value(product,'색상')
             if not fixed:
                 if not groups and not standards:
@@ -986,7 +1044,7 @@ def collect_one(ctx,number,loaded):
     ctx.allow_automatic_results=True
     try:
         product,source,url=loaded;verify_product(product,number)
-        palette,deltas=option_palette(product);name=str(product['name']).strip()
+        palette,deltas=option_palette(product,source);name=str(product['name']).strip()
         blank_options=all(not color['color_name'] and not color['color_code'] for color in palette)
         ctx.allow_empty_color=blank_options
         size_scope=next((c.get('size_scope') for c in palette if c.get('size_scope') and c['size_scope']!='색상별 옵션'),'')
