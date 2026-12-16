@@ -50,7 +50,7 @@ class WestwoodDetailTests(unittest.TestCase):
                 self.assertEqual([query[k][0] for k in ('cx','cy','cw','ch')], ['145','286','491','737'])
                 self.assertEqual([query[k][0] for k in ('q','w','h','cbg')], ['95','796','796','fff'])
                 self.assertIn('precrop', query)
-                self.assertIn('we', query)
+                self.assertNotIn('we', query)
                 if fmt == 'JPEG':
                     self.assertNotIn('output', query)
                     self.assertNotIn('bg', query)
@@ -95,5 +95,7 @@ class WestwoodDetailTests(unittest.TestCase):
         self.assertEqual(len(rows), 1)
         self.assertEqual(parse_qs(urlsplit(rows[0]['unmapped']['image_url']).query)['url'], [short_url])
         self.assertLessEqual(len(rows[0]['unmapped']['image_url']), 200)
+        query=parse_qs(urlsplit(rows[0]['unmapped']['image_url']).query)
+        self.assertEqual((query['w'],query['h'],query['fit'],query['cbg']),(['1000'],['1000'],['contain'],['fff']))
         self.assertNotIn(long_url, str(rows))
         self.assertIn(short_url, rows[0]['unmapped']['shared_detail_html'])

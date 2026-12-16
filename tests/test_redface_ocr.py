@@ -214,7 +214,7 @@ class RedfaceOcrRecommend(unittest.TestCase):
         image = Image.new('RGB', (600, 600), 'white')
         image.info['source_format'] = 'JPEG'
         base = 'https://img.example.com/a.jpg?key='
-        limit_source = base + 'x' * (200 - len(crop_url(base, source_format='JPEG')))
+        limit_source = base + 'x' * (200 - len(crop_url(base, square=1000, source_format='JPEG')))
         for brand in ('redface_official_crop', 'redface_official_ocr'):
             with self.subTest(brand=brand):
                 module = load(brand)

@@ -496,7 +496,7 @@ def crawl_product(ctx, work):
                         ctx.log('대표/추가이미지 후보만 제외: '+str(exc),'INFO')
                         continue
                     try:
-                        url=crop_url(source,box,square=canvas.width,source_format=source_format)
+                        url=crop_url(source,box,square=1000,source_format=source_format)
                         if not wing_image_url_allowed(url,ctx.log):
                             skipped_long_url = True
                             continue

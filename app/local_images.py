@@ -83,17 +83,25 @@ def crop_url(source, box=None, *, square=None, source_format=None):
     if source_format != 'JPEG':
         params.update(output='jpg', bg='fff')
     if box is not None:
+        if not isinstance(box,(list,tuple)) or len(box)!=4 or any(type(n) is not int for n in box):
+            raise ValueError('원본 크롭 좌표는 정수 4개여야 합니다.')
         left,top,right,bottom = box
         if min(left,top)<0 or right<=left or bottom<=top:
             raise ValueError('원본 이미지의 크롭 좌표가 올바르지 않습니다.')
-        params.update(cx=left,cy=top,cw=right-left,ch=bottom-top)
-    if square:
+        if not square or left:params['cx']=left
+        if not square or top:params['cy']=top
+        params.update(cw=right-left,ch=bottom-top)
+    if square is not None:
+        if type(square) is not int or square<=0:raise ValueError('정사각형 크기는 양의 정수여야 합니다.')
         params.update(w=square, h=square, fit='contain')
     endpoint = os.environ.get('CRAWLER_HUB_CROP_ENDPOINT') or 'https://wsrv.nl/'
     # Keep the original URL's scheme and slashes readable; encode embedded query delimiters.
     query = urlencode(params, safe=':/')
     if square:
-        query += '&precrop&we&cbg=fff'
+        # Crop in native coordinates before resizing; contain preserves the
+        # whole product and fills the requested square canvas with white.
+        if box is not None:query += '&precrop'
+        query += '&cbg=fff'
     return endpoint.rstrip('?') + '?' + query
 
 

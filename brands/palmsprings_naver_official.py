@@ -7,8 +7,9 @@ from urllib.request import build_opener
 from urllib.parse import urlsplit, unquote, urlencode, urljoin, parse_qs
 from concurrent.futures import ThreadPoolExecutor
 from bs4 import BeautifulSoup
-from PIL import Image, ImageChops
+from PIL import Image, ImageChops, ImageOps
 from crawler_rules import check_public_image
+from local_images import wing_image_url_allowed
 SITE='https://brand.naver.com'
 STORE='palmsprings_'
 CHANNEL_UID='2zzSqBx7eUOc9TIlYvKFC'
@@ -725,14 +726,19 @@ def body_assets(source,model):
     return found
 
 
-def crop_url(source,box):
+def crop_url(source,box,*,square=False):
     parsed=urlsplit(source)
     if parsed.scheme!='https' or parsed.hostname!=IMAGE_HOST or parsed.username or parsed.password or parsed.port not in (None,443) or not parsed.path.startswith('/sejung/') or '..' in unquote(parsed.path).split('/'):
         raise ValueError('공식 상세 원본 이외의 주소는 크롭할 수 없습니다.')
     if len(box)!=4 or any(type(n) is not int for n in box):raise ValueError('크롭 좌표는 정수 4개여야 합니다.')
     left,top,right,bottom=box
     if min(left,top)<0 or right<=left or bottom<=top:raise ValueError('유효하지 않은 크롭 좌표')
-    return CROP_ENDPOINT+'?'+urlencode(dict(url=source,cx=left,cy=top,cw=right-left,ch=bottom-top,output='jpg'))
+    params=dict(url=source)
+    if not square or left:params['cx']=left
+    if not square or top:params['cy']=top
+    params.update(cw=right-left,ch=bottom-top,output='jpg')
+    if square:params.update(w=1000,h=1000,fit='contain',cbg='fff')
+    return CROP_ENDPOINT+'?'+urlencode(params,safe=':/')+('&precrop' if square else '')
 
 
 def load_asset(ctx,url,cache):
@@ -869,12 +875,17 @@ def photo_box(image,ocr,palette):
     return (0,top,width,image.height)
 
 
-def verified_crop(ctx,source,box,cache):
+def verified_crop(ctx,source,box,cache,*,square=True):
     original=load_asset(ctx,source,cache)['image'];left,top,right,bottom=box
     if right>original.width or bottom>original.height:raise ValueError('원본 이미지 밖의 크롭 좌표')
-    url=crop_url(source,box)
+    url=crop_url(source,box,square=square)
+    if not wing_image_url_allowed(url,ctx.log):return None
     result=load_asset(ctx,url,cache);actual=result['image']
     expected=original.crop(box)
+    if square:
+        contained=ImageOps.contain(expected,(1000,1000),Image.Resampling.LANCZOS)
+        expected=Image.new('RGB',(1000,1000),'white')
+        expected.paste(contained,((1000-contained.width)//2,(1000-contained.height)//2))
     if actual.size!=expected.size:raise ValueError('URL 크롭 응답 크기 불일치: '+url)
     # Verify content as well as dimensions: an upstream service may ignore crop parameters.
     a=actual.resize((48,48));b=expected.resize((48,48))
@@ -893,33 +904,36 @@ def collect_assets(ctx,source,model,palette,want_photos,want_detail):
     with ThreadPoolExecutor(max_workers=4) as pool:
         for result in pool.map(lambda pair:load_asset(ctx,pair[0],cache),assets):ctx.checkpoint()
     ctx.stage('사은품·색상 표기 검사')
-    texts=recognize(ctx,[cache[url]['image'] for url,_ in assets]);photos=[];parts=[];requests=[];seen=set();product_parts=0
+    texts=recognize(ctx,[cache[url]['image'] for url,_ in assets]);photos=[];parts=[];requests=[];seen=set()
     for (url,role),ocr in zip(assets,texts):
         ctx.checkpoint();image=cache[url]['image']
         if role=='photo' and want_photos:
             box=photo_box(image,ocr,palette)
             if box is not None:
                 digest=hashlib.sha256(cache[url]['data']).hexdigest()
-                if digest not in seen:requests.append((url,box));seen.add(digest)
+                if digest not in seen:requests.append((url,box,True));seen.add(digest)
             else:ctx.log('매핑 사진 제외: 사은품 문구 또는 개별컷 규격 미달 / '+url,'WARNING')
         if want_detail:
             bands=detail_bands(image,ocr)
-            if bands==[(0,image.height)]:parts.append(url)
+            if bands==[(0,image.height)]:parts.append((url,role))
             else:
                 ctx.log('상세 사은품 배너 제거: '+url,'SUCCESS')
                 for start,end in bands:
-                    index=len(requests);requests.append((url,(0,start,image.width,end)));parts.append(index)
-            if role=='photo':product_parts+=1
+                    index=len(requests);requests.append((url,(0,start,image.width,end),False));parts.append((index,role))
     ctx.stage('사은품 없는 URL 크롭 검증: '+str(len(requests))+'장')
     with ThreadPoolExecutor(max_workers=4) as pool:
-        converted=list(pool.map(lambda pair:verified_crop(ctx,pair[0],pair[1],cache),requests))
+        converted=list(pool.map(lambda pair:verified_crop(ctx,pair[0],pair[1],cache,square=pair[2]),requests))
     # Detail crop entries refer to their request index; photo entries are all other requests.
-    detail_indexes={part for part in parts if isinstance(part,int)}
-    photos=[url for index,url in enumerate(converted) if index not in detail_indexes]
+    detail_indexes={part for part,role in parts if isinstance(part,int)}
+    photos=[url for index,url in enumerate(converted) if url and index not in detail_indexes]
+    rendered=[]
+    for part,role in parts:
+        url=converted[part] if isinstance(part,int) else part
+        if url and wing_image_url_allowed(url,ctx.log):rendered.append((url,role))
     if want_photos and not photos:raise ValueError('[사은품 없는 상품컷 없음] 통과한 본문 개별 상품컷이 없습니다. 사은품 원본으로 대체하지 않습니다.')
-    if want_detail and not product_parts:raise ValueError('[상세 본문 미수집] 실제 상품 사진이 없는 본문은 출력하지 않습니다.')
-    markup='<div>'+''.join('<p><img src="'+html.escape(converted[p] if isinstance(p,int) else p,quote=True)+'" style="max-width:100%;height:auto"></p>' for p in parts)+'</div>' if want_detail else ''
-    ctx.log('상품컷 '+str(len(photos))+'장 · 본문 '+str(len(parts))+'장 · 사은품 대표사진 및 배송 배너 제외','SUCCESS')
+    if want_detail and not any(role=='photo' for url,role in rendered):raise ValueError('[상세 본문 미수집] 실제 상품 사진이 없는 본문은 출력하지 않습니다.')
+    markup='<div>'+''.join('<p><img src="'+html.escape(url,quote=True)+'" style="max-width:100%;height:auto"></p>' for url,role in rendered)+'</div>' if want_detail else ''
+    ctx.log('상품컷 '+str(len(photos))+'장 · 본문 '+str(len(rendered))+'장 · 사은품 대표사진 및 배송 배너 제외','SUCCESS')
     return photos,markup
 
 

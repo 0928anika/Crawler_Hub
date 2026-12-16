@@ -865,7 +865,7 @@ def match_color(recognized, colors):
 
 def cut_url(ctx, url, image, box, seen):
     ctx.checkpoint()
-    result = crop_url(url, box, source_format=image.info.get('source_format'))
+    result = crop_url(url, box, square=1000, source_format=image.info.get('source_format'))
     if not wing_image_url_allowed(result, ctx.log):
         return None
     try:

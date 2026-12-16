@@ -248,7 +248,7 @@ class PalmspringsTests(unittest.TestCase):
             return cache[url]
         with tempfile.TemporaryDirectory() as folder:
             ctx=CrawlContext('unused',Path(folder)/'out.xlsx',0,['size','price','regular_price','main_image','additional_images','detail_page'],meta['output_headers'],lambda:None,lambda kind,**d:events.append((kind,d)),input_item={'품번':'SKZM264353'},mapping_mode='manual')
-            with patch.object(c,'load_asset',side_effect=asset),patch.object(c,'recognize',return_value=self.ocr),patch.object(c,'verified_crop',side_effect=lambda ctx,url,box,cache:c.crop_url(url,box)):
+            with patch.object(c,'load_asset',side_effect=asset),patch.object(c,'recognize',return_value=self.ocr),patch.object(c,'verified_crop',side_effect=lambda ctx,url,box,cache,**kw:c.crop_url(url,box,**kw)):
                 c.collect_one(ctx,'13881889941',(self.product,self.source,c.SITE+'/'+c.STORE+'/products/13881889941'));ctx.finish()
         rows=[dict(zip(meta['output_headers'],r['row'])) for kind,r in events if kind=='row' and not r.get('header')]
         self.assertEqual(len(rows),7)
@@ -256,6 +256,9 @@ class PalmspringsTests(unittest.TestCase):
             self.assertEqual(row['상품명'],'남성 로고디자인 집업 니트')
             self.assertEqual((row['판매가'],row['정상가']),(175200,438000))
             self.assertTrue(row['대표이미지'].startswith(c.CROP_ENDPOINT))
+            query=parse_qs(urlsplit(row['대표이미지']).query)
+            self.assertEqual((query['w'],query['h'],query['fit'],query['cbg']),(['1000'],['1000'],['contain'],['fff']))
+            self.assertLessEqual(len(row['대표이미지']),200)
             self.assertNotIn('pstatic.net',row['대표이미지'])
             self.assertIn('/info/SKZM264353_INFO.jpg',row['상세페이지 HTML'])
             self.assertIn('/size/SKZM264353_S.jpg',row['상세페이지 HTML'])
