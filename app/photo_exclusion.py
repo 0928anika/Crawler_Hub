@@ -1,4 +1,4 @@
-"""Reversible bulk review of already color-linked photo rows. Never edit raw results."""
+"""Reversible bulk review before or after color mapping. Never edit raw results."""
 from copy import deepcopy
 from datetime import datetime
 from pathlib import Path
@@ -11,11 +11,12 @@ from schema import field_for,urls,slots
 
 
 def enabled(job):
-    return job.brand.get('id')=='phantom_official_no_model' or automatic_photo_review.enabled(job) or bool(job.brand.get('photo_exclusion'))
+    selected=getattr(job,'selected',())
+    return isinstance(selected,(list,tuple,set,frozenset)) and any(field in selected for field in ('main_image','additional_images','detail_page'))
 
 
 def requires_five_extras(job):
-    return enabled(job) or job.brand.get('id')=='fashionplus_item'
+    return enabled(job) or bool(job.brand.get('photo_exclusion'))
 
 
 def five_slots(values,fallback=''):
@@ -29,9 +30,14 @@ def limit_row(job,headers,row):
     """Final export guard, including old automatic rows before a review save."""
     output=list(row)
     if not requires_five_extras(job) or 'additional_images' not in job.selected:return output
-    main=next((value for header,value in zip(headers,row) if field_for(header)=='main_image' and value),'')
-    for index,header in enumerate(headers):
-        if field_for(header)=='additional_images' and index<len(output):output[index]=','.join(five_slots(output[index],main))
+    main_index=next((n for n,h in enumerate(headers[:len(row)]) if field_for(h)=='main_image'),None)
+    main=row[main_index] if main_index is not None else ''
+    for index,header in enumerate(headers[:len(row)]):
+        if field_for(header)!='additional_images':continue
+        values=[v.strip() for v in str(row[index] or '').replace('\n',',').split(',') if v.strip()]
+        if not main and main_index is not None and 'main_image' in job.selected and values:
+            main=output[main_index]=values.pop(0)
+        output[index]=','.join(five_slots(values,main))
     return output
 
 
@@ -57,6 +63,11 @@ def limit_items(job,items):
         if not labels:
             result.append(item);continue
         record=dict(item,raw=updated,normalized=dict(item.get('normalized',{})),fields=dict(item.get('fields',{})))
+        if not item.get('main_images') and 'main_image' in job.selected and job.brand.get('image_mode')!='local':
+            for label,value in updated.items():
+                if field_for(label)=='main_image' and value:
+                    record['fields'][label]=record['normalized']['main_image']=value
+                    record['main_images']=urls(value)
         text=updated[labels[0]]
         for label in labels:record['fields'][label]=updated[label]
         if text:record['normalized']['additional_images']=text
@@ -65,7 +76,7 @@ def limit_items(job,items):
         if job.brand.get('image_mode','url')=='local':
             previews=five_slots(item.get('additional_images',[]),next(iter(item.get('main_images',[])),''))
         else:previews=urls(text)
-        record.update(additional_images=previews,additional_slots=slots(previews),images=list(item.get('main_images',[]))+previews,
+        record.update(additional_images=previews,additional_slots=slots(previews),images=list(record.get('main_images',[]))+previews,
                       unique_additional=len(set(names)),duplicate_count=len(names)-len(set(names)))
         if any('filename' in slot for slot in item.get('additional_slots',[])):
             for slot,name in zip(record['additional_slots'],names):slot['filename']=name
@@ -81,12 +92,13 @@ def base_view(job,state=None):
     state=deepcopy(mapping.read_state(job) if state is None else state)
     state.pop('photo_review_confirmed',None)
     state.pop('photo_excluded',None)
+    state['photo_catalog']=True
     return mapping.snapshot(job,groups=mapping.source_groups(job),state=state)
 
 
 def gallery(job):
     if not enabled(job):raise ValueError('사진 제외를 지원하지 않는 작업입니다.')
-    if automatic_photo_review.enabled(job):automatic_photo_review.prepare_detail_photos(job,mapping.successful_items(job))
+    if automatic_photo_review.enabled(job) and ('detail_page' in job.selected or job.brand.get('id')=='fila_official'):automatic_photo_review.prepare_detail_photos(job,mapping.successful_items(job))
     state=mapping.read_state(job);view=base_view(job,state)
     draft=state.get('photo_review_draft')
     explicit=set(draft.get('excluded_ids',[]) if isinstance(draft,dict) else state.get('photo_excluded',[]));photos=[];previews={}
@@ -99,22 +111,10 @@ def gallery(job):
             pid=photo_key(group,image)
             unselected=not assigned and bool(original) and not state.get('photo_review_confirmed') and not isinstance(draft,dict)
             if automatic_photo_review.enabled(job) and image.get('source_detail'):unselected=False
-            excluded=pid in explicit or unselected or not ids
+            excluded=pid in explicit or unselected
             thumbnail=previews.setdefault(image['url'],preview_url(job,pid))
             photos.append(dict(id=pid,url=image['url'],thumbnail_url=thumbnail,code=group['code'],name=group['name'],colors=' · '.join(colors[c]['label'] for c in ids),excluded=excluded,mapped=bool(ids)))
-    return dict(revision=state.get('revision',0),photos=photos,products=len(view['groups']),finalized=bool(mapping.snapshot(job)['finalized'] and not isinstance(draft,dict)),draft=isinstance(draft,dict),excluded_tasks=len(view['excluded_tasks']))
-
-
-def apply(job,group,assignments,state):
-    """Used during normal result building, including older persisted jobs."""
-    if not enabled(job) or not state.get('photo_review_confirmed'):return assignments
-    excluded=set(state.get('photo_excluded',[]));valid={c['id'] for c in group['colors']}
-    result={}
-    for image in group['images']:
-        if photo_key(group,image) in excluded:continue
-        ids=assignments.get(image['id']) or [cid for cid in image.get('preassigned_color_ids',[image.get('preassigned_color_id')]) if cid in valid]
-        if ids:result[image['id']]=list(ids)
-    return result
+    return dict(revision=state.get('revision',0),photos=photos,products=len(view['groups']),finalized=bool(state.get('photo_review_confirmed') and not isinstance(draft,dict)),draft=isinstance(draft,dict),excluded_tasks=len(view['excluded_tasks']))
 
 
 def save(job,data):
@@ -145,10 +145,27 @@ def save(job,data):
         state.pop('photo_review_draft',None)
         state.update(photo_excluded=sorted(set(excluded)),photo_review_confirmed=True,revision=previous.get('revision',0)+1,finalized=True,fingerprint=view['fingerprint'])
         new_view=mapping.snapshot(job,groups=mapping.source_groups(job),state=state)
-        for group in new_view['groups']:
-            if any(not i.get('assigned_colors') and photo_key(group,i) not in excluded_set for i in group['images']):raise ValueError(group['code']+': 공식 색상 연결이 없는 사진은 제외해주세요.')
-        # Validate output before touching persisted state. Original rows stay immutable.
-        rows=mapping.final_items(job,new_view)
+        # Applying a filter is not a color confirmation. Keep the working
+        # palette and all saved per-color selections untouched, even on restore.
+        # Older saves did not record which action completed the mapping.
+        state['color_finalized']=previous.get('color_finalized',bool(previous.get('finalized') and not previous.get('photo_review_confirmed')))
+        for source,group in zip(view['groups'],new_view['groups']):
+            if group['photo_only']:continue
+            if not group['images'] and not source['complete']:
+                raise ValueError(group['code']+'의 사진을 한 장 이상 남겨주세요.')
+            if state['color_finalized'] and previous.get('finalized'):
+                for color in source['colors']:
+                    cid=color['id']
+                    if mapping.local_images.ordered_images(source,cid) and not mapping.local_images.ordered_images(group,cid):
+                        raise ValueError(group['code']+' '+color['label']+'에 연결된 사진을 한 장 이상 남겨주세요.')
+                if source.get('detail',{}).get('confirmed') and not group.get('detail',{}).get('confirmed'):
+                    raise ValueError(group['code']+'의 상세페이지 사진을 한 장 이상 남겨주세요.')
+        state['finalized']=new_view['finalized']
+        rows=None
+        if new_view['finalized']:
+            rows=mapping.final_items(job,new_view)
+            if mapping.local_images.enabled(job):
+                state['file_export']=mapping.local_images.prepare_export(job,new_view,state['revision'])
         backup=job.dir/'photo-review-backups'/datetime.now().strftime('%Y%m%d-%H%M%S-%f')
         backup.mkdir(parents=True,exist_ok=False)
         for name in ('color_mapping.json','result.xlsx'):
@@ -160,7 +177,7 @@ def save(job,data):
         stamp=mapping.view_stamp(job)
         if stamp is not None:
             job._mapping_view_cache=(stamp,new_view)
-            job._mapping_result_cache=(stamp,rows)
+            if rows is not None and not mapping.local_images.enabled(job):job._mapping_result_cache=(stamp,rows)
         try:
             job.save();job.checkpoint()
         except Exception:
@@ -168,4 +185,28 @@ def save(job,data):
             original=backup/'result.xlsx'
             if original.is_file():shutil.copy2(original,job.dir/'result.xlsx')
             raise
-        return dict(revision=state['revision'],finalized=True,kept=len(valid)-len(set(excluded)),excluded=len(set(excluded)),rows=len(rows),backup=str(backup))
+        return dict(revision=state['revision'],finalized=state['finalized'],kept=len(valid)-len(set(excluded)),excluded=len(set(excluded)),rows=len(rows or []),backup=str(backup))
+
+
+def rebuild_detail(job,group,color,images,items):
+    """Reconstruct all three image roles from one saved exclusion decision."""
+    import html
+    import detail_information
+    if group.get('detail'):
+        by_id={i['id']:i for i in group['images']}
+        images=[by_id[i] for i in group['detail']['selected'] if i in by_id]
+    chosen=list(dict.fromkeys(image['url'] for image in images))
+    blocked=set(group.get('excluded_urls',()))|{image['url'] for image in group['images'] if image['url'] not in chosen}
+    relevant=[]
+    for item in items:
+        info=item.get('unmapped') or {}
+        palette=info.get('colors') or ([automatic_photo_review.palette(item)] if not info else [])
+        if any(c and mapping.same_color(c,color) for c in palette):relevant.append(item)
+    if not relevant:relevant=items
+    tail=detail_information.sections(job,relevant,blocked,chosen)
+    return '<div style="width:100%;max-width:860px;margin:0 auto;text-align:center">'+''.join('<img src="'+html.escape(url,quote=True)+'" alt="상품 사진" style="display:block;width:100%;height:auto;margin:0 auto">' for url in chosen)+tail+'</div>'
+
+
+def local_detail_entry(job,group,color,images,items):
+    import detail_information
+    return detail_information.local_composite(job,group,color,images,rebuild_detail(job,group,color,images,items))

@@ -29,7 +29,18 @@ def fashionplus_review(job):
 
 
 def is_manual(job):
-    return job.brand.get('mapping_mode')=='manual' or automatic_photo_review.enabled(job) or fashionplus_review(job)
+    return (job.brand.get('mapping_mode')=='manual' and any(f in job.selected for f in ('main_image','additional_images'))) or automatic_photo_review.enabled(job) or fashionplus_review(job)
+
+
+def needs_color_mapping(job,view):
+    if not view or automatic_photo_review.enabled(job):return False
+    return any(not g.get('automatic_only') for g in view['groups']) or bool(view.get('deleted_groups'))
+
+
+def uses_mapping_results(job):
+    # Until the first saved exclusion automatic jobs keep their normal sheets,
+    # logging, and export path. Loading a gallery alone must not change them.
+    return is_manual(job) and (not automatic_photo_review.enabled(job) or bool(read_state(job).get('photo_review_confirmed')))
 
 
 def is_hybrid(job):
@@ -92,7 +103,7 @@ def source_groups(job):
             group['review_required']=True
     if automatic_photo_review.enabled(job):
         for group in automatic_photo_review.groups(successful_items(job),job=job):groups[group['id']]=group
-    if is_hybrid(job) and job.brand.get('id')!='fila_official':
+    if is_hybrid(job) and not automatic_photo_review.enabled(job):
         # Include existing official mappings only for product codes that need review.
         for item in successful_items(job):
             if item.get('unmapped'):continue
@@ -177,6 +188,14 @@ def _snapshot(job, *, groups=None, state=None):
     groups=source_groups(job) if groups is None else groups
     state=read_state(job) if state is None else state
     fingerprint=key(json.dumps(groups,ensure_ascii=False,sort_keys=True))
+    reviewing=bool(state.get('photo_review_confirmed'))
+    excluded=set(state.get('photo_excluded',())) if reviewing else set()
+    # Hybrid crawlers may emit whole, already-linked SKUs alongside manual candidates.
+    # Include those in trash only, without invalidating the manual catalog signature.
+    if (reviewing or state.get('photo_catalog')) and is_hybrid(job) and not automatic_photo_review.enabled(job):
+        for automatic in automatic_photo_review.groups(automatic_items(job)):
+            automatic['automatic_only']=True
+            groups.append(automatic)
     total=done=0
     for group in groups:
         saved=state.get('groups',{}).get(group['id'],{})
@@ -196,6 +215,15 @@ def _snapshot(job, *, groups=None, state=None):
         for color in saved.get('added_colors',[]):
             if not any(c['id']==color['id'] for c in group['colors']):group['colors'].append(dict(color,manual=True))
         group['colors']=[c for c in group['colors'] if c['id'] not in saved.get('hidden_colors',[]) and not (manual_detail(job) and reserved_detail(c))]
+        # The signature and persisted assignments always refer to the unfiltered
+        # gallery. Exclusion is a reversible view, independent of click order.
+        group['photo_only']=bool(automatic_photo_review.enabled(job) or group.get('automatic_only') or (
+            not manual_detail(job) and not saved and group['images'] and
+            all(i.get('preassigned_color_id') or i.get('preassigned_color_ids') for i in group['images']) and
+            all(any(c['id'] in i.get('preassigned_color_ids',[i.get('preassigned_color_id')]) for i in group['images']) for c in group['colors'])))
+        if excluded:
+            group['excluded_urls']=[i['url'] for i in group['images'] if photo_exclusion.photo_key(group,i) in excluded]
+            group['images']=[i for i in group['images'] if photo_exclusion.photo_key(group,i) not in excluded]
         valid_colors={c['id'] for c in group['colors']};valid_images={i['id'] for i in group['images']}
         assignments={iid:[cid for cid in (value if isinstance(value,list) else [value]) if cid in valid_colors] for iid,value in saved.get('assignments',{}).items() if iid in valid_images}
         signature_matches=saved.get('image_signature')==group['signature'] or saved.get('signature')==legacy_signature
@@ -206,18 +234,20 @@ def _snapshot(job, *, groups=None, state=None):
                 ids=[cid for cid in image.get('preassigned_color_ids',[image.get('preassigned_color_id')]) if cid in valid_colors]
                 if ids and image['id'] not in assignments:assignments[image['id']]=ids
             if initial:confirmed=[] if group.get('review_required') else sorted({cid for ids in assignments.values() for cid in ids})
-        assignments=photo_exclusion.apply(job,group,assignments,state)
         for image in group['images']:
             image['assigned_colors']=assignments.get(image['id'],[])
             image['assigned_to']=next(iter(image['assigned_colors']),None)
         confirmed=[cid for cid in confirmed if any(cid in ids for ids in assignments.values())]
-        if photo_exclusion.enabled(job) and state.get('photo_review_confirmed'):confirmed=sorted(valid_colors)
+        # A fully deselected option can be omitted in the legacy photo-only
+        # workflow. Never confirm an option that was waiting for a user choice.
+        if reviewing and (group['photo_only'] or (signature_matches and valid_colors.issubset(saved.get('confirmed',[])))):
+            confirmed=sorted(valid_colors)
         group['confirmed']=confirmed
         # Brands marked mapping_image_order=source keep the official cover first (gallery order).
         group['orders']={} if job.brand.get('mapping_image_order')=='source' else {cid:[iid for iid in ids if iid in valid_images and cid in assignments.get(iid,[])]
                          for cid,ids in saved.get('orders',{}).items() if cid in valid_colors}
         group['complete']=len(confirmed)==len(valid_colors)
-        if manual_detail(job):
+        if manual_detail(job) and ('detail_page' in job.selected or saved.get('detail_confirmed')):
             selected=list(dict.fromkeys(i for i in saved.get('detail_selected',[]) if i in valid_images))
             ready=bool(signature_matches and saved.get('detail_confirmed') and selected)
             group['detail']=dict(id=DETAIL_OPTION_ID,label='상세페이지',selected=selected,confirmed=ready,locked=True)
@@ -225,9 +255,11 @@ def _snapshot(job, *, groups=None, state=None):
             total+=1;done+=int(ready)
         total+=len(valid_colors);done+=len(confirmed)
     finalized=bool(state.get('finalized') and state.get('fingerprint')==fingerprint and (groups or state.get('deleted_groups')) and all(g['complete'] for g in groups))
+    passive_automatic=bool(automatic_photo_review.enabled(job) and not state.get('groups') and not state.get('photo_review_confirmed'))
     if is_hybrid(job) and not groups and automatic_items(job):finalized=True
+    if passive_automatic or (automatic_photo_review.enabled(job) and reviewing and state.get('finalized')):finalized=True
     excluded=[dict(code=q['code'],status=q['status'],error=q.get('error','')) for q in job.queue if q['status']!='SUCCESS']
-    return dict(revision=state.get('revision',0),image_order='source' if job.brand.get('mapping_image_order')=='source' else 'click',groups=groups,total_colors=total,saved_colors=done,excluded_tasks=excluded,image_mode=job.brand.get('image_mode','url'),
+    return dict(passive_automatic=passive_automatic,photo_review_confirmed=bool(state.get('photo_review_confirmed')),revision=state.get('revision',0),image_order='source' if job.brand.get('mapping_image_order')=='source' else 'click',groups=groups,total_colors=total,saved_colors=done,excluded_tasks=excluded,image_mode=job.brand.get('image_mode','url'),
                 deleted_groups=list(state.get('deleted_groups',{}).values()),finalized=finalized,fingerprint=fingerprint,am_import=state.get('am_requests'),unassigned=sum(not i['assigned_to'] and i['id'] not in (g.get('detail') or {}).get('selected',[]) for g in groups for i in g['images']))
 
 
@@ -289,7 +321,7 @@ def save_colors(job,data, *, compact=True):
             base['images']=[{k:v for k,v in image.items() if k not in ('assigned_to','assigned_colors')} for image in group['images'] if not image.get('added')]
             if 'review_required' in group:base['review_required']=group['review_required']
             groups.append(base)
-        result=snapshot(job,groups=groups,state=state)
+        result=snapshot(job,state=state) if state.get('photo_review_confirmed') else snapshot(job,groups=groups,state=state)
         stamp=view_stamp(job)
         if stamp is not None:job._mapping_view_cache=(stamp,deepcopy(result))
         if not compact:return result
@@ -448,10 +480,10 @@ def detail_preview(job,group_id):
     group=next((g for g in view['groups'] if g['id']==group_id),None)
     if group is None:raise ValueError('매핑할 품번을 찾을 수 없습니다.')
     markup='';notice=''
-    if automatic_photo_review.enabled(job) and 'detail_page' in job.selected:
+    if (automatic_photo_review.enabled(job) or view.get('photo_review_confirmed')) and 'detail_page' in job.selected:
         rows=final_items(job,dict(view,groups=[group]))
         markup=''.join(next((str(v or '') for h,v in row['raw'].items() if field_for(h)=='detail_page'),'') for row in rows)
-        return dict(code=group['code'],name=group['name'],html=markup,notice='사진 제외한 색상은 남은 갤러리와 사이즈표·고시로 구성하며, 제외하지 않은 색상은 기존 상세를 유지합니다.',product_url=first_product_link(job,group['code']))
+        return dict(code=group['code'],name=group['name'],html=markup,notice='사진 제외 저장 후 남은 사진과 사이즈표·고시로 상세를 재구성합니다.',product_url=first_product_link(job,group['code']))
     if manual_detail(job):return dict(code=group['code'],name=group['name'],html=selected_detail(job,group),notice='선택한 순서대로 구성한 상세페이지입니다.' if group['detail']['selected'] else '상세페이지 옵션에서 사진을 선택하세요.',product_url=first_product_link(job,group['code']))
     if job.brand.get('mapping_detail_mode')=='selected_images_with_tail' and job.brand.get('mapping_tail_scope')=='color' and 'detail_page' in job.selected:
         rows=final_items(job,dict(view,groups=[group]))
@@ -472,7 +504,7 @@ def detail_preview(job,group_id):
 
 
 def result_headers(job):
-    headers=list(job.brand['output_headers'])
+    headers=list(job.brand.get('output_headers',[]))
     for item in job.items:
         for header in item['raw']:
             if header not in headers:headers.append(header)
@@ -491,7 +523,12 @@ def first_product_link(job,code,items=None):
 
 
 def final_items(job,view):
+    if view.get('passive_automatic'):
+        return photo_exclusion.limit_items(job,deepcopy(successful_items(job)))
     by_id={item['id']:item for item in job.items};result=deepcopy(automatic_items(job))
+    if view.get('photo_review_confirmed'):
+        rebuilt={g['code'] for g in view['groups'] if g.get('automatic_only')}
+        result=[i for i in result if str(i['code']).strip().upper() not in rebuilt]
     headers=result_headers(job)
     count=local_images.additional_count(job)
     local_plan=local_images.plan(view,job.selected,count) if local_images.enabled(job) else None
@@ -502,12 +539,18 @@ def final_items(job,view):
         group_items=grouped.get(group['code'],[])
         first_link=first_product_link(job,group['code'],group_items)
         detail=local_images.detail_entry(job,group['code']) if local_images.enabled(job) else None
-        compact,overflow=('',False) if automatic_photo_review.enabled(job) or job.brand.get('mapping_detail_mode')=='selected_images_with_tail' else (detail['filename'],False) if detail else excel_detail(selected_detail(job,group) if manual_detail(job) else shared_detail(job,group,group_items)) if 'detail_page' in job.selected else ('',False)
+        compact,overflow=('',False) if view.get('photo_review_confirmed') or automatic_photo_review.enabled(job) or job.brand.get('mapping_detail_mode')=='selected_images_with_tail' else (detail['filename'],False) if detail else excel_detail(selected_detail(job,group) if manual_detail(job) else shared_detail(job,group,group_items)) if 'detail_page' in job.selected else ('',False)
         if overflow:raise ValueError(group['code']+': 공통 상세 HTML이 셀 한도를 초과합니다.')
         for color in group['colors']:
             images=local_images.ordered_images(group,color['id'])
             if not images:continue  # Explicitly saved empty colors are omitted.
-            if automatic_photo_review.enabled(job) and 'detail_page' in job.selected:
+            if view.get('photo_review_confirmed') and 'detail_page' in job.selected and job.brand.get('id')!='fila_official':
+                if local_images.enabled(job):
+                    detail=photo_exclusion.local_detail_entry(job,group,color,images,group_items)
+                    compact,overflow=detail['filename'],False
+                else:compact,overflow=excel_detail(photo_exclusion.rebuild_detail(job,group,color,images,group_items))
+                if overflow:raise ValueError(group['code']+': 사진 제외 후 상세 HTML 셀 한도 초과')
+            elif automatic_photo_review.enabled(job) and 'detail_page' in job.selected:
                 compact,overflow=excel_detail(automatic_photo_review.detail(group,color,images,group_items,job=job))
                 if overflow:raise ValueError(group['code']+': 사진 제외 후 상세 HTML이 셀 한도를 초과합니다.')
             elif job.brand.get('mapping_detail_mode')=='selected_images_with_tail' and 'detail_page' in job.selected:
@@ -564,6 +607,7 @@ def final_items(job,view):
                 local_images.decorate_detail(job,item,relative,detail['filename'])
             item.update(id=str(len(result)),index=len(result),task_id=base.get('task_id'),raw=dict(zip(headers,values)))
             result.append(item)
+    if automatic_photo_review.enabled(job):return photo_exclusion.limit_items(job,automatic_photo_review.project_rows(job,result,headers))
     return photo_exclusion.limit_items(job,merge_hybrid(job,result,headers) if is_hybrid(job) else result)
 
 
@@ -612,7 +656,7 @@ def finalize(job,data):
         if not view['groups'] and not view.get('deleted_groups'):raise ValueError('매핑할 수집 성공 품번이 없습니다. 실패·미완료 품번은 결과에서 제외됩니다.')
         if not all(g['complete'] for g in view['groups']):raise ValueError('상세페이지와 색상 선택을 모두 저장하세요. 사진을 최소 1장 선택하고 사용하지 않는 색상은 삭제하세요.' if manual_detail(job) else '수집에 성공한 품번의 색상 선택을 모두 저장하세요. 모든 색상에 사진을 최소 1장 선택하세요. 사용하지 않는 색상은 옵션을 삭제하세요.')
         final_items(job,view)  # Validate every row before changing final status.
-        previous=read_state(job);state=dict(previous,finalized=True,fingerprint=view['fingerprint'],revision=view['revision']+1)
+        previous=read_state(job);state=dict(previous,finalized=True,color_finalized=True,fingerprint=view['fingerprint'],revision=view['revision']+1)
         if local_images.enabled(job):state['file_export']=local_images.prepare_export(job,view,state['revision'])
         atomic_json(job.dir/'color_mapping.json',state)
         try:job.save();job.checkpoint()
@@ -630,30 +674,37 @@ def visible_items(job):
 
 
 def _visible_items(job):
-    if not is_manual(job):return job.items
+    if not uses_mapping_results(job):return job.items
     view=snapshot(job)
-    if view['finalized'] or (automatic_photo_review.enabled(job) and read_state(job).get('photo_review_confirmed')):return final_items(job,view)
+    if view['finalized']:return final_items(job,view)
     if job.brand.get('group_manual_pending'):
         rows=grouped_pending_items(job)
         if is_hybrid(job):
             rows=automatic_items(job)+rows
             rows.sort(key=lambda row:int(row['id']))
         return rows
-    return kept_items(job,job.items)
+    return pending_items(job,kept_items(job,job.items))
+
+
+def pending_items(job,items):
+    state=read_state(job)
+    if not state.get('photo_review_confirmed'):return items
+    excluded=set(state.get('photo_excluded',[]))
+    return [i for i in items if key(str(i['code']).strip().upper())+':'+key((i.get('unmapped') or {}).get('image_url','')) not in excluded]
 
 
 def grouped_pending_items(job):
     """Optional one-row preview/export per model; keep original photo rows for mapping."""
     headers=result_headers(job);by_id={item['id']:item for item in job.items};result=[]
-    for group in source_groups(job):
-        if not group['images']:continue
+    for group in snapshot(job)['groups']:
+        if not group['images'] or group.get('automatic_only'):continue
         base=by_id[group['images'][0]['item_id']];raw=dict(base['raw'])
         urls=[image['url'] for image in group['images']]
         for header in headers:
             field=field_for(header)
             if field=='color':raw[header]=','.join(c['label'] for c in group['colors'])
             elif field=='main_image':raw[header]=urls[0]
-            elif field=='additional_images':raw[header]=','.join(urls[1:10])
+            elif field=='additional_images':raw[header]=','.join(urls[1:6] if 'main_image' in job.selected else urls[:5])
             elif field=='product_url':raw[header]=first_product_link(job,group['code'])
         values=[raw.get(h) for h in headers]
         item=preview(headers,values,job.selected,allow_empty_product_name=bool(job.brand.get('allow_empty_product_name',False)))
@@ -682,11 +733,11 @@ def _export_sheet(job):
         return [headers]+[[item['raw'].get(h) for h in headers] for item in visible_items(job)]
     if is_hybrid(job):
         headers=result_headers(job)+['매핑상태']
-        return [headers]+[[item['raw'].get(h) for h in headers[:-1]]+['색상 매핑 대기' if item.get('unmapped') else '공식 색상 자동 매핑 완료'] for item in successful_items(job)]
+        return [headers]+[[item['raw'].get(h) for h in headers[:-1]]+['색상 매핑 대기' if item.get('unmapped') else '공식 색상 자동 매핑 완료'] for item in pending_items(job,successful_items(job))]
     headers=['품번','상품명','색상 후보','상품 링크','이미지파일' if local_images.enabled(job) else '이미지URL','매핑상태']
     optional=[h for h in result_headers(job) if field_for(h) in ('size','price','regular_price','category','detail_page') or field_for(h) is None]
     headers+=optional;rows=[headers]
-    for item in kept_items(job,job.items):
+    for item in pending_items(job,kept_items(job,job.items)):
         info=item.get('unmapped')
         if info:rows.append([item['code'],item['name'],','.join(c['label'] for c in info['colors']),item.get('normalized',{}).get('product_url') or item.get('source_url',''),info['asset_path'].rsplit('/',1)[-1] if info.get('asset_path') else info['image_url'],'색상 매핑 대기']+[item['raw'].get(h) for h in optional])
     return rows

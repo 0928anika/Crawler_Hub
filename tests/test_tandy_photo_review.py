@@ -27,6 +27,9 @@ NUMBER='4856118807'
 
 class TandyPhotoReviewTests(unittest.TestCase):
     def setUp(self):
+        import detail_information as info
+        image_patch=patch.object(info,'image_information',side_effect=lambda job,url,hint='': [dict(kind=info.kind(hint),url=url)] if info.kind(hint) and len(url)<=200 else [])
+        image_patch.start();self.addCleanup(image_patch.stop)
         self.meta=json.loads((ROOT/'brands/tandy_naver_official.json').read_text('utf-8'))
         self.product=json.loads((FIXTURE/(NUMBER+'-product.json')).read_text('utf-8'))
         self.source=(FIXTURE/(NUMBER+'-body.html')).read_text('utf-8')
@@ -71,7 +74,12 @@ class TandyPhotoReviewTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             job=self.job(folder);view=photos.gallery(job)
             self.assertEqual(len(view['photos']),9);self.assertTrue(all(not p['mapped'] for p in view['photos']))
-            with self.assertRaisesRegex(ValueError,'공식 색상 연결'):photos.save(job,dict(expected_revision=view['revision'],excluded_ids=[]))
+            self.assertFalse(any(p['excluded'] for p in view['photos']))
+            saved=photos.save(job,dict(expected_revision=view['revision'],excluded_ids=[view['photos'][0]['id']]))
+            self.assertFalse(saved['finalized'])
+            group=mapping.snapshot(job)['groups'][0]
+            self.assertEqual(len(group['images']),8)
+            self.assertFalse(any(i['assigned_colors'] for i in group['images']))
             self.assertTrue(all('<img' not in row['raw']['상세페이지 HTML'] for row in job.items))
 
     def test_excluded_photo_never_returns_in_main_extras_detail_preview_or_excel(self):

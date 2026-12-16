@@ -25,7 +25,8 @@ def sources(job):
     with _INDEX_LOCK:
         cached=getattr(job,'_photo_thumbnail_sources',None)
         if cached and cached[0]==stamp:return cached[1]
-        index={g['id']+':'+i['id']:i for g in mapping.source_groups(job) for i in g['images']}
+        import photo_exclusion
+        index={g['id']+':'+i['id']:i for g in photo_exclusion.base_view(job)['groups'] for i in g['images']}
         job._photo_thumbnail_sources=(stamp,index)
         return index
 

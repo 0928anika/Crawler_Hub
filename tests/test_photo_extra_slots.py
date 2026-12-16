@@ -65,7 +65,7 @@ class PhotoExtraSlotTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             job=self.old_eight_extra_job(folder)
             job.brand.update(id='saved_photo_review_job',mapping_mode='automatic',photo_exclusion=True)
-            self.assertFalse(mapping.is_manual(job))
+            self.assertTrue(mapping.is_manual(job))  # All image jobs now support photo review.
             job.save();self.check_sheet(job)
 
     def test_photo_review_file_exports_use_five_even_with_old_nine_slot_metadata(self):

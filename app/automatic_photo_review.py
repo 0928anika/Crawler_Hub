@@ -79,7 +79,7 @@ def body_image_urls(markup,base_url):
 
 
 def detail_urls(item):
-    base=value(item,'상품링크') or item.get('source_url') or 'https://www.kolonmall.com/'
+    base=value(item,'상품링크') or item.get('source_url') or ''
     return body_image_urls(original_detail(item),base)
 
 
@@ -147,7 +147,10 @@ def review_urls(job,item):
 
 
 def enabled(job):
-    return job.brand.get('id') in ('brentwood_official','fila_official') and job.brand.get('mapping_mode','automatic')=='automatic'
+    selected=getattr(job,'selected',())
+    if not isinstance(selected,(list,tuple,set,frozenset)):return False
+    if job.brand.get('id')=='fashionplus_item' and any(f in selected for f in ('main_image','additional_images')):return False
+    return any(f in selected for f in ('main_image','additional_images','detail_page')) and (job.brand.get('mapping_mode','automatic')=='automatic' or not any(f in selected for f in ('main_image','additional_images')))
 
 
 def key(value):return hashlib.sha256(str(value).encode('utf-8')).hexdigest()[:24]
@@ -178,7 +181,7 @@ def image_urls(item):
     for role in ('main_image','additional_images'):
         for header,text in item.get('raw',{}).items():
             if field_for(header)!=role or not text:continue
-            for url in str(text).split(','):
+            for url in re.split(r'[,\r\n]+',str(text)):
                 url=url.strip();parsed=urlsplit(url)
                 if parsed.scheme in ('http','https') and parsed.hostname and not parsed.username and not parsed.password and url not in urls:urls.append(url)
     return urls
@@ -194,14 +197,13 @@ def groups(items,job=None):
             originals=[entries.get(url,{}).get('url',url) for url in originals]
         if not urls or color is None:continue
         code=str(item['code']).strip().upper();gid=key(code)
-        group=result.setdefault(gid,dict(id=gid,code=code,name=item['name'],colors=[],images=[],review_required=True))
+        group=result.setdefault(gid,dict(id=gid,code=code,name=item['name'],colors=[],images=[],review_required=False))
         match=next((entry for entry in group['colors'] if same_color(entry,color)),None)
         if match is None:group['colors'].append(color);match=color
         for url in urls:
             iid=key(url);image=next((entry for entry in group['images'] if entry['id']==iid),None)
             if image is None:
-                name=(job.brand.get('name') or job.brand.get('id')) if job is not None else '브렌우드'
-                image=dict(id=iid,url=url,item_id=item['id'],preassigned_color_id=match['id'],preassigned_color_ids=[],mapping_evidence='기존 '+name+' 공식 자동 매핑 결과의 대표·추가 이미지')
+                image=dict(id=iid,url=url,item_id=item['id'],preassigned_color_id=match['id'],preassigned_color_ids=[],mapping_evidence='기존 수집 결과의 대표·추가 이미지')
                 if url not in originals:image.update(source_detail=True,mapping_evidence='기존 색상별 상세에 저장된 이미지 · 사용자 검수 후 사용')
                 group['images'].append(image)
             elif url in originals:image.pop('source_detail',None)
@@ -246,3 +248,28 @@ def detail(group,color,images,items,*,job=None):
         for image in doc.select('img'):image.decompose()
         tail=str(doc)
     return '<div>'+shots+tail+'</div>'
+
+
+
+def project_rows(job,media,headers):
+    """Keep barcode/size/price row granularity while replacing only media fields."""
+    from schema import preview
+    import color_mapping as mapping
+    result=[];by_code={}
+    for row in media:
+        target=palette(row)
+        if target:by_code.setdefault(str(row.get('code','')).strip().upper(),[]).append((target,row))
+    for original in mapping.successful_items(job):
+        color=palette(original)
+        if color is None:
+            result.append(dict(original,id=str(len(result)),index=len(result)))
+            continue
+        code=str(original.get('code','')).strip().upper()
+        updated=next((row for target,row in by_code.get(code,[]) if same_color(target,color)),None)
+        if updated is None:continue
+        fields={field_for(header):value for header,value in updated['raw'].items() if field_for(header) in ('main_image','additional_images','detail_page')}
+        raw={header:fields.get(field_for(header),original.get('raw',{}).get(header)) for header in headers}
+        row=preview(headers,[raw[h] for h in headers],job.selected,allow_empty_product_name=bool(job.brand.get('allow_empty_product_name',False)))
+        row.update(id=str(len(result)),index=len(result),task_id=original.get('task_id'),raw=raw)
+        result.append(row)
+    return result

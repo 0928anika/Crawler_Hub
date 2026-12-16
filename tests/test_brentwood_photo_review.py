@@ -22,6 +22,9 @@ from openpyxl import load_workbook
 
 class BrentwoodPhotoReviewTests(unittest.TestCase):
     def setUp(self):
+        import detail_information as info
+        image_patch=patch.object(info,'image_information',side_effect=lambda job,url,hint='': [dict(kind=info.kind(hint),url=url)] if info.kind(hint) and len(url)<=200 else [])
+        image_patch.start();self.addCleanup(image_patch.stop)
         self.image_patch=patch.object(adapter,'check_public_image',return_value=dict(status='inaccessible',reasons=['HTTP 404']))
         self.images=self.image_patch.start();self.addCleanup(self.image_patch.stop)
 
@@ -71,16 +74,18 @@ class BrentwoodPhotoReviewTests(unittest.TestCase):
             job=self.old_job(folder);original={item['raw']['색상코드']:item['raw']['상세페이지 HTML'] for item in job.items}
             journal=(job.dir/'results.jsonl').read_bytes();engine=(job.dir/'engine/old-brentwood.py').read_bytes()
             saved=photos.save(job,dict(expected_revision=0,excluded_ids=[]))
-            for item in mapping.visible_items(job):self.assertEqual(item['raw']['상세페이지 HTML'],original[item['raw']['색상코드']])
+            for item in mapping.visible_items(job):
+                self.assertIn(item['raw']['색상코드']+'-model',item['raw']['상세페이지 HTML']);self.assertNotIn('original-detail',item['raw']['상세페이지 HTML'])
             removed=[photo['id'] for photo in photos.gallery(job)['photos'] if 'BK-model' in photo['url']]
             saved=photos.save(job,dict(expected_revision=saved['revision'],excluded_ids=removed))
             by_color={item['raw']['색상코드']:item['raw'] for item in mapping.visible_items(job)}
             black=by_color['BK'];self.assertNotIn('BK-model',str(black));self.assertNotIn('BK-original-detail',black['상세페이지 HTML'])
             for part in ('BK-front','BK-back','BK-diagram','BK wool','72','단위: cm'):self.assertIn(part,black['상세페이지 HTML'])
-            self.assertEqual(by_color['GR']['상세페이지 HTML'],original['GR'])
+            self.assertIn('GR-front',by_color['GR']['상세페이지 HTML']);self.assertNotIn('GR-original-detail',by_color['GR']['상세페이지 HTML'])
             self.assertEqual((job.dir/'results.jsonl').read_bytes(),journal);self.assertEqual((job.dir/'engine/old-brentwood.py').read_bytes(),engine)
             photos.save(job,dict(expected_revision=saved['revision'],excluded_ids=[]))
-            for item in mapping.visible_items(job):self.assertEqual(item['raw']['상세페이지 HTML'],original[item['raw']['색상코드']])
+            for item in mapping.visible_items(job):
+                self.assertIn(item['raw']['색상코드']+'-model',item['raw']['상세페이지 HTML']);self.assertNotIn('original-detail',item['raw']['상세페이지 HTML'])
             self.assertEqual((job.dir/'results.jsonl').read_bytes(),journal)
 
     def test_exclusion_persists_in_excel_and_reloaded_old_job(self):
@@ -89,7 +94,7 @@ class BrentwoodPhotoReviewTests(unittest.TestCase):
             removed=[photo['id'] for photo in photos.gallery(job)['photos'] if 'BK-model' in photo['url']]
             photos.save(job,dict(expected_revision=0,excluded_ids=removed))
             book=load_workbook(job.dir/'result.xlsx',read_only=True,data_only=True);values=list(book['결과'].values);book.close()
-            self.assertEqual(len(values),3);self.assertNotIn('BK-model',str(values));self.assertIn('GR-original-detail',str(values))
+            self.assertEqual(len(values),3);self.assertNotIn('BK-model',str(values));self.assertIn('GR-front',str(values))
             reopened=Job.load(job.dir)
             self.assertEqual(sum(photo['excluded'] for photo in photos.gallery(reopened)['photos']),1)
             self.assertNotIn('BK-model',str(mapping.visible_items(reopened)))
@@ -127,7 +132,7 @@ class BrentwoodPhotoReviewTests(unittest.TestCase):
             saved=photos.save(job,dict(expected_revision=0,excluded_ids=excluded))
             rows=mapping.visible_items(job)
             self.assertEqual(len(rows),1);self.assertEqual(rows[0]['raw']['색상코드'],'GR')
-            self.assertEqual(rows[0]['raw']['상세페이지 HTML'],original[1]['raw']['상세페이지 HTML'])
+            self.assertIn('GR-front',rows[0]['raw']['상세페이지 HTML']);self.assertNotIn('GR-original-detail',rows[0]['raw']['상세페이지 HTML'])
             self.assertEqual(job.items,original)
             photos.save(job,dict(expected_revision=saved['revision'],excluded_ids=[]))
             self.assertEqual(len(mapping.visible_items(job)),2)
@@ -182,7 +187,7 @@ class BrentwoodPhotoReviewTests(unittest.TestCase):
             self.assertTrue(all(not photo['excluded'] for photo in view['photos'] if 'original-detail' in photo['url']))
             rows={row['raw']['색상코드']:row['raw'] for row in mapping.visible_items(job)}
             self.assertNotIn('BK-model',str(rows['BK']));self.assertIn('BK-original-detail',rows['BK']['추가이미지'])
-            self.assertEqual(rows['GR']['상세페이지 HTML'],original_grey)
+            self.assertIn('GR-front',rows['GR']['상세페이지 HTML']);self.assertIn('GR wool',rows['GR']['상세페이지 HTML'])
             self.assertNotIn('BK-model',str(mapping.export_sheet(job)))
             excluded=[photo['id'] for photo in view['photos'] if photo['excluded']]
             photos.save(job,dict(expected_revision=view['revision'],excluded_ids=excluded))

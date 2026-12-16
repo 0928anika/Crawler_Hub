@@ -21,6 +21,9 @@ from openpyxl import Workbook,load_workbook
 
 class GiordanoPhotoReviewTests(unittest.TestCase):
     def setUp(self):
+        import detail_information as info
+        image_patch=patch.object(info,'image_information',side_effect=lambda job,url,hint='': [dict(kind=info.kind(hint),url=url)] if info.kind(hint) and len(url)<=200 else [])
+        image_patch.start();self.addCleanup(image_patch.stop)
         self.meta=json.loads((ROOT/'brands/giordano_official.json').read_text('utf-8'))
         self.doc=c.parse((ROOT/'tests/fixtures/giordano/05586901.html').read_text('utf-8'))
 

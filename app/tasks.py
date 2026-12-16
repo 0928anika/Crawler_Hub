@@ -60,7 +60,7 @@ class Job:
             success=sum(x['status']=='SUCCESS' for x in self.queue)
             waiting=sum(x['status']=='WAITING' for x in self.queue)
             skipped=sum(x['status']=='SKIPPED' for x in self.queue)
-            mapping=color_mapping.snapshot(self) if color_mapping.is_manual(self) else None
+            mapping=color_mapping.snapshot(self) if color_mapping.uses_mapping_results(self) else None
             mapped_count=len(color_mapping.visible_items(self)) if mapping and mapping['finalized'] else len(self.items)
             return dict(id=self.id,name=self.name,brand=brand_label(self.brand),brand_name=self.brand['name'],crawl_source=self.brand.get('crawl_source',''),brand_id=self.brand['id'],state=self.state,
                 total=len(self.rows)-skipped,skipped=skipped,done=self.done,failed=self.failed,success=success,waiting=waiting,editable_targets=bool(self.headers) and self.state not in ('stopping','saving'),
@@ -68,7 +68,8 @@ class Job:
                 created_at=self.created_at,elapsed=round(elapsed,1),average=round(elapsed/self.done,1) if self.done else None,
                 eta=round(elapsed/self.done*waiting) if self.done>=3 and self.state in ACTIVE else None,
                 pending=sum(q['status'] in ('WAITING','RUNNING','CANCELLED') for q in self.queue),can_retry=any(q['status']=='FAILED' for q in self.queue),can_continue=any(q['status'] in ('WAITING','RUNNING','CANCELLED') for q in self.queue) and bool(self.headers),count=mapped_count,raw_count=len(self.items),saved_at=self.saved_at,save_error=self.save_error,version=VERSION,
-                photo_exclusion=color_mapping.photo_exclusion.enabled(self),mapping_revision=mapping['revision'] if mapping else 0,mapping_mode='manual' if color_mapping.is_manual(self) else self.brand.get('mapping_mode','automatic'),image_mode=self.brand.get('image_mode','url'),mapping_finalized=bool(mapping and mapping['finalized']),
+                photo_exclusion=color_mapping.photo_exclusion.enabled(self),mapping_revision=mapping['revision'] if mapping else 0,
+                color_mapping_required=color_mapping.needs_color_mapping(self,mapping),mapping_mode='manual' if color_mapping.is_manual(self) else 'automatic',image_mode=self.brand.get('image_mode','url'),mapping_finalized=bool(mapping and mapping['finalized']),
                 detail_image_ready=bool(mapping and mapping['finalized'] and any(f.startswith('상세이미지/') for f in color_mapping.read_state(self).get('file_export',{}).get('files',[]))),
                 crawler_hash=self.crawler_hash,revision=self.revision,queue_revision=self.revision+sum(x['status']!='WAITING' for x in self.queue)+self.done)
     def snapshot(self):
@@ -226,7 +227,7 @@ class Job:
             f.write(json.dumps(event,ensure_ascii=False,default=str)+'\n');f.flush();os.fsync(f.fileno())
     def save(self):
         with self.save_lock:
-            manual=color_mapping.is_manual(self)
+            manual=color_mapping.uses_mapping_results(self)
             with self.data_lock:
                 # Manual exports are built from mapped rows, not raw event sheets.
                 sheets={} if manual else copy.deepcopy(self.sheets)
@@ -245,7 +246,7 @@ class Job:
                     if not event['header']:sheet_records.setdefault(title,[]).append(dict(zip(heads,event['row'])))
                 for title,heads in sheet_headers.items():
                     sheets[title]=[heads]+[[record.get(h) for h in heads] for record in sheet_records.get(title,[])]
-            if color_mapping.is_manual(self):sheets={'결과':color_mapping.export_sheet(self)}
+            if manual:sheets={'결과':color_mapping.export_sheet(self)}
             try:
                 for original in (False,):
                     book=Workbook();book.remove(book.active)
@@ -253,7 +254,7 @@ class Job:
                         if not rows:continue
                         is_log=any(x in title for x in ('로그','중복'))
                         ws=book.create_sheet(title[:31])
-                        if original or is_log or color_mapping.is_manual(self):
+                        if original or is_log or manual:
                             output=rows
                         else:
                             indexes=export_indexes(rows[0],self.selected)
@@ -264,9 +265,9 @@ class Job:
                             ws.append([safe_cell(excel_detail(v)[0] if not mapped_detail and index and i<len(output[0]) and field_for(output[0][i])=='detail_page' else v) for i,v in enumerate(row)])
                     if '작업처리로그' not in book.sheetnames:
                         ws=book.create_sheet('작업처리로그');ws.append(['입력 행','품번','상태','처리 시간(초)','오류/주의'])
-                        manual_state=('완료' if color_mapping.snapshot(self)['finalized'] else '대기') if color_mapping.is_manual(self) else None
+                        manual_state=('완료' if color_mapping.snapshot(self)['finalized'] else '대기') if manual else None
                         for q in self.queue:
-                            notices=[('매핑 결과 제외 · 수집 실패/미완료' if q['status']!='SUCCESS' else '수동 색상 매핑 '+manual_state)] if color_mapping.is_manual(self) else list(dict.fromkeys(message for item in self.items if item.get('task_id')==q['id'] for message in review_result(item,self.selected)[1]))
+                            notices=[('매핑 결과 제외 · 수집 실패/미완료' if q['status']!='SUCCESS' else '수동 색상 매핑 '+manual_state)] if manual else list(dict.fromkeys(message for item in self.items if item.get('task_id')==q['id'] for message in review_result(item,self.selected)[1]))
                             ws.append([q.get('source_row'),safe_cell(q['code']),q['status'],q.get('duration'),safe_cell(' / '.join(filter(None,[q.get('error','')]+notices)))])
                     if len(book.sheetnames)==1 and book.sheetnames[0]=='작업처리로그':book.create_sheet('결과',0).append(output_headers(self.brand.get('output_headers',[]),self.selected))
                     for ws in book.worksheets:
@@ -398,7 +399,7 @@ class Job:
                 self.state='error'
                 self.checkpoint()
     def run_demo(self,i,row):
-        if color_mapping.is_manual(self):return self.run_manual_demo(i,row)
+        if color_mapping.is_manual(self) and self.brand.get('mapping_mode')=='manual':return self.run_manual_demo(i,row)
         heads=self.brand.get('output_headers',['품번','상품명','색상','대표이미지','추가이미지','상세페이지 HTML'])
         self.accept(dict(kind='row',sheet='결과',row=heads,header=True),{})
         for stage in ('상품 확인 중','이미지 슬롯 수집 중','상세페이지 확인 중'):
@@ -536,6 +537,13 @@ def history():
             d['pending']=sum(q['status'] in ('WAITING','RUNNING','CANCELLED') for q in queue)
             d['can_continue']=bool(d['pending'] and d.get('headers'))
             d['can_retry']=any(q['status']=='FAILED' for q in queue)
-            records.append({k:d.get(k) for k in ('id','name','brand','brand_id','state','total','done','failed','success','count','created_at','elapsed','selected','directory','demo','saved_at','save_error','pending','can_continue','can_retry','mapping_mode','image_mode','mapping_finalized')})
+            # Older progress files predate separate controls.
+            selected=d.get('selected') or []
+            media=any(f in selected for f in ('main_image','additional_images','detail_page'))
+            if 'color_mapping_required' not in d:
+                meta=d.get('brand_metadata') or {}
+                d['color_mapping_required']=media and meta.get('mapping_mode',d.get('mapping_mode'))=='manual'
+            d['photo_exclusion']=media
+            records.append({k:d.get(k) for k in ('id','name','brand','brand_id','state','total','done','failed','success','count','created_at','elapsed','selected','directory','demo','saved_at','save_error','pending','can_continue','can_retry','mapping_mode','image_mode','mapping_finalized','photo_exclusion','color_mapping_required')})
         except (OSError,ValueError):continue
     return records

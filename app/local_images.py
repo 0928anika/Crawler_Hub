@@ -187,11 +187,17 @@ def prepare_export(job,view,revision):
             for entry in extras:roles['추가이미지/'+entry['filename']]=entry
     for group in view['groups']:
         if not any(i.get('assigned_to') for i in group['images']):continue
-        entry=detail_entry(job,group['code'])
-        if entry:
-            name='상세이미지/'+entry['filename']
-            if name in roles:raise ValueError('상세이미지 파일명 충돌: '+entry['filename'])
-            roles[name]=dict(entry,detail=True)
+        if view.get('photo_review_confirmed'):
+            from photo_exclusion import local_detail_entry
+            from color_mapping import successful_items
+            items=[item for item in successful_items(job) if str(item.get('code','')).strip().upper()==group['code']]
+            entries=[local_detail_entry(job,group,color,ordered_images(group,color['id']),items) for color in group['colors'] if ordered_images(group,color['id'])]
+        else:entries=[detail_entry(job,group['code'])]
+        for entry in entries:
+            if entry:
+                name='상세이미지/'+entry['filename']
+                if name in roles:raise ValueError('상세이미지 파일명 충돌: '+entry['filename'])
+                roles[name]=dict(entry,detail=True)
     folder=job.dir/'images'/'exports'/('r'+str(revision)+'-'+uuid.uuid4().hex[:8])
     staging=folder.with_name(folder.name+'.tmp');fs_path(staging).mkdir(parents=True)
     try:

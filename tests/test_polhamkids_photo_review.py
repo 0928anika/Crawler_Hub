@@ -25,6 +25,9 @@ from schema import preview
 
 class PolhamKidsPhotoReviewTests(unittest.TestCase):
     def setUp(self):
+        import detail_information as info
+        image_patch=patch.object(info,'image_information',side_effect=lambda job,url,hint='': [dict(kind=info.kind(hint),url=url)] if info.kind(hint) and len(url)<=200 else [])
+        image_patch.start();self.addCleanup(image_patch.stop)
         self.meta=json.loads((ROOT/'brands/polhamkids_official.json').read_text('utf-8'))
         original=json.loads((ROOT/'tests/fixtures/polhamkids/PKF4DP2016DIN.json').read_text('utf-8'))
         self.products={}
@@ -92,7 +95,7 @@ class PolhamKidsPhotoReviewTests(unittest.TestCase):
                 doc=BeautifulSoup(body,'html.parser');urls=[node['src'] for node in doc.select('img')]
                 self.assertEqual(len(urls),12)  # eleven kept product photos, then measurement diagram
                 self.assertTrue(all('PKF4DP2016'+code in url for url in urls[:-1]));self.assertTrue(urls[-1].endswith('/realsize/pants.jpg'))
-                self.assertEqual(len(doc.select('table')),2);self.assertLess(body.index('실측사이즈'),body.index('상품정보고시'))
+                self.assertEqual(len(doc.select('table')),2);self.assertLess(body.index('사이즈 정보'),body.index('상품정보고시'))  # A measurement diagram does not replace the actual size table.
                 other='MIN' if code=='DIN' else 'DIN';self.assertNotIn(other+'(',doc.get_text(' ',strip=True))
                 self.assertEqual(raw['사이즈'],'120,130,140,150,160,170')
             group=mapping.snapshot(job)['groups'][0]

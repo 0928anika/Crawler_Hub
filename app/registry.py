@@ -35,6 +35,8 @@ def _load_brands(source_root=None):
         b.setdefault('crawl_source','')
         b.setdefault('mapping_mode','automatic')
         b.setdefault('image_mode','url')
+        b['photo_exclusion']=True
+        b['required_optional_fields']=[f for f in b.get('required_optional_fields',[]) if f not in ('main_image','additional_images','detail_page')]
         b['display_name']=brand_label(b)
         result.append(b)
     return result

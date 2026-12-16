@@ -110,7 +110,7 @@ def validate_input(data,brand):
                 if match and row[headers.index(match)] in ('',None):errors.append(dict(row=i+2,code=code,message=col+' 값이 비어 있습니다.'))
     if data.get('demo',False):missing=[]
     selected=selection(data.get('selected'))
-    selected=list(dict.fromkeys(selected+brand.get('required_optional_fields',[])))
+    selected=list(dict.fromkeys(selected+[f for f in brand.get('required_optional_fields',[]) if f not in ('main_image','additional_images','detail_page')]))
     unsupported=[k for k in selected if not brand['fields'][k]['supported']]
     selected=[k for k in selected if brand['fields'][k]['supported']]
     for key,dependencies in brand.get('field_dependencies',{}).items():

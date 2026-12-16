@@ -176,7 +176,7 @@ class Handler(BaseHTTPRequestHandler):
             if action=='items':
                 with job.data_lock:
                     items=color_mapping.visible_items(job)
-                    manual_pending=color_mapping.is_manual(job) and not color_mapping.snapshot(job)['finalized']
+                    manual_pending=color_mapping.uses_mapping_results(job) and not color_mapping.snapshot(job)['finalized']
                     if len(parts)>4:
                         if not re.fullmatch(r'\d+',parts[4]):raise ValueError('올바른 결과 ID가 필요합니다.')
                         item=find_result_item(job,items,parts[4],manual_pending and job.brand.get('group_manual_pending',False))
@@ -237,7 +237,6 @@ class Handler(BaseHTTPRequestHandler):
                 with LOCK:
                     brand=get_brand(data['brand']);check_start(brand['execution_resources'])
                     result,headers,rows=validate_input(data,brand)
-                    if brand.get('mapping_mode')=='manual' and not any(k in result['selected'] for k in ('main_image','additional_images')):raise ValueError('수동 색상 매핑에는 대표 또는 추가이미지 수집을 선택하세요.')
                     if not result['valid']:raise ValueError('입력 검증 실패: '+', '.join(result['missing_columns'])+' / '+str(result['invalid_count'])+'개 입력 오류')
                     if not brand['available']:raise ValueError('브랜드 크롤러 파일이 없습니다.')
                     job=Job(brand,headers,rows,False,result['selected'],data.get('name'));JOBS[job.id]=job

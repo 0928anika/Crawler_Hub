@@ -68,6 +68,7 @@ if (options.get('interface')=='portal_v1' or options.get('level')==2):
         raise ValueError('새 크롤러는 PORTAL_API_VERSION=1와 crawl(ctx)가 필요합니다.')
     context=CrawlContext(input_file,output_file,options['index'],options['selected'],options['headers'],checkpoint,emit,
         dict(zip(options['input_headers'],options['input_row'])) if 'input_row' in options else None,mapping_mode=options.get('mapping_mode','automatic'),image_mode=options.get('image_mode','url'),asset_dir=options.get('asset_dir'))
+    context.configure_collection(script)
     module['crawl'](context)
     context.finish()
 else:

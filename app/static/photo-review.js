@@ -13,6 +13,9 @@ const PhotoReview=(()=>{
   $('photoReviewStatus').textContent=busy?'결과를 저장하고 있습니다…':dirty?'변경사항 있음 · 마지막에 한 번 저장하세요':data?.draft?'중간 저장됨 · 최종 저장 시 결과에 적용':data?.finalized?'저장 완료 · 결과에 반영됨':'전체 사진을 검수한 뒤 저장하세요';
   $('photoReviewStatus').classList.toggle('is-dirty',dirty);
   $('photoReviewSave').disabled=busy||preparing||!total;$('photoReviewSave').textContent=busy?'저장 중…':'저장 · 결과에 적용';
+  hide('photoReviewMap',!canMap(S.job)||!!S.job.mapping_finalized);
+  $('photoReviewMap').disabled=busy||preparing||!total;
+  if(canMap(S.job)&&!S.job.mapping_finalized&&!busy)$('photoReviewSave').textContent='사진 제외 저장';
   $('photoReviewExit').disabled=busy;$('photoReviewDraft').disabled=busy||preparing||!total;
   $('photoTrashMove').textContent='선택한 사진 버리기'+(selected.keep.size?' ('+selected.keep.size+')':'')+' →';
   $('photoRestore').textContent='← 선택한 사진 복원'+(selected.trash.size?' ('+selected.trash.size+')':'');
@@ -62,10 +65,11 @@ const PhotoReview=(()=>{
   for(const id of Object.values(paneIds))skeleton($(id));$('photoReviewStatus').textContent='수집된 사진을 불러오고 있습니다…';$('photoReviewSave').disabled=true;
   try{const result=await api('/api/jobs/'+reviewJobId+'/photo-review');if(seq!==request||S.page!=='photos')return;data=result;excluded=new Set(data.photos.filter(p=>p.excluded).map(p=>p.id));$('photoReviewName').textContent=(S.job?.name||'')+' · '+data.products+'개 품번 · '+data.photos.length+'장'+(data.excluded_tasks?' · 실패·미완료 '+data.excluded_tasks+'건 제외':'');for(const id of Object.values(paneIds))$(id).scrollTop=0;await preparePreviews(seq)}catch(e){for(const id of Object.values(paneIds)){empty($(id),'사진을 불러오지 못했습니다',e.message);$(id).append(button('다시 불러오기',load))}throw e}
  }
- async function save(draft=false){
+ async function save(draft=false,mapNext=false){
   if(busy||preparing||!data)return;busy=true;status();
-  try{const result=await api('/api/jobs/'+reviewJobId+'/photo-review',{expected_revision:data.revision,excluded_ids:[...excluded],draft});data.revision=result.revision;data.finalized=!draft;data.draft=draft;dirty=false;S.reviewKey='';S.job=await api('/api/jobs/'+S.jobId);renderHeader();toast(draft?'중간 저장했습니다. 사진 제외하기에서 이어서 작업하세요.':'저장 완료 · '+result.kept+'장 사용 / '+result.excluded+'장 제외. 원본은 보존했습니다.')}finally{busy=false;status()}
-  if(draft)await navigate('review');
+  try{const result=await api('/api/jobs/'+reviewJobId+'/photo-review',{expected_revision:data.revision,excluded_ids:[...excluded],draft});data.revision=result.revision;data.finalized=!draft;data.draft=draft;dirty=false;S.reviewId=null;S.item=null;S.reviewKey='';S.job=await api('/api/jobs/'+S.jobId);renderHeader();toast(draft?'중간 저장했습니다. 사진 제외하기에서 이어서 작업하세요.':!result.finalized?'사진 제외를 저장했습니다. 남은 사진으로 색상을 매핑하세요.':'저장 완료 · '+result.kept+'장 사용 / '+result.excluded+'장 제외. 원본은 보존했습니다.')}finally{busy=false;status()}
+  if(mapNext&&canMap(S.job))await navigate('mapping');
+  else if(draft)await navigate('review');
  }
  function cancelSelection(){selected.keep.clear();selected.trash.clear();drag=null;for(const id of Object.values(paneIds))$(id).classList.remove('photo-dragging');render()}
  function pointerDown(side,e){if(busy||e.button!==0||e.isPrimary===false)return;const card=e.target.closest('.photo-review-card');if(!card)return;drag={side,id:card.dataset.photoId,pointer:e.pointerId,startX:e.clientX,startY:e.clientY,x:e.clientX,y:e.clientY,remove:selected[side].has(card.dataset.photoId),moved:false}}
@@ -78,7 +82,7 @@ const PhotoReview=(()=>{
  for(const side of ['keep','trash']){let frame=null;$(paneIds[side]).addEventListener('scroll',()=>{if(!data||preparing||frame)return;frame=requestAnimationFrame(()=>{frame=null;renderPane(side)})},{passive:true})}
  let searchFrame=null;$('photoReviewSearch').oninput=()=>{cancelAnimationFrame(searchFrame);searchFrame=requestAnimationFrame(()=>{for(const id of Object.values(paneIds))$(id).scrollTop=0;render()})};
  $('photoPreviewRetry').onclick=run(()=>preparePreviews(request,true));
- $('photoKeepSelect').onclick=()=>selectAll('keep');$('photoTrashSelect').onclick=()=>selectAll('trash');$('photoTrashMove').onclick=()=>move('keep');$('photoRestore').onclick=()=>move('trash');$('photoReviewSave').onclick=run(()=>save(false));$('photoReviewDraft').onclick=run(()=>save(true));$('photoReviewExit').onclick=run(()=>navigate('review'));
+ $('photoKeepSelect').onclick=()=>selectAll('keep');$('photoTrashSelect').onclick=()=>selectAll('trash');$('photoTrashMove').onclick=()=>move('keep');$('photoRestore').onclick=()=>move('trash');$('photoReviewSave').onclick=run(()=>save(false));$('photoReviewMap').onclick=run(()=>save(false,true));$('photoReviewDraft').onclick=run(()=>save(true));$('photoReviewExit').onclick=run(()=>navigate('review'));
  new ResizeObserver(()=>{if(S.page==='photos'&&data&&!preparing){renderPane('keep');renderPane('trash')}}).observe($('photoKeepGallery'));
  window.addEventListener('beforeunload',e=>{if(dirty||busy){e.preventDefault();e.returnValue=''}});
  document.addEventListener('keydown',e=>{if(S.page!=='photos'||busy||preparing||document.querySelector('dialog[open]'))return;if(e.key==='Escape'){e.preventDefault();pointerEnd();cancelSelection();return}if(e.target.closest('input,textarea,select,[contenteditable=true]'))return;if(e.key==='Enter'&&!e.repeat){e.preventDefault();move(selected.keep.size?'keep':'trash')}});

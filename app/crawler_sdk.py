@@ -1,6 +1,7 @@
 """Level 1 crawler contract: crawl(ctx), explicit optional work, streamed rows."""
 from pathlib import Path
 import json
+import ast
 from urllib.parse import urlparse
 from openpyxl import Workbook,load_workbook
 from schema import FIELDS,REQUIRED,field_for
@@ -20,6 +21,9 @@ class CrawlContext:
         self._checkpoint,self._emit=checkpoint,emit
         self._failures=[]
         self.mapping_mode=mapping_mode;self._unmapped=None;self._unmapped_count=0;self._automatic_count=0
+        self.metadata_only=not any(f in self.selected for f in ('main_image','additional_images'))
+        self._collector_dependencies=set();self._metadata_rows=set()
+        if self.metadata_only:self.allow_automatic_results=True
         self.image_mode=image_mode;self.image_dir=Path(asset_dir) if asset_dir else self.output_dir/'image_candidates'
         self.detail_image_dir=self.image_dir.parent/'detail-original'
         if input_item is not None:self.item=input_item
@@ -37,7 +41,38 @@ class CrawlContext:
         self._emit('row',sheet='결과',row=list(self.headers),header=True)
     def enabled(self,field):
         if field not in FIELDS:raise ValueError('알 수 없는 수집 필드: '+field)
-        return field in self.selected
+        return field in self.selected or field in self._collector_dependencies
+    def configure_collection(self,script):
+        """Old studio adapters need a representative check even for numeric output.
+
+        Preserve that filtering contract internally without adding image columns
+        or making the user map images in a price-only collection.
+        """
+        if not self.metadata_only:return
+        if self.mapping_mode=='manual' and 'detail_page' in self.selected:self._collector_dependencies.add('main_image')
+        try:tree=ast.parse(Path(script).read_text('utf-8-sig'))
+        except (OSError,SyntaxError):return
+        for node in ast.walk(tree):
+            if not isinstance(node,ast.If) or not isinstance(node.test,ast.UnaryOp) or not isinstance(node.test.op,ast.Not):continue
+            expression=ast.unparse(node.test)
+            if 'ctx.enabled' not in expression or not all(field in expression for field in ('main_image','additional_images')):continue
+            if not any(isinstance(child,ast.Raise) for statement in node.body for child in ast.walk(statement)):continue
+            self._collector_dependencies.add('main_image')
+            if 'all(' in expression:self._collector_dependencies.update(('additional_images','detail_page'))
+        if self._collector_dependencies:self.log('선택한 정보만 출력합니다. 스튜디오/상품 판별에 필요한 사진 검사는 내부 확인만 수행합니다.','INFO')
+
+    def emit_metadata(self,record,colors):
+        from color_palette import normalize_palette
+        for color in normalize_palette(colors):
+            row=dict(record,color=color['label'],color_name=color['color_name'],color_code=color['color_code'])
+            if self.enabled('size') and 'size' in color:row['size']=color['size']
+            for key in list(row):
+                field=key if key in FIELDS else field_for(key)
+                if field and field not in self.selected:row.pop(key)
+            signature=json.dumps(row,ensure_ascii=False,sort_keys=True,default=str)
+            if signature in self._metadata_rows:continue
+            self._metadata_rows.add(signature);self.emit_result(row)
+
     def checkpoint(self):self._checkpoint()
     def stage(self,message):
         self.checkpoint();self._emit('stage',message=str(message))
@@ -55,11 +90,12 @@ class CrawlContext:
         self._emit('item_failure',message=str(message))
         self.log(str(message),'ERROR')
     def finish(self):
-        if self.mapping_mode=='manual' and not self._unmapped_count and not (getattr(self,'allow_automatic_results',False) and self._automatic_count):self.fail_item('수동 매핑 후보가 수집되지 않았습니다.')
+        if self.mapping_mode=='manual' and not self.metadata_only and not self._unmapped_count and not (getattr(self,'allow_automatic_results',False) and self._automatic_count):self.fail_item('수동 매핑 후보가 수집되지 않았습니다.')
         if self._failures:
             raise RuntimeError('품번 수집 미완료: '+' / '.join(self._failures))
     def emit_unmapped(self,record,colors,image_url,shared_detail_html='',*,mapped_color=None,mapping_evidence='',review_required=True):
         """One URL per raw row, with a real palette; no guessed color assignment."""
+        if self.metadata_only:return self.emit_metadata(record,colors)
         if self.mapping_mode!='manual':raise ValueError('mapping_mode=manual 브랜드에서만 사용할 수 있습니다.')
         if self.image_mode=='local':raise ValueError('이미지 저장 유형은 ctx.emit_local_image를 사용하세요.')
         if not (self.enabled('main_image') or self.enabled('additional_images')):raise ValueError('수동 매핑에는 이미지 수집이 필요합니다.')
@@ -91,6 +127,7 @@ class CrawlContext:
         from local_images import save_candidate
         return save_candidate(self.detail_image_dir,source,self.task_id,detail=True,metadata=source_metadata)
     def emit_local_image(self,record,colors,image_path,mapped_color=None,mapping_evidence='',shared_detail_html='',detail_image_path=None):
+        if self.metadata_only:return self.emit_metadata(record,colors)
         if self.image_mode!='local' or self.mapping_mode!='manual':raise ValueError('로컬 이미지는 image_mode=local / mapping_mode=manual로 등록하세요.')
         if not (self.enabled('main_image') or self.enabled('additional_images')):raise ValueError('미선택 이미지는 전송할 수 없습니다.')
         from color_palette import normalize_palette
@@ -122,6 +159,8 @@ class CrawlContext:
         self.checkpoint()
         if not isinstance(record,dict):raise TypeError('결과는 dict여야 합니다.')
         record=dict(record)
+        if self.metadata_only:
+            record={key:value for key,value in record.items() if (key if key in FIELDS else field_for(key)) not in self._collector_dependencies or (key if key in FIELDS else field_for(key)) in self.selected}
         record.setdefault('product_code',self.product_code)
         if not record.get('product_url'):
             record['product_url']=next((v for h,v in record.items() if field_for(h)=='product_url' and v),'')
