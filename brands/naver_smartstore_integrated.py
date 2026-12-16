@@ -6,7 +6,7 @@ from datetime import datetime, timezone
 from contextlib import contextmanager
 from urllib.request import build_opener
 from urllib.error import URLError
-from urllib.parse import urlsplit, unquote, urlencode, urljoin
+from urllib.parse import urlsplit, unquote, urlencode, urljoin, parse_qs
 from bs4 import BeautifulSoup
 from PIL import Image
 from crawler_rules import check_public_image, gallery_slots
@@ -323,25 +323,55 @@ def exact_model(product,code):
     return bool(re.search(r'(?<![A-Z0-9])'+re.escape(code)+r'(?![A-Z0-9])',str(product.get('name') or ''),re.I))
 
 
-def resolve_numbers(ctx,browser,identifier):
+def resolve_numbers(ctx,browser,identifier,catalog=None):
     if re.fullmatch(r'[1-9][0-9]{5,19}',identifier):return [identifier]
     page=existing_product_tab(browser);numbers=[];seen=set()
+    pending=SITE+'/'+STORE+'/search?'+urlencode({'q':identifier,'page':1})
     for index in range(1,11):
-        ctx.checkpoint();url=SITE+'/'+STORE+'/search?'+urlencode({'q':identifier,'page':index})
-        response=page.goto(url,wait_until='domcontentloaded',timeout=30000)
+        ctx.checkpoint()
+        response=page.goto(pending,wait_until='domcontentloaded',timeout=30000)
         if response and response.status>=400:raise ValueError('[검색 접근 제한] 네이버 HTTP '+str(response.status)+' / 상품 없음이 아닙니다.')
-        page.wait_for_timeout(1000)
-        if urlsplit(page.url).hostname!='smartstore.naver.com':raise ValueError('[검색 접근 실패] 로그인·접근 인증이 필요합니다.')
-        source=page.content()
-        if any(word in source for word in ('비정상적인 접근', '접속이 제한', '접근이 제한')):raise ValueError('[검색 접근 제한] 상품 없음이 아닙니다.')
-        links=page.locator('a[href]').evaluate_all('(nodes) => nodes.map(n => n.href)')
-        added=[]
-        for link in links:
-            parsed=urlsplit(link);match=re.fullmatch('/'+re.escape(STORE)+r'/products/([0-9]+)',parsed.path)
-            if parsed.hostname=='smartstore.naver.com' and match and match[1] not in seen:
-                seen.add(match[1]);added.append(match[1])
-        numbers.extend(added)
-        if not added:break
+        current=urlsplit(page.url)
+        if current.hostname!='smartstore.naver.com':raise ValueError('[검색 접근 실패] 로그인·접근 인증이 필요합니다.')
+        if current.path.rstrip('/')!='/'+STORE+'/search':raise ValueError('[검색 응답 확인 실패] 지정 스토어 검색 화면이 아닙니다.')
+        data=state_from(page.content()).get('keywordSearch') or {}
+        rows=data.get('simpleProducts')
+        if (str(data.get('keyword') or '').casefold()==identifier.casefold() and
+            isinstance(rows,list) and isinstance(data.get('totalCount'),int) and
+            str(data.get('page') or 1)==str(index) and (rows or not data['totalCount'])):
+            # The page also contains recommendations. Only walk actual search rows.
+            ids=[str(row.get('id') or '') for row in rows if isinstance(row,dict)]
+            if catalog is not None:
+                catalog.update((str(row['id']),row) for row in rows if isinstance(row,dict) and row.get('id') and exact_model(row,identifier))
+            page_size=data.get('pageSize') or len(rows)
+            more=isinstance(page_size,int) and index*page_size<data['totalCount']
+            pending=SITE+'/'+STORE+'/search?'+urlencode({'q':identifier,'page':index+1}) if more else None
+            if not data['totalCount'] and not numbers:raise ValueError('[스토어 검색 결과 0건] '+identifier)
+        else:
+            # Client-rendered results may arrive after DOMContentLoaded.
+            ids=[];pending=None
+            for _ in range(24):
+                ctx.checkpoint()
+                links=page.locator('a[href]').evaluate_all('(nodes) => nodes.map(n => n.href)')
+                for link in links:
+                    parsed=urlsplit(link)
+                    if parsed.scheme!='https' or parsed.netloc!='smartstore.naver.com':continue
+                    match=re.fullmatch('/'+re.escape(STORE)+r'/products/([0-9]+)/?',parsed.path)
+                    if match:ids.append(match[1])
+                    if parsed.path.rstrip('/')=='/'+STORE+'/search':
+                        query=parse_qs(parsed.query)
+                        if query.get('q')==[identifier] and query.get('page')==[str(index+1)]:pending=link
+                if ids:break
+                message=page.locator('body').inner_text()
+                if any(word in message for word in ('비정상적인 접근','접속이 제한','접근이 제한','서비스 접속이 불가')):
+                    raise ValueError('[검색 접근 제한] 네이버 검색 화면을 열 수 없습니다.')
+                if re.search(r'검색\s*결과가\s*없',message):raise ValueError('[스토어 검색 결과 0건] '+identifier)
+                page.wait_for_timeout(250)
+        before=len(numbers)
+        for number in ids:
+            if number.isdigit() and number not in seen:
+                seen.add(number);numbers.append(number)
+        if not pending or len(numbers)==before:break
     if not numbers:raise ValueError('스토어 품번 검색 결과에 상품 링크가 없습니다: '+identifier+' / 상품번호로 직접 입력할 수도 있습니다.')
     return numbers
 
@@ -359,6 +389,73 @@ def state_from(source):
 def verify_product(product,number):
     if str(product.get('id') or '')!=number: raise ValueError('요청한 상품번호와 상세 응답 불일치')
     if not str(product.get('name') or '').strip(): raise ValueError('상품명 없음: 접근/상품 응답 확인 필요')
+
+
+def product_record(value,number,depth=0):
+    """Only unwrap product containers, never walk recommendations or other items."""
+    if not isinstance(value,dict) or depth>4:return {}
+    channel=value.get('channel') or {}
+    if isinstance(channel,dict) and channel.get('url') and channel['url']!=STORE:return {}
+    identifier=value.get('id') or value.get('channelProductNo')
+    name=value.get('name') or value.get('productName')
+    if identifier and name:
+        if str(identifier)!=number:return {}
+        return dict(value,id=identifier,name=name)
+    for key in ('product','simpleProductForDetailPage','productDetail','data','result',number):
+        found=product_record(value.get(key),number,depth+1)
+        if found:return found
+    return {}
+
+
+def matching_product(state,number,captured):
+    for value in (captured.get('product'),state.get('product'),state.get('simpleProductForDetailPage'),
+                  state.get('productDetail'),captured.get('verified_listing')):
+        found=product_record(value,number)
+        if found:return found
+    return {}
+
+
+def public_store_product(number):
+    """Look up the exact number in the store's own published product widgets."""
+    from urllib.request import Request
+    url=SITE+'/'+STORE
+    with build_opener().open(Request(url,headers={'User-Agent':'Mozilla/5.0'}),timeout=6) as response:
+        if response.geturl().rstrip('/')!=url:return {}
+        raw=response.read(6000001)
+    if len(raw)>6000000:return {}
+    state=state_from(raw.decode('utf-8','replace'))
+    if (state.get('channel') or {}).get('url')!=STORE:return {}
+    widgets=state.get('widgetContents') or {}
+    periods=((widgets.get('bestProductWidget') or {}).get('data') or {}).get('bestProducts') or {}
+    for section in periods.values():
+        if not isinstance(section,dict):continue
+        for row in section.get('simpleProducts') or []:
+            product=product_record(row,number)
+            if product:return product
+    return {}
+
+
+def listing_for_page(ctx,number,source,state,listing):
+    """Require a normal, same-store detail page and a matching product title."""
+    doc=BeautifulSoup(source,'html.parser')
+    if re.search(r'비정상적인 접근|접속이 제한|접근이 제한|서비스 접속이 불가|보안 확인을 완료',doc.get_text(' ',strip=True)):
+        raise ValueError('[상품 상세 접근 제한] 네이버 접속 확인이 필요합니다. / '+number)
+    title=doc.title.get_text(' ',strip=True) if doc.title else ''
+    if not title or (state.get('channel') or {}).get('url') not in (None,STORE):return {}
+    product=product_record(listing,number)
+    if not product or not product.get('representativeImageUrl') or (product.get('optionUsable') and not (product.get('optionStandards') or product.get('optionCombinations'))):
+        try:product=public_store_product(number)
+        except (OSError,ValueError,TypeError,AttributeError) as exc:
+            ctx.log('스토어 목록 교차 확인 실패: '+str(exc)[:120],'WARNING')
+            return {}
+    if not product:return {}
+    compact=lambda text:re.sub(r'\s+','',html.unescape(str(text))).casefold()
+    name=compact(product['name']);title=compact(title)
+    if not name or not (title==name or title.startswith(name+':') or title.startswith(name+'|')):return {}
+    if product.get('optionUsable') and not (product.get('optionStandards') or product.get('optionCombinations')):return {}
+    ctx.log('상품 상세 데이터 누락 · 같은 스토어의 상품번호와 화면 상품명을 대조해 목록 정보를 사용합니다. / '+number,'WARNING')
+    return product
+
 
 def color_value(label):
     label=str(label).strip()
@@ -500,39 +597,58 @@ def naver_browser_session(ctx):
         finally:ctx.log('수집 연결만 해제했습니다. 기존 Chrome과 로그인 세션은 유지합니다.','INFO')
 
 
-def wait_access(ctx,page,number,status,captured,timeout=180):
+def wait_access(ctx,page,number,status,captured,timeout=180,listing=None):
     if status in (404,410):raise ValueError('[상품 페이지 없음] HTTP '+str(status)+' / '+number)
+    if status==429:raise ValueError('[상품 상세 접근 제한] 네이버 HTTP 429 / '+number+' / 잠시 후 다시 실행해주세요.')
     if status is not None and status>=400 and status not in (401,403,429):raise ValueError('네이버 페이지 응답 오류: '+str(status))
     deadline=time.monotonic()+timeout;announced=False;login_seen=False;login_announced=False;resumed=False
+    last_issue='상품 데이터 미수신';listing_checked=False;normal_since=None
     while time.monotonic()<deadline:
         ctx.checkpoint()
         if page.is_closed():raise ValueError('[수집창 닫힘] 로그인 중에는 수집용 크롬 창을 유지해주세요. 다시 실행하면 같은 프로필을 사용합니다.')
         try:
             parsed=urlsplit(page.url)
             if parsed.hostname in ('nid.naver.com','nid.naver.net'):
+                last_issue='네이버 로그인 미완료'
                 login_seen=True
                 if not login_announced:
                     ctx.stage('네이버 로그인 대기 · 수집용 크롬에서 직접 로그인하세요 (최대 3분)')
                     ctx.log('네이버가 로그인을 요구했습니다. 직접 로그인한 뒤 같은 창을 유지하면 원래 상품으로 복귀합니다.','WARNING');login_announced=True;announced=True
             elif login_seen and not resumed and (parsed.hostname in ('naver.com','www.naver.com') or parsed.hostname=='smartstore.naver.com' and parsed.path.rstrip('/')=='/'+STORE):
                 ctx.stage('로그인 후 원래 상품으로 복귀: '+number)
-                captured.clear();page.goto(SITE+'/'+STORE+'/products/'+number,wait_until='domcontentloaded',timeout=30000)
+                captured.clear();response=page.goto(SITE+'/'+STORE+'/products/'+number,wait_until='domcontentloaded',timeout=30000)
+                status=response.status if response else 200
+                if status>=400:raise ValueError('[로그인 후 상품 응답 실패] HTTP '+str(status)+' / '+number)
                 resumed=True;continue
-            if parsed.hostname=='smartstore.naver.com' and parsed.path=='/'+STORE+'/products/'+number:
-                state=state_from(page.content())
-                product=next((v for v in (captured.get('product'),state.get('product'),state.get('simpleProductForDetailPage')) if isinstance(v,dict) and str(v.get('id') or '')==number),{})
-                if str(product.get('id') or '')==number and product.get('name'):
-                    captured.pop('error',None);return state
+            if parsed.scheme=='https' and parsed.netloc=='smartstore.naver.com' and parsed.path.rstrip('/')=='/'+STORE+'/products/'+number:
+                if captured.get('error'):raise ValueError(captured['error'])
+                source=page.content();state=state_from(source)
+                if matching_product(state,number,captured):return state
+                if status==200 and '<title' in source and (state.get('channel') or {}).get('url') in (None,STORE):
+                    if normal_since is None:normal_since=time.monotonic()
+                    if not listing_checked and time.monotonic()-normal_since>=2:
+                        listing_checked=True
+                        row=listing_for_page(ctx,number,source,state,listing)
+                        if row:
+                            captured['verified_listing']=row
+                            return state
+                last_issue='상세 화면에 상품번호와 상품명이 일치하는 데이터가 없습니다.' if state else '상세 화면의 상품 데이터가 로드되지 않았습니다.'
+                if not announced and (normal_since is None or time.monotonic()-normal_since>=6):
+                    ids=[str(v.get('id') or '-') for v in (state.get('product'),state.get('simpleProductForDetailPage')) if isinstance(v,dict)]
+                    ctx.log('상품 확인 대기: '+parsed.path+' / '+last_issue+' / 응답 번호 '+','.join(ids),'WARNING')
+            elif parsed.hostname=='smartstore.naver.com':
+                last_issue='요청 상품과 다른 페이지로 이동했습니다.'
+                if not announced:ctx.log('상품 이동 경로 확인 필요: '+parsed.path,'WARNING')
         except (ValueError,json.JSONDecodeError):
             raise
-        except Exception:
+        except Exception as exc:
             # Page may be navigating while the user completes verification.
-            pass
-        if not announced:
+            last_issue='화면 전환 중 '+type(exc).__name__
+        if not announced and (normal_since is None or time.monotonic()-normal_since>=6):
             ctx.stage('수집용 크롬에서 접속 확인 대기 · 로그인/인증 또는 상품 새로고침 후 자동 계속 (최대 3분)')
             ctx.log('열린 수집용 크롬에서 상품을 정상으로 열어주세요. 접속 제한을 상품 없음으로 처리하지 않습니다. 같은 창은 다음 상품에도 유지됩니다.','WARNING');announced=True
         page.wait_for_timeout(250)
-    raise ValueError('[접속 확인 시간 초과] 수집용 크롬에서 상품을 정상으로 연 뒤 다시 실행하세요. 창과 세션은 유지됩니다.')
+    raise ValueError('[접속 확인 시간 초과] '+number+' / '+last_issue)
 
 
 def parse_notice_markup(markup):
@@ -597,52 +713,67 @@ def content_html(value):
     return ''
 
 
-def read_product_page(ctx,browser,number):
+def read_product_page(ctx,browser,number,listing=None):
     url=SITE+'/'+STORE+'/products/'+number
     needs_body=any(ctx.enabled(k) for k in ('detail_page','main_image','additional_images'))
     captured={}
     page=existing_product_tab(browser)
-    def receive(response):
-        parsed=urlsplit(response.url)
+    def receive(request):
+        parsed=urlsplit(request.url)
         if parsed.hostname!='smartstore.naver.com':return
-        match=re.fullmatch(r'/n/v2/channels/([^/]+)/products/([0-9]+)(/contents(?:/.*)?)?',parsed.path)
+        match=re.fullmatch(r'/[a-z]+/v[0-9]+/(?:channels/([^/]+)/)?products/([0-9]+)(/contents(?:/.*)?)?',parsed.path)
         if not match or match[2]!=number:return
         key='contents' if match[3] else 'product'
         if key=='contents' and not needs_body:return
-        if response.status!=200:captured['error']='네이버 상품 응답 HTTP '+str(response.status);return
         try:
+            response=request.response()
+            if response is None:return
+            if response.status!=200:
+                label='상세 본문' if key=='contents' else '상품 정보'
+                captured['error']='[네이버 '+label+' 응답 실패] HTTP '+str(response.status)+' / '+number
+                return
             raw=response.body()
             if len(raw)>8000000:raise ValueError('네이버 응답 크기 초과')
             data=json.loads(raw)
-            if key=='product' and (data.get('channel') or {}).get('channelUid')!=match[1]:raise ValueError('상품 응답 채널 불일치')
+            if key=='product':
+                data=product_record(data,number)
+                if not data:return
+                channel=data.get('channel') or {}
+                if match[1] and channel.get('channelUid')!=match[1]:raise ValueError('상품 응답 채널 불일치')
+                if not match[1] and channel.get('url')!=STORE:return
             captured[key]=data
         except Exception as exc:captured['error']=str(exc)
-    page.on('response',receive)
+    page.on('requestfinished',receive)
     try:
         ctx.stage('네이버 스토어 상품번호 직접 조회: '+number)
         ctx.checkpoint();response=None
         if page.url.split('?')[0].rstrip('/')!=url:response=page.goto(url,wait_until='domcontentloaded',timeout=30000)
         ctx.checkpoint();status=response.status if response else 200
         current_source=page.content()
-        if '현재 판매중지된 상품' in BeautifulSoup(current_source,'html.parser').get_text(' ',strip=True):
+        if status==200 and page.url.split('?')[0].rstrip('/')==url and '현재 판매중지된 상품' in BeautifulSoup(current_source,'html.parser').get_text(' ',strip=True):
             initial=state_from(current_source)
-            stopped=initial.get('simpleProductForDetailPage') or {}
+            stopped=matching_product(initial,number,captured)
             verify_product(stopped,number)
             stopped['_sourceUnavailable']='판매중지: 공홈에서 상세 본문 미제공'
             stopped['productBasicInfo']=read_basic_information(page,stopped,ctx)
             ctx.log('판매중지 상품: 공개된 기본 정보만 수집하며 상세 미제공을 표시합니다.','WARNING')
             return stopped,'',url
-        state=wait_access(ctx,page,number,status,captured)
+        if response is None and page.url.split('?')[0].rstrip('/')==url:
+            # A tab opened before attaching the listener may already have finished its requests.
+            initial=matching_product(state_from(current_source),number,captured)
+            if not initial or (initial.get('optionUsable') and not (initial.get('optionCombinations') or initial.get('optionStandards'))):
+                response=page.reload(wait_until='domcontentloaded',timeout=30000)
+                status=response.status if response else 200
+        state=wait_access(ctx,page,number,status,captured,listing=listing)
         deadline=time.monotonic()+3
         while time.monotonic()<deadline:
             ctx.checkpoint()
             if captured.get('error'):raise ValueError(captured['error'])
-            state=state_from(page.content())
-            if captured.get('product'):break
-            candidate=state.get('product') or state.get('simpleProductForDetailPage') or {}
-            if candidate.get('optionCombinations') or candidate.get('optionStandards'):captured['product']=candidate;break
+            candidate=matching_product(state,number,captured)
+            if candidate and (captured.get('product') or candidate.get('optionCombinations') or candidate.get('optionStandards')):break
             page.wait_for_timeout(100)
-        product=next((v for v in (captured.get('product'),state.get('product'),state.get('simpleProductForDetailPage')) if isinstance(v,dict) and str(v.get('id') or '')==number),{})
+            state=state_from(page.content())
+        product=matching_product(state,number,captured)
         verify_product(product,number)
         source=''
         if needs_body:
@@ -659,16 +790,20 @@ def read_product_page(ctx,browser,number):
                     except Exception:pass
                 page.mouse.wheel(0,800);page.wait_for_timeout(250)
             if not source:ctx.log('상세 본문 로딩 미완료: 상품 정보·사진·고시는 계속 수집합니다.','WARNING')
+        if captured.get('error'):raise ValueError(captured['error'])
+        if page.url.split('?')[0].rstrip('/')!=url:raise ValueError('상품 확인 중 페이지가 변경되었습니다. / '+number)
+        product=matching_product(state,number,captured)
+        verify_product(product,number)
         enrich_notice(ctx,page,product)
         return product,source,url
-    finally:page.remove_listener('response',receive)
+    finally:page.remove_listener('requestfinished',receive)
 
 def broker_folder():
     home=Path(os.environ.get('CRAWLER_HUB_HOME') or (Path(os.environ.get('LOCALAPPDATA',str(Path.home()))) / 'CrawlerHub'))
     return home/'browser-profiles/naver_smartstore_integrated/existing-connection'
 
 
-def broker_version():return 'smartstore-integrated-v6'
+def broker_version():return 'smartstore-integrated-v8'
 
 def compatible_broker_versions():return {broker_version()}
 
@@ -701,8 +836,15 @@ def broker_alive(info):
             handle=kernel.OpenProcess(0x1000,False,pid)
             if not handle:return False
             try:
+                process=ctypes.c_void_p(handle)
                 code=ctypes.c_ulong()
-                return bool(kernel.GetExitCodeProcess(ctypes.c_void_p(handle),ctypes.byref(code))) and code.value==259
+                if not kernel.GetExitCodeProcess(process,ctypes.byref(code)) or code.value!=259:return False
+                # Windows can reuse a broker PID for a completely different program.
+                times=[ctypes.c_ulonglong() for _ in range(4)]
+                if kernel.GetProcessTimes(process,*(ctypes.byref(t) for t in times)):
+                    created=times[0].value/10_000_000-11644473600
+                    if created>float(info.get('started') or 0)+1:return False
+                return True
             finally:kernel.CloseHandle(ctypes.c_void_p(handle))
         os.kill(pid,0);return True
     except (OSError,ValueError):return False
@@ -715,9 +857,12 @@ def ensure_broker(ctx):
             health=broker_request(info,'/health')
             if health.get('ok') and health.get('version') in compatible_broker_versions():return info
             broker_request(info,'/stop',{},timeout=5)
-        except Exception:
-            if info.get('version') in compatible_broker_versions() and broker_alive(info):
+        except Exception as exc:
+            # A busy broker still listens. A refused socket has no listener.
+            refused=isinstance(getattr(exc,'reason',exc),ConnectionRefusedError)
+            if not refused and broker_alive(info):
                 raise ValueError('기존 Chrome 수집 연결이 응답 대기 중입니다. 잠시 후 재시도하세요. 중복 연결은 만들지 않습니다.')
+            ctx.log('이전 수집 연결이 종료되어 기존 Chrome에 다시 연결합니다.','INFO')
     pending=bool(info and not info.get('ready') and not info.get('error') and info.get('version') in compatible_broker_versions() and broker_alive(info))
     if not pending:
         lock=folder/'starting.lock'
@@ -752,7 +897,15 @@ def broker_collect(ctx,number):
     payload={'store':STORE,'number':number,'fields':[k for k in ('detail_page','main_image','additional_images','size','price') if ctx.enabled(k)]}
     pool=ThreadPoolExecutor(max_workers=1);future=pool.submit(broker_request,info,'/collect',payload,240)
     try:
-        while not future.done():ctx.checkpoint();time.sleep(.15)
+        last=info.get('stage');next_check=time.monotonic()
+        while not future.done():
+            ctx.checkpoint()
+            if time.monotonic()>=next_check:
+                latest=broker_info() or {}
+                if latest.get('pid')==info.get('pid') and latest.get('stage') and latest['stage']!=last:
+                    last=latest['stage'];ctx.stage(last)
+                next_check=time.monotonic()+1
+            time.sleep(.15)
         result=future.result()
     finally:pool.shutdown(wait=False,cancel_futures=True)
     for event in result.get('logs',[]):ctx.log(event['message'],event.get('level','INFO'))
@@ -847,11 +1000,17 @@ def run_existing_chrome_broker():
     folder=broker_folder();folder.mkdir(parents=True,exist_ok=True)
     token=secrets.token_urlsafe(32);version=broker_version();started=time.time()
     class Control:
-        fields=set();logs=[];connection_timeout=0
+        fields=set();logs=[];connection_timeout=300000
         def checkpoint(self):pass
         def enabled(self,key):return key in self.fields
-        def stage(self,message):pass
-        def log(self,message,level='INFO'):self.logs.append({'message':str(message),'level':level})
+        def stage(self,message):
+            if not info.get('ready'):return
+            info['stage']=message
+            try:save()
+            except OSError:pass
+        def log(self,message,level='INFO'):
+            self.logs.append({'message':str(message),'level':level})
+            if level=='WARNING':self.stage(message)
     control=Control()
     class Handler(BaseHTTPRequestHandler):
         browser=None;stop=False
@@ -874,13 +1033,14 @@ def run_existing_chrome_broker():
                 self.rfile.read(length);Handler.stop=True;return self.send_json({'ok':True})
             if self.path!='/collect':return self.send_json({'error':'잘못된 요청'},404)
             control.logs=[]
+            info.pop('stage',None)
             try:
                 length=int(self.headers.get('Content-Length','0'))
                 if not 0<length<10000:raise ValueError('잘못된 요청 크기')
                 data=json.loads(self.rfile.read(length));STORE=store_slug(data.get('store'));identifier=input_identifier(data.get('number',''));control.fields=set(data.get('fields') or [])
-                numbers=resolve_numbers(control,Handler.browser,identifier);items=[]
+                catalog={};numbers=resolve_numbers(control,Handler.browser,identifier,catalog);items=[]
                 for number in numbers:
-                    product,source,url=read_product_page(control,Handler.browser,number)
+                    product,source,url=read_product_page(control,Handler.browser,number,catalog.get(number))
                     if not identifier.isdigit() and not exact_model(product,identifier):continue
                     keys=('id','name','channel','category','naverShoppingSearchInfo','optionStandards','options','optionCombinations','productImages','representativeImageUrl','optionalImageUrls','salePrice','discountedSalePrice','benefitsView','productInfoProvidedNoticeView','productBasicInfo','optionUsable','_sourceUnavailable')
                     product={k:product[k] for k in keys if k in product}

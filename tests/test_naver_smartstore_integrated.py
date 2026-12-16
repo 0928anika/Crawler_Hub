@@ -1,4 +1,4 @@
-import sys, unittest
+import json, sys, unittest
 from pathlib import Path
 from unittest.mock import Mock, patch
 sys.path[:0]=[str(Path(__file__).resolve().parents[1]/x) for x in ('app','brands')]
@@ -6,6 +6,30 @@ import naver_smartstore_integrated as c
 from storage import parse_input
 
 class Tests(unittest.TestCase):
+ @unittest.skipUnless(sys.platform=='win32','Windows process creation times')
+ def test_reused_pid_is_not_the_previous_broker(self):
+  import os,time
+  self.assertTrue(c.broker_alive({'pid':os.getpid(),'started':time.time()}))
+  self.assertFalse(c.broker_alive({'pid':os.getpid(),'started':1}))
+ def test_refused_socket_with_reused_pid_reconnects_once(self):
+  import tempfile,time
+  from urllib.error import URLError
+  stale={'version':c.broker_version(),'ready':True,'pid':42}
+  ready=dict(stale,pid=43,started=time.time()+10)
+  with tempfile.TemporaryDirectory() as folder, patch.object(c,'broker_folder',return_value=Path(folder)), \
+       patch.object(c,'broker_info',side_effect=[stale,ready]),patch.object(c,'broker_alive',return_value=True), \
+       patch.object(c,'broker_request',side_effect=[URLError(ConnectionRefusedError()),{'ok':True}]), \
+       patch.object(c.subprocess,'Popen') as launch:
+   self.assertEqual(c.ensure_broker(Mock()),ready)
+   launch.assert_called_once()
+ def test_busy_broker_does_not_open_duplicate_connection(self):
+  import tempfile
+  with tempfile.TemporaryDirectory() as folder, patch.object(c,'broker_folder',return_value=Path(folder)), \
+       patch.object(c,'broker_info',return_value={'version':c.broker_version(),'ready':True}), \
+       patch.object(c,'broker_request',side_effect=TimeoutError()),patch.object(c,'broker_alive',return_value=True), \
+       patch.object(c.subprocess,'Popen') as launch:
+   with self.assertRaisesRegex(ValueError,'응답 대기 중'):c.ensure_broker(Mock())
+   launch.assert_not_called()
  def test_store_and_identifiers(self):
   self.assertEqual(c.store_slug('https://smartstore.naver.com/ncsongpa269/products/13885830324'),'ncsongpa269')
   for value in ['https://evil.com/shop','https://smartstore.naver.com.evil.com/shop','https://user@smartstore.naver.com/shop']:
@@ -121,6 +145,120 @@ class Tests(unittest.TestCase):
   browser=Mock()
   self.assertEqual(c.resolve_numbers(Mock(),browser,'13885830324'),['13885830324'])
   browser.assert_not_called()
+ def test_single_search_result_ignores_recommendations_and_stops(self):
+  page=Mock();page.url=c.SITE+'/ncsongpa318/search?q=GPCJK006F&page=1'
+  page.goto.return_value.status=200
+  state={'channel':{'url':'ncsongpa318'},'keywordSearch':{'keyword':'GPCJK006F','page':1,
+         'totalCount':1,'pageSize':40,'simpleProducts':[{'id':13936409792,'name':'GGPX 블랙 퍼 라운드 자켓 GPCJK006F'}]}}
+  page.content.return_value='<script>window.__PRELOADED_STATE__='+json.dumps(state)+'</script>'
+  page.locator.return_value.evaluate_all.return_value=[c.SITE+'/ncsongpa318/products/13932123745']
+  with patch.object(c,'STORE','ncsongpa318'):
+   self.assertEqual(c.resolve_numbers(Mock(),Mock(pages=[page]),'GPCJK006F'),['13936409792'])
+  page.goto.assert_called_once()
+ def test_late_search_results_stop_after_real_next_link(self):
+  page=Mock();page.url=c.SITE+'/ncsongpa318/search?q=GPCJK006F&page=1'
+  page.goto.return_value.status=200;page.content.return_value='<body></body>'
+  page.locator.return_value.inner_text.return_value='불러오는 중'
+  page.locator.return_value.evaluate_all.side_effect=[[],[
+     c.SITE+'/ncsongpa318/products/13936409792?',c.SITE+'/other/products/111111',
+     c.SITE+'/ncsongpa318/search?q=GPCJK006F&page=2'],[c.SITE+'/ncsongpa318/products/13932123745/']]
+  with patch.object(c,'STORE','ncsongpa318'):
+   self.assertEqual(c.resolve_numbers(Mock(),Mock(pages=[page]),'GPCJK006F'),['13936409792','13932123745'])
+  self.assertEqual(page.goto.call_count,2)
+ def test_rate_limited_product_fails_without_waiting_for_login(self):
+  page=Mock()
+  with self.assertRaisesRegex(ValueError,'HTTP 429.*13936409792'):
+   c.wait_access(Mock(),page,'13936409792',429,{})
+  page.wait_for_timeout.assert_not_called()
+ def test_preopened_product_recovers_finished_product_response(self):
+  number='13932123745'
+  page=Mock();page.url=c.SITE+'/ncsongpa318/products/'+number+'/'
+  page.is_closed.return_value=False;page.content.return_value='<main></main>'
+  request=Mock();request.url=c.SITE+'/n/v2/channels/abc/products/'+number
+  product={'id':int(number),'name':'GGPX 레이스 셔링 니트 가디건 GQ2KP007B','channel':{'channelUid':'abc'},
+           'optionStandards':[{'optionGroupName':'색상','optionName':name} for name in ('핑크','아이보리')],
+           'renderContent':'<img src="https://shop-phinf.pstatic.net/item.jpg">'}
+  request.response.return_value.status=200;request.response.return_value.body.return_value=json.dumps(product).encode()
+  def reload(**kwargs):
+   event,handler=page.on.call_args.args
+   self.assertEqual(event,'requestfinished')
+   handler(request)
+   return Mock(status=200)
+  page.reload.side_effect=reload
+  with patch.object(c,'STORE','ncsongpa318'),patch.object(c,'enrich_notice'):
+   result,body,url=c.read_product_page(Mock(),Mock(pages=[page]),number)
+  self.assertEqual([v['color_name'] for v in c.option_palette(result)[0]],['핑크','아이보리'])
+  self.assertIn('item.jpg',body)
+  page.reload.assert_called_once()
+  page.remove_listener.assert_called_once_with(*page.on.call_args.args)
+ def test_detail_placeholder_uses_matching_search_row_then_reads_real_detail_area(self):
+  number='13932123745';name='GGPX 레이스 셔링 니트 가디건 GQ2KP007B'
+  page=Mock();page.url=c.SITE+'/ncsongpa318/search?q=GQ2KP007B'
+  def goto(url,**kwargs):
+   page.url=url
+   return Mock(status=200)
+  page.goto.side_effect=goto
+  page.is_closed.return_value=False
+  page.content.return_value='<title>'+name+' : NC송파 GGPX</title><script>window.__PRELOADED_STATE__={"channel":{"url":"ncsongpa318"},"product":{}}</script>'
+  page.locator.return_value.first.count.return_value=1
+  page.locator.return_value.first.evaluate.return_value='<div class="se-main-container"><img src="https://shop-phinf.pstatic.net/actual.jpg"></div>'
+  row={'id':int(number),'name':name,'salePrice':69000,'benefitsView':{'discountedSalePrice':39000},
+       'representativeImageUrl':'https://shop-phinf.pstatic.net/main.jpg','optionUsable':True,
+       'optionStandards':[{'optionGroupName':'색상','optionName':name} for name in ['핑크','아이보리']]}
+  with patch.object(c,'STORE','ncsongpa318'),patch.object(c,'enrich_notice'),patch.object(c,'public_store_product') as home,patch.object(c.time,'monotonic',side_effect=iter(range(100))):
+   result,source,url=c.read_product_page(Mock(),Mock(pages=[page]),number,row)
+  home.assert_not_called()
+  self.assertEqual(result['id'],int(number))
+  self.assertEqual(c.selected_price(Mock(),result,[]),39000)
+  self.assertEqual(c.selected_regular_price(result),69000)
+  self.assertEqual(c.body_image_urls(source),['https://shop-phinf.pstatic.net/actual.jpg'])
+  self.assertEqual([o['color_name'] for o in c.option_palette(result)[0]],['핑크','아이보리'])
+
+ def test_store_fallback_only_accepts_exact_title_and_store(self):
+  number='13936409792';row={'id':int(number),'name':'GGPX 블랙 퍼 라운드 자켓 GPCJK006F'}
+  html='<title>'+row['name']+' : NC송파 GGPX</title>'
+  state={'channel':{'url':'ncsongpa318'}}
+  with patch.object(c,'STORE','ncsongpa318'),patch.object(c,'public_store_product',return_value=row):
+   self.assertEqual(c.listing_for_page(Mock(),number,html,state,None),row)
+   self.assertFalse(c.listing_for_page(Mock(),number,html.replace('006F','006FX'),state,None))
+   self.assertFalse(c.listing_for_page(Mock(),number,html,{'channel':{'url':'other'}},None))
+   with self.assertRaisesRegex(ValueError,'접근 제한'):c.listing_for_page(Mock(),number,html+'<p>서비스 접속이 불가합니다</p>',state,None)
+
+ def test_only_requested_product_containers_are_unwrapped(self):
+  number='13936409792'
+  row={'id':int(number),'name':'GGPX 블랙 퍼 라운드 자켓 GPCJK006F'}
+  self.assertEqual(c.matching_product({'product':{'data':{number:row}}},number,{}),row)
+  self.assertFalse(c.matching_product({'product':{'recommended':[row]}},number,{}))
+  self.assertFalse(c.matching_product({'product':dict(row,id=12345)},number,{}))
+  self.assertFalse(c.matching_product({'product':dict(row,channel={'url':'different'})},number,{}))
+
+ def test_access_failure_never_uses_catalog(self):
+  page=Mock();page.url=c.SITE+'/'+c.STORE+'/products/13936409792';page.is_closed.return_value=False
+  page.content.return_value='<title>상품</title>'
+  with patch.object(c,'listing_for_page') as fallback,patch.object(c.time,'monotonic',side_effect=iter(range(100))):
+   with self.assertRaisesRegex(ValueError,'시간 초과'):c.wait_access(Mock(),page,'13936409792',403,{},timeout=6)
+   fallback.assert_not_called()
+
+ def test_product_response_variant_must_match_both_channel_and_number(self):
+  number='13932123745'
+  page=Mock();page.url=c.SITE+'/ncsongpa318/products/'+number
+  page.is_closed.return_value=False;page.content.return_value='<main></main>'
+  request=Mock();request.url=c.SITE+'/i/v3/channels/abc/products/'+number
+  request.response.return_value.status=200
+  def reload(**kwargs):
+   page.on.call_args.args[1](request)
+   return Mock(status=200)
+  page.reload.side_effect=reload
+  with patch.object(c,'STORE','ncsongpa318'),patch.object(c,'enrich_notice'):
+   for uid in ('abc','mismatch'):
+    data={'id':int(number),'name':'GGPX GQ2KP007B','channel':{'channelUid':uid},'content':'<p>상품</p>'}
+    request.response.return_value.body.return_value=json.dumps({'result':{'product':data}}).encode()
+    if uid=='abc':
+     result,source,url=c.read_product_page(Mock(),Mock(pages=[page]),number)
+     self.assertEqual(result,data);self.assertIn('상품',source)
+    else:
+     with self.assertRaisesRegex(ValueError,'채널 불일치'):c.read_product_page(Mock(),Mock(pages=[page]),number)
+
  def test_live_result_uses_model_and_keeps_input_number(self):
   ctx=Mock(product_code='13885830324',item={'스토어 주소':'https://smartstore.naver.com/ncsongpa269'})
   ctx.enabled.side_effect=lambda k:False
