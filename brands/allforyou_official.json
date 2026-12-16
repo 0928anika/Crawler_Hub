@@ -41,7 +41,7 @@
     "main_image": {
       "supported": true,
       "status": "conditional",
-      "reason": "공식 품번코드/단일색상으로 확인된 페이지 big 갤러리. 실제 파일 규격·비율·내용 보조 검사."
+      "reason": "공식 품번코드/단일색상으로 확인된 페이지에 게시된 원본 갤러리(CDN 주소 자동 추적). 실제 파일 규격·비율·내용 보조 검사."
     },
     "additional_images": {
       "supported": true,
@@ -134,7 +134,7 @@
       "label": "대표이미지",
       "supported": true,
       "status": "conditional",
-      "reason": "공식 품번코드/단일색상으로 확인된 페이지 big 갤러리. 실제 파일 규격·비율·내용 보조 검사."
+      "reason": "공식 품번코드/단일색상으로 확인된 페이지에 게시된 원본 갤러리(CDN 주소 자동 추적). 실제 파일 규격·비율·내용 보조 검사."
     },
     "additional_images": {
       "label": "추가이미지",
@@ -170,5 +170,5 @@
     "상세페이지 HTML": "detail_page",
     "정상가": "regular_price"
   },
-  "code_hash": "7a1e6e8f26aeddb096a712fc065365c79153af86f8d8e829d2057a1fea28449f"
+  "code_hash": "f7242e39ffca8f8a4b73d677de0315ab99bda8563e1ed3859d173ef724936f54"
 }
