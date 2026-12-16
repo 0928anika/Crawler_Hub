@@ -5,6 +5,7 @@ import os
 import re
 import tempfile
 import threading
+import time
 from collections import Counter
 from pathlib import Path
 from zipfile import ZipFile
@@ -22,11 +23,23 @@ HOME=user_home()
 HOME.mkdir(parents=True,exist_ok=True)
 
 def atomic_json(path,data):
-    temp=path.with_name(path.name+'.tmp')
-    with temp.open('w',encoding='utf-8') as f:
-        json.dump(data,f,ensure_ascii=False,default=str)
-        f.flush();os.fsync(f.fileno())
-    os.replace(temp,path)
+    # Keep the previous mapping intact while Windows briefly holds the file.
+    f=tempfile.NamedTemporaryFile(mode='w',encoding='utf-8',dir=path.parent,
+                                  prefix=path.name+'.',suffix='.tmp',delete=False)
+    temp=Path(f.name)
+    try:
+        with f:
+            json.dump(data,f,ensure_ascii=False,default=str)
+            f.flush();os.fsync(f.fileno())
+        for attempt in range(5):
+            try:
+                os.replace(temp,path)
+                return
+            except PermissionError as error:
+                if getattr(error,'winerror',None) not in (5,32,33) or attempt==4:raise
+                time.sleep(0.03*2**attempt)
+    finally:
+        temp.unlink(missing_ok=True)
 
 def settings():
     path=HOME/'settings.json'

@@ -181,17 +181,26 @@ def original_markup(item):
     markup=next((str(v or '') for h,v in item.get('raw',{}).items() if field_for(h)=='detail_page'),'')
     return markup or str((item.get('unmapped') or {}).get('shared_detail_html') or '')
 
-def sections(job,items,blocked=(),kept=()):
+def sections(job,items,blocked=(),kept=(),*,lookups=None):
+    # Reuse evidence, including failed requests, only within this build.
+    # Each color still applies its own exclusions and product selection.
+    if lookups is None:lookups={}
+    seen_sources=set()
+    sources={}
     blocked=set(blocked)|{public_url(url,'') for url in blocked};kept=set(kept)|{public_url(url,'') for url in kept};texts={'size':[],'notice':[]};images={'size':[],'notice':[],'diagram':[]};visited=set()
     for item in items:
         if job.brand.get('image_mode')=='local':
             for evidence in local_information(job,item,blocked):
                 if evidence['url'] not in images[evidence['kind']]:images[evidence['kind']].append(evidence['url'])
-        raw=original_markup(item);doc=BeautifulSoup(raw,'html.parser');parsed=text_sections(raw)
+        base=next((str(v or '') for h,v in item.get('raw',{}).items() if field_for(h)=='product_url'),'')
+        sources.setdefault((str(item.get('code') or '').strip().upper(),base),item)
+        raw=original_markup(item)
+        if not raw or (raw,base) in seen_sources:continue
+        seen_sources.add((raw,base))
+        doc=BeautifulSoup(raw,'html.parser');parsed=text_sections(raw)
         for role in texts:
             for table in parsed[role]:
                 if table not in texts[role]:texts[role].append(table)
-        base=next((str(v or '') for h,v in item.get('raw',{}).items() if field_for(h)=='product_url'),'')
         for node in doc.select('img'):
             url=public_url(node.get('data-src') or node.get('src') or '',base)
             if not url or url in blocked or url in visited:continue
@@ -199,13 +208,17 @@ def sections(job,items,blocked=(),kept=()):
             label=urlsplit(url).path+' '+str(node.get('alt') or '')+' '+str(node.get('title') or '')
             if BANNER.search(label):continue
             if url in kept and not kind(label):continue
-            for evidence in image_information(job,url,label):
+            key=('image',url,label)
+            if key not in lookups:lookups[key]=image_information(job,url,label)
+            for evidence in lookups[key]:
                 role=evidence['kind']
                 if evidence['url'] not in images[role]:images[role].append(evidence['url'])
     missing=[role for role in texts if not images[role] and not texts[role]]
     if missing:
-        for item in items:
-            native=source_text_sections(job,item)
+        for (code,base),item in sources.items():
+            key=('product',code,base)
+            if key not in lookups:lookups[key]=source_text_sections(job,item)
+            native=lookups[key]
             for role in missing:
                 for table in native.get(role,[]):
                     if table not in texts[role]:texts[role].append(table)

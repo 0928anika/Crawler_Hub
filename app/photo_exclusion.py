@@ -188,7 +188,7 @@ def save(job,data):
         return dict(revision=state['revision'],finalized=state['finalized'],kept=len(valid)-len(set(excluded)),excluded=len(set(excluded)),rows=len(rows or []),backup=str(backup))
 
 
-def rebuild_detail(job,group,color,images,items):
+def rebuild_detail(job,group,color,images,items,*,lookups=None):
     """Reconstruct all three image roles from one saved exclusion decision."""
     import html
     import detail_information
@@ -203,7 +203,7 @@ def rebuild_detail(job,group,color,images,items):
         palette=info.get('colors') or ([automatic_photo_review.palette(item)] if not info else [])
         if any(c and mapping.same_color(c,color) for c in palette):relevant.append(item)
     if not relevant:relevant=items
-    tail=detail_information.sections(job,relevant,blocked,chosen)
+    tail=detail_information.sections(job,relevant,blocked,chosen,lookups=lookups)
     return '<div style="width:100%;max-width:860px;margin:0 auto;text-align:center">'+''.join('<img src="'+html.escape(url,quote=True)+'" alt="상품 사진" style="display:block;width:100%;height:auto;margin:0 auto">' for url in chosen)+tail+'</div>'
 
 

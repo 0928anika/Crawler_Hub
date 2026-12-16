@@ -105,6 +105,61 @@ class PhotoWorkflow(unittest.TestCase):
             self.exclude(3,7,8)
         self.check_output()
 
+    def test_finish_after_exclusion_reuses_evidence_and_validated_rows(self):
+        self.exclude(0)
+        job=self.job
+        for item in job.items:
+            item['raw']['상세페이지 HTML']='<img src="https://img.example/detail.jpg">'
+        def missing(job,item):
+            self.assertEqual(job._mapping_finish_progress,dict(stage='building',index=1,total=1,code='CITM12345'))
+            return {}
+        with patch.object(mapping,'final_items',wraps=mapping.final_items) as build, \
+             patch('detail_information.image_information',return_value=[]) as image, \
+             patch('detail_information.source_text_sections',side_effect=missing) as facts:
+            self.assign()
+            mapping.export_sheet(job)
+            mapping.visible_items(job)
+            self.assertEqual((build.call_count,image.call_count,facts.call_count),(1,1,1))
+        self.assertIsNone(job._mapping_finish_progress)
+        self.assertTrue(mapping.snapshot(job)['finalized'])
+
+    def test_transient_windows_lock_does_not_lose_mapping(self):
+        import storage
+        path=self.job.dir/'color_mapping.json'
+        storage.atomic_json(path,dict(revision=1,groups={}))
+        replace=storage.os.replace
+        locked=PermissionError('locked')
+        locked.winerror=5
+        def retry_once(source,target):
+            if swap.call_count==1:raise locked
+            return replace(source,target)
+        with patch.object(storage.os,'replace',side_effect=retry_once) as swap:
+            storage.atomic_json(path,dict(revision=2,groups={}))
+            self.assertEqual(swap.call_count,2)
+        with patch.object(storage.os,'replace',side_effect=locked),patch.object(storage.time,'sleep'):
+            with self.assertRaises(PermissionError):
+                storage.atomic_json(path,dict(revision=3,groups={}))
+        self.assertEqual(mapping.read_state(self.job)['revision'],2)
+        self.assertFalse(list(self.job.dir.glob('color_mapping.json.*.tmp')))
+
+    def test_failed_save_retains_color_choices_and_can_retry(self):
+        self.exclude(0)
+        job=self.job
+        def fail():
+            self.assertEqual(job._mapping_finish_progress,dict(stage='saving'))
+            raise OSError('workbook locked')
+        with patch.object(job,'save',side_effect=fail),self.assertRaisesRegex(OSError,'workbook locked'):
+            self.assign()
+        self.assertIsNone(job._mapping_finish_progress)
+        view=mapping.snapshot(job)
+        self.assertFalse(view['finalized'])
+        self.assertEqual(view['saved_colors'],2)
+        self.assertEqual(len(view['groups'][0]['images']),8)
+        with patch('detail_information.source_text_sections',return_value={}) as facts:
+            saved=mapping.finalize(job,dict(expected_revision=view['revision']))
+            self.assertEqual(facts.call_count,1)
+        self.assertTrue(saved['finalized'])
+
     def test_pending_exclusion_is_not_a_confirmation(self):
         group=mapping.snapshot(self.job)['groups'][0]
         mapping.save_color(self.job,dict(expected_revision=0,group_id=group['id'],color_id=group['colors'][0]['id'],

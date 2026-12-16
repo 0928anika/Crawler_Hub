@@ -522,7 +522,7 @@ def first_product_link(job,code,items=None):
     return ''
 
 
-def final_items(job,view):
+def final_items(job,view,*,on_group=None):
     if view.get('passive_automatic'):
         return photo_exclusion.limit_items(job,deepcopy(successful_items(job)))
     by_id={item['id']:item for item in job.items};result=deepcopy(automatic_items(job))
@@ -535,7 +535,9 @@ def final_items(job,view):
     state=read_state(job)
     grouped={}
     for item in successful_items(job):grouped.setdefault(str(item.get('code','')).strip().upper(),[]).append(item)
-    for group in view['groups']:
+    lookups={}
+    for index,group in enumerate(view['groups'],1):
+        if on_group:on_group(index,group['code'])
         group_items=grouped.get(group['code'],[])
         first_link=first_product_link(job,group['code'],group_items)
         detail=local_images.detail_entry(job,group['code']) if local_images.enabled(job) else None
@@ -548,7 +550,7 @@ def final_items(job,view):
                 if local_images.enabled(job):
                     detail=photo_exclusion.local_detail_entry(job,group,color,images,group_items)
                     compact,overflow=detail['filename'],False
-                else:compact,overflow=excel_detail(photo_exclusion.rebuild_detail(job,group,color,images,group_items))
+                else:compact,overflow=excel_detail(photo_exclusion.rebuild_detail(job,group,color,images,group_items,lookups=lookups))
                 if overflow:raise ValueError(group['code']+': 사진 제외 후 상세 HTML 셀 한도 초과')
             elif automatic_photo_review.enabled(job) and 'detail_page' in job.selected:
                 compact,overflow=excel_detail(automatic_photo_review.detail(group,color,images,group_items,job=job))
@@ -655,13 +657,26 @@ def finalize(job,data):
         if data.get('expected_revision')!=view['revision']:raise ValueError('매핑이 변경되었습니다. 다시 확인하세요.')
         if not view['groups'] and not view.get('deleted_groups'):raise ValueError('매핑할 수집 성공 품번이 없습니다. 실패·미완료 품번은 결과에서 제외됩니다.')
         if not all(g['complete'] for g in view['groups']):raise ValueError('상세페이지와 색상 선택을 모두 저장하세요. 사진을 최소 1장 선택하고 사용하지 않는 색상은 삭제하세요.' if manual_detail(job) else '수집에 성공한 품번의 색상 선택을 모두 저장하세요. 모든 색상에 사진을 최소 1장 선택하세요. 사용하지 않는 색상은 옵션을 삭제하세요.')
-        final_items(job,view)  # Validate every row before changing final status.
-        previous=read_state(job);state=dict(previous,finalized=True,color_finalized=True,fingerprint=view['fingerprint'],revision=view['revision']+1)
-        if local_images.enabled(job):state['file_export']=local_images.prepare_export(job,view,state['revision'])
-        atomic_json(job.dir/'color_mapping.json',state)
-        try:job.save();job.checkpoint()
-        except Exception:
-            atomic_json(job.dir/'color_mapping.json',previous);raise
+        def report(index,code):
+            job._mapping_finish_progress=dict(stage='building',index=index,total=len(view['groups']),code=code)
+        try:
+            rows=final_items(job,view,on_group=report)
+            job._mapping_finish_progress=dict(stage='saving')
+            previous=read_state(job);state=dict(previous,finalized=True,color_finalized=True,fingerprint=view['fingerprint'],revision=view['revision']+1)
+            if local_images.enabled(job):state['file_export']=local_images.prepare_export(job,view,state['revision'])
+            atomic_json(job.dir/'color_mapping.json',state)
+            try:
+                # The workbook and review use the validated rows. Local file
+                # previews need the newly committed export directory instead.
+                stamp=view_stamp(job)
+                if stamp is not None and not local_images.enabled(job):
+                    job._mapping_result_cache=(stamp,rows)
+                job.save();job.checkpoint()
+            except Exception:
+                job._mapping_result_cache=None
+                atomic_json(job.dir/'color_mapping.json',previous);raise
+        finally:
+            job._mapping_finish_progress=None
     return snapshot(job)
 
 
