@@ -30,6 +30,38 @@ class Tests(unittest.TestCase):
        patch.object(c.subprocess,'Popen') as launch:
    with self.assertRaisesRegex(ValueError,'응답 대기 중'):c.ensure_broker(Mock())
    launch.assert_not_called()
+ def test_background_tab_keeps_search_and_detail_on_one_page(self):
+  page=Mock(url=c.SITE+'/'+c.STORE+'/search');other=Mock(url='https://example.org/')
+  browser=Mock(pages=[other,page]);session=browser.new_cdp_session.return_value
+  product={'id':13932123745,'name':'가디건 GQ2KP007B'}
+  with patch.object(c,'resolve_numbers',return_value=['13932123745']) as search,patch.object(c,'read_product_page',return_value=(product,'<p>본문</p>','')) as detail:
+   items=c.collect_browser_items(Mock(),browser,'GQ2KP007B')
+  self.assertEqual(items,[{'product':product,'source':'<p>본문</p>'}])
+  self.assertIs(search.call_args.kwargs['page'],page)
+  self.assertIs(detail.call_args.kwargs['page'],page)
+  browser.new_cdp_session.assert_called_once_with(page)
+  self.assertEqual([call.args for call in session.send.call_args_list],[
+   ('Emulation.setFocusEmulationEnabled',{'enabled':True}),
+   ('Page.setWebLifecycleState',{'state':'active'}),
+   ('Emulation.setFocusEmulationEnabled',{'enabled':False})])
+  session.detach.assert_called_once()
+  page.bring_to_front.assert_not_called();other.goto.assert_not_called()
+  browser.new_page.assert_not_called();page.close.assert_not_called()
+ def test_background_tab_restores_settings_on_product_failure(self):
+  browser=Mock(pages=[Mock(url=c.SITE+'/'+c.STORE)])
+  session=browser.new_cdp_session.return_value
+  with patch.object(c,'read_product_page',side_effect=ValueError('HTTP 429')):
+   with self.assertRaisesRegex(ValueError,'HTTP 429'):
+    c.collect_browser_items(Mock(),browser,'13932123745')
+  self.assertEqual(session.send.call_args.args,('Emulation.setFocusEmulationEnabled',{'enabled':False}))
+  session.detach.assert_called_once()
+ def test_unsupported_background_mode_keeps_existing_collection(self):
+  page=Mock(url=c.SITE+'/'+c.STORE)
+  browser=Mock(pages=[page]);ctx=Mock()
+  browser.new_cdp_session.side_effect=RuntimeError('unsupported')
+  with c.background_store_tab(ctx,browser) as target:self.assertIs(target,page)
+  ctx.log.assert_called_once()
+  page.bring_to_front.assert_not_called()
  def test_store_and_identifiers(self):
   self.assertEqual(c.store_slug('https://smartstore.naver.com/ncsongpa269/products/13885830324'),'ncsongpa269')
   for value in ['https://evil.com/shop','https://smartstore.naver.com.evil.com/shop','https://user@smartstore.naver.com/shop']:
@@ -259,6 +291,52 @@ class Tests(unittest.TestCase):
     else:
      with self.assertRaisesRegex(ValueError,'채널 불일치'):c.read_product_page(Mock(),Mock(pages=[page]),number)
 
+ def test_same_photo_is_screened_once_without_changing_html_or_gallery_order(self):
+  import io
+  root='https://shop-phinf.pstatic.net/'
+  a,b,d,e=[root+s+'.jpg' for s in ('cover','body-copy','second','notice')]
+  cache={}
+  for url,color in ((a,'red'),(b,'red'),(d,'green'),(e,'blue')):
+   buf=io.BytesIO()
+   c.Image.new('RGB',(550,600),color).save(buf,format='JPEG')
+   cache[(url,True)]={'data':buf.getvalue(),'status':'accessible'}
+  source=''.join('<img src="'+u+'">' for u in (b,d,e))
+  product={'productImages':[{'imageType':'REPRESENTATIVE','url':a}]}
+  with patch.object(c,'ocr_many',return_value=['사진','사진','배송 안내']) as ocr,patch.object(c,'internal_gutter',wraps=c.internal_gutter) as gutter:
+   markup=c.detail_markup(Mock(),source,product,cache)
+   photos=c.photo_candidates(Mock(),product,source,cache)
+  self.assertEqual(photos,[a,d])
+  self.assertEqual(c.body_image_urls(markup),[b,d])
+  ocr.assert_called_once()
+  self.assertEqual(gutter.call_count,3)
+ def test_images_only_still_screened_and_ocr_errors_not_dropped(self):
+  import io
+  url='https://shop-phinf.pstatic.net/1.jpg'
+  buf=io.BytesIO();c.Image.new('RGB',(600,600),'blue').save(buf,format='JPEG')
+  cache={(url,True):{'status':'accessible','data':buf.getvalue()}}
+  with patch.object(c,'ocr_many',return_value=[ValueError('ocr failed')]):
+   with self.assertRaisesRegex(ValueError,'ocr failed'):
+    c.body_gallery(Mock(),'<img src="'+url+'">',cache)
+  with patch.object(c,'ocr_many',return_value=['교환 반품 안내']):
+   self.assertEqual(c.body_gallery(Mock(),'<img src="'+url+'">',cache),[])
+ def test_parallel_tile_preparation_preserves_pixels_overlap_and_order(self):
+  import base64,io,re
+  photos=[]
+  for w,h,color in [(640,2500,'red'),(1500,900,'green')]:
+   buf=io.BytesIO();c.Image.new('RGB',(w,h),color).save(buf,format='PNG');photos.append(buf.getvalue())
+  def launch(command,**kwargs):
+   script=base64.b64decode(command[-1]).decode('utf-16le')
+   manifest=Path(re.search(r"LiteralPath '(.+)' -Raw",script)[1].replace("''","'"))
+   tiles=json.loads(manifest.read_text('utf-8'))
+   self.assertEqual(len(tiles),3)
+   for filename,size,pixel in zip(tiles,[(640,2300),(640,400),(1200,720)],[(255,0,0),(255,0,0),(0,128,0)]):
+    with c.Image.open(filename) as im:
+     self.assertEqual(im.size,size);self.assertEqual(im.getpixel((0,0)),pixel)
+   proc=Mock(returncode=0)
+   proc.communicate.return_value=('\n'.join(json.dumps({'text':v}) for v in ['a','b','c']),'')
+   return proc
+  with patch.object(c.subprocess,'Popen',side_effect=launch):
+   self.assertEqual(c.ocr_many(Mock(),photos),['a\nb\n','c\n'])
  def test_live_result_uses_model_and_keeps_input_number(self):
   ctx=Mock(product_code='13885830324',item={'스토어 주소':'https://smartstore.naver.com/ncsongpa269'})
   ctx.enabled.side_effect=lambda k:False

@@ -102,18 +102,29 @@ $result=Await ($engine.RecognizeAsync($bitmap)) ([Windows.Media.Ocr.OcrResult])
 """
 
 def ocr_many(ctx, pictures):
-    """One PowerShell/OCR engine for a bounded group; retain every image tile."""
+    """Decode only the tiles in progress, preserving every pixel and tile order."""
     if not pictures:return []
+    from concurrent.futures import ThreadPoolExecutor
     with tempfile.TemporaryDirectory(prefix='smartstore-body-ocr-') as folder:
+        def prepare(owner):
+            ctx.checkpoint()
+            tiles=[]
+            with Image.open(io.BytesIO(pictures[owner])) as picture:
+                width=min(1200,picture.width)
+                scaled=picture.convert('RGB').resize((width,round(picture.height*width/picture.width)))
+            with scaled:
+                for y in range(0,scaled.height,2100):
+                    ctx.checkpoint()
+                    path=Path(folder)/(str(owner)+'-'+str(y)+'.png')
+                    with scaled.crop((0,y,width,min(y+2300,scaled.height))) as tile:
+                        # Temporary local files. Lossless PNG without compression work.
+                        tile.save(path,compress_level=0)
+                    tiles.append(str(path.resolve()))
+            return tiles
         paths=[];owners=[]
-        for owner,picture in enumerate(pictures):
-            width=min(1200,picture.width)
-            scaled=picture.convert('RGB').resize((width,round(picture.height*width/picture.width)))
-            for y in range(0,scaled.height,2100):
-                ctx.checkpoint()
-                path=Path(folder)/(str(len(paths))+'.png')
-                scaled.crop((0,y,width,min(y+2300,scaled.height))).save(path)
-                paths.append(str(path.resolve()));owners.append(owner)
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            for owner,tiles in enumerate(pool.map(prepare,range(len(pictures)))):
+                paths.extend(tiles);owners.extend([owner]*len(tiles))
         script=OCR_SCRIPT
         manifest=Path(folder)/'tiles.json'
         manifest.write_text(json.dumps(paths,ensure_ascii=False),encoding='utf-8')
@@ -161,26 +172,39 @@ def body_image_urls(source):
     return found
 
 
-def body_gallery(ctx,source,cache):
+def image_texts(ctx,urls,cache):
+    """Share OCR between the detail HTML and gallery without retaining decoded originals."""
+    missing=[u for u in urls if cache[(u,True)].get('ocr_words') is None]
+    if missing:
+        words=ocr_many(ctx,[cache[(u,True)]['data'] for u in missing])
+        if len(words)!=len(missing):raise ValueError('상세 이미지 OCR 검사 개수 불일치')
+        for url,text in zip(missing,words):
+            if isinstance(text,Exception):raise ValueError('배송/판매자 안내 이미지 검사 미완료: '+str(text))
+            cache[(url,True)]['ocr_words']=text
+    return [cache[(u,True)]['ocr_words'] for u in urls]
+
+
+OCR_BATCH_SIZE=16
+
+
+def body_gallery(ctx,source,cache,skip_digests=()):
     eligible=[]
     for url in body_image_urls(source):
         if re.search(r'chart|size|guide|measur|banner|logo|collage|swatch|고시|사이즈|실측|배송',unquote(urlsplit(url).path),re.I):continue
         result=public_image(ctx,url,cache,True)
         if not result:continue
+        digest=hashlib.sha256(result['data']).hexdigest()
+        if digest in skip_digests:continue  # Already accepted in the gallery. HTML is independent.
         with Image.open(io.BytesIO(result['data'])) as im:
             if im.format not in POLICY['formats'] or getattr(im,'is_animated',False) or min(im.size)<500 or max(im.size)/min(im.size)>1.8 or len(result['data'])>10000000:
                 ctx.log('상세 후보 제외: 개별 컷 형식/크기/비율 조건 미달 / '+url,'INFO');continue
             if internal_gutter(im):ctx.log('상세 후보 제외: 여러 컷 구분 띠 / '+url,'INFO');continue
-            eligible.append((url,hashlib.sha256(result['data']).hexdigest(),im.copy()))
+            eligible.append((url,digest))
     kept=[]
-    for offset in range(0,len(eligible),4):
-        batch=eligible[offset:offset+4];ctx.stage('상세 개별 상품컷 검사 '+str(offset+1)+'/'+str(len(eligible)))
-        texts=[(cache.get((url,True)) or {}).get('ocr_words') for url,_,im in batch]
-        missing=[i for i,text in enumerate(texts) if text is None]
-        if missing:
-            for index,text in zip(missing,ocr_many(ctx,[batch[i][2] for i in missing])):texts[index]=text
-        for (url,digest,image),text in zip(batch,texts):
-            if isinstance(text,Exception):raise ValueError('상세 상품컷 문자 검사 미완료: '+url+' / '+str(text))
+    for offset in range(0,len(eligible),OCR_BATCH_SIZE):
+        batch=eligible[offset:offset+OCR_BATCH_SIZE];ctx.stage('상세 개별 상품컷 검사 '+str(offset+1)+'/'+str(len(eligible)))
+        texts=image_texts(ctx,[url for url,_ in batch],cache)
+        for (url,digest),text in zip(batch,texts):
             compact=re.sub(r'\s+','',text)
             if BODY_NON_PRODUCT.search(compact) or sum(word in compact for word in ('어깨','가슴','허리','총장','밑단'))>=2:
                 ctx.log('상세 후보 제외: 사이즈/고시/안내 이미지 / '+url,'INFO');continue
@@ -194,7 +218,7 @@ def photo_candidates(ctx,product,source,cache):
         result=cache.get((url,False))
         if result and result.get('data'):seen.add(hashlib.sha256(result['data']).hexdigest())
     thumbs=len(urls);added=0
-    for url,digest in body_gallery(ctx,source,cache):
+    for url,digest in body_gallery(ctx,source,cache,seen):
         if url not in urls and digest not in seen:urls.append(url);seen.add(digest);added+=1
     if not urls:raise ValueError('썸네일·상세 본문에서 통과한 개별 상품컷 없음')
     ctx.log('사진 매핑 후보: 썸네일 '+str(thumbs)+'장 + 상세 개별컷 '+str(added)+'장','SUCCESS')
@@ -323,9 +347,10 @@ def exact_model(product,code):
     return bool(re.search(r'(?<![A-Z0-9])'+re.escape(code)+r'(?![A-Z0-9])',str(product.get('name') or ''),re.I))
 
 
-def resolve_numbers(ctx,browser,identifier,catalog=None):
+def resolve_numbers(ctx,browser,identifier,catalog=None,page=None):
     if re.fullmatch(r'[1-9][0-9]{5,19}',identifier):return [identifier]
-    page=existing_product_tab(browser);numbers=[];seen=set()
+    if page is None:page=existing_product_tab(browser)
+    numbers=[];seen=set()
     pending=SITE+'/'+STORE+'/search?'+urlencode({'q':identifier,'page':1})
     for index in range(1,11):
         ctx.checkpoint()
@@ -530,12 +555,11 @@ def detail_markup(ctx,source,product,cache):
         if re.search(r'banner|shipping|delivery|coupon|배송|교환|반품',unquote(urlsplit(url).path),re.I):continue
         result=public_image(ctx,url,cache,True)
         if not result:raise ValueError('본문 이미지 공개 접근 확인 실패: '+url)
-        with Image.open(io.BytesIO(result['data'])) as im:candidates.append((url,im.copy()))
-    for offset in range(0,len(candidates),12):
-        batch=candidates[offset:offset+12];texts=ocr_many(ctx,[im for _,im in batch])
-        for (url,im),words in zip(batch,texts):
-            if isinstance(words,Exception):raise ValueError('배송/판매자 안내 이미지 검사 미완료: '+str(words))
-            cache[(url,True)]['ocr_words']=words
+        candidates.append(url)
+    for offset in range(0,len(candidates),OCR_BATCH_SIZE):
+        batch=candidates[offset:offset+OCR_BATCH_SIZE]
+        ctx.stage('상세 이미지 문자 검사 '+str(offset+1)+'/'+str(len(candidates)))
+        for url,words in zip(batch,image_texts(ctx,batch,cache)):
             if re.search(r'배송안내|배송기간|교환반품|반품안내|고객센터|구매전필독|쿠폰|shipping|delivery|refund',re.sub(r'\s+','',words),re.I):
                 ctx.log('배송/판매자 안내가 포함된 상세 이미지 제외: '+url,'WARNING');continue
             parts.append('<p><img src="'+html.escape(url,quote=True)+'" style="max-width:100%;height:auto"></p>')
@@ -704,6 +728,28 @@ def existing_product_tab(browser):
     raise ValueError('[상품 탭 필요] 기존 Chrome의 현재 탭에서 지정 스토어 상품 페이지를 열어두세요. 다른 사이트의 탭은 바꾸거나 새 창/탭을 만들지 않습니다.')
 
 
+@contextmanager
+def background_store_tab(ctx,browser):
+    page=existing_product_tab(browser)
+    session=None
+    try:
+        try:
+            # no_defaults leaves Chrome's tab throttling enabled. Keep only the
+            # collection tab active for lazy rendering without selecting it.
+            session=browser.new_cdp_session(page)
+            session.send('Emulation.setFocusEmulationEnabled',{'enabled':True})
+            session.send('Page.setWebLifecycleState',{'state':'active'})
+        except Exception as exc:
+            ctx.log('백그라운드 설정 미지원 · 기존 방식으로 계속합니다. 스토어 탭을 열어 두세요. / '+str(exc)[:120],'WARNING')
+        yield page
+    finally:
+        if session is not None:
+            try:session.send('Emulation.setFocusEmulationEnabled',{'enabled':False})
+            except Exception:pass
+            try:session.detach()
+            except Exception:pass
+
+
 def content_html(value):
     if isinstance(value,str):return value if re.search(r'<(?:div|p|img|table|section|html)\b',value,re.I) else ''
     if not isinstance(value,dict):return ''
@@ -713,11 +759,11 @@ def content_html(value):
     return ''
 
 
-def read_product_page(ctx,browser,number,listing=None):
+def read_product_page(ctx,browser,number,listing=None,page=None):
     url=SITE+'/'+STORE+'/products/'+number
     needs_body=any(ctx.enabled(k) for k in ('detail_page','main_image','additional_images'))
     captured={}
-    page=existing_product_tab(browser)
+    if page is None:page=existing_product_tab(browser)
     def receive(request):
         parsed=urlsplit(request.url)
         if parsed.hostname!='smartstore.naver.com':return
@@ -777,6 +823,7 @@ def read_product_page(ctx,browser,number,listing=None):
         verify_product(product,number)
         source=''
         if needs_body:
+            next_expand=0
             for _ in range(25):
                 ctx.checkpoint()
                 if captured.get('error'):raise ValueError(captured['error'])
@@ -785,9 +832,12 @@ def read_product_page(ctx,browser,number,listing=None):
                 area=page.locator('.se-main-container').first
                 if area.count():source=area.evaluate('(el)=>el.outerHTML');break
                 expand=page.get_by_role('button',name=re.compile(r'^상세(?:정보|설명).*펼쳐보기$'))
-                if expand.count():
-                    try:expand.first.click(timeout=1500)
+                if time.monotonic()>=next_expand and expand.count():
+                    try:
+                        if expand.first.is_visible():expand.first.click(timeout=1500)
                     except Exception:pass
+                    # Keep looking for content while the previous expand takes effect.
+                    next_expand=time.monotonic()+2
                 page.mouse.wheel(0,800);page.wait_for_timeout(250)
             if not source:ctx.log('상세 본문 로딩 미완료: 상품 정보·사진·고시는 계속 수집합니다.','WARNING')
         if captured.get('error'):raise ValueError(captured['error'])
@@ -803,7 +853,7 @@ def broker_folder():
     return home/'browser-profiles/naver_smartstore_integrated/existing-connection'
 
 
-def broker_version():return 'smartstore-integrated-v8'
+def broker_version():return 'smartstore-integrated-v9'
 
 def compatible_broker_versions():return {broker_version()}
 
@@ -951,7 +1001,9 @@ def collect_one(ctx,number,loaded):
         if ctx.enabled('regular_price'):record['regular_price']=selected_regular_price(product)
         if ctx.enabled('category'):record['category']=str((product.get('category') or {}).get('wholeCategoryName') or '')
         cache={};photos=[];body=''
+        start=time.perf_counter()
         prefetch_images(ctx,product,source,cache)
+        downloaded=time.perf_counter()
         if ctx.enabled('detail_page'):body=detail_markup(ctx,source,product,cache);record['detail_page']=body
         if ctx.enabled('main_image') or ctx.enabled('additional_images'):
             gallery_product=dict(product)
@@ -960,6 +1012,8 @@ def collect_one(ctx,number,loaded):
             if product.get('_sourceUnavailable'):
                 photos=gallery(ctx,gallery_product,cache,require=False)
             else:photos=photo_candidates(ctx,gallery_product,source,cache)
+        if cache:
+            ctx.log(f'이미지 다운로드 {downloaded-start:.1f}초 · 본문 및 사진 검사 {time.perf_counter()-downloaded:.1f}초','INFO')
         if not photos or blank_options:
             for color in palette:
                 row=dict(record,color=color['color_name'],color_name=color['color_name'],color_code=color['color_code'])
@@ -981,7 +1035,9 @@ def crawl(ctx):
     try:
         STORE=store_slug(ctx.item.get('스토어 주소') or '')
         identifier=input_identifier(ctx.product_code)
+        start=time.perf_counter()
         items=broker_collect(ctx,identifier)
+        ctx.log(f'스마트스토어 조회 및 상세 로딩 {time.perf_counter()-start:.1f}초','INFO')
         if not items:raise ValueError('요청 품번과 일치하는 스토어 상품 미확인: '+identifier)
         for item in items:
             product=item['product'];number=str(product.get('id') or '')
@@ -991,6 +1047,19 @@ def crawl(ctx):
             collect_one(ctx,number,(product,item.get('source',''),SITE+'/'+STORE+'/products/'+number))
     except Exception as exc:
         ctx.fail_item(str(exc));raise
+
+
+def collect_browser_items(ctx,browser,identifier):
+    with background_store_tab(ctx,browser) as page:
+        catalog={};numbers=resolve_numbers(ctx,browser,identifier,catalog,page=page);items=[]
+        for number in numbers:
+            product,source,url=read_product_page(ctx,browser,number,catalog.get(number),page=page)
+            if not identifier.isdigit() and not exact_model(product,identifier):continue
+            keys=('id','name','channel','category','naverShoppingSearchInfo','optionStandards','options','optionCombinations','productImages','representativeImageUrl','optionalImageUrls','salePrice','discountedSalePrice','benefitsView','productInfoProvidedNoticeView','productBasicInfo','optionUsable','_sourceUnavailable')
+            product={k:product[k] for k in keys if k in product}
+            items.append({'product':product,'source':source})
+        if not items:raise ValueError('스토어 검색 결과에서 정확한 품번 미확인: '+identifier)
+        return items
 
 
 def run_existing_chrome_broker():
@@ -1038,14 +1107,7 @@ def run_existing_chrome_broker():
                 length=int(self.headers.get('Content-Length','0'))
                 if not 0<length<10000:raise ValueError('잘못된 요청 크기')
                 data=json.loads(self.rfile.read(length));STORE=store_slug(data.get('store'));identifier=input_identifier(data.get('number',''));control.fields=set(data.get('fields') or [])
-                catalog={};numbers=resolve_numbers(control,Handler.browser,identifier,catalog);items=[]
-                for number in numbers:
-                    product,source,url=read_product_page(control,Handler.browser,number,catalog.get(number))
-                    if not identifier.isdigit() and not exact_model(product,identifier):continue
-                    keys=('id','name','channel','category','naverShoppingSearchInfo','optionStandards','options','optionCombinations','productImages','representativeImageUrl','optionalImageUrls','salePrice','discountedSalePrice','benefitsView','productInfoProvidedNoticeView','productBasicInfo','optionUsable','_sourceUnavailable')
-                    product={k:product[k] for k in keys if k in product}
-                    items.append({'product':product,'source':source})
-                if not items:raise ValueError('스토어 검색 결과에서 정확한 품번 미확인: '+identifier)
+                items=collect_browser_items(control,Handler.browser,identifier)
                 return self.send_json({'ok':True,'items':items,'logs':control.logs})
             except Exception as exc:return self.send_json({'ok':False,'error':str(exc),'logs':control.logs})
     server=HTTPServer(('127.0.0.1',0),Handler);server.timeout=30
