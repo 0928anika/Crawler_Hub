@@ -27,6 +27,54 @@ class SharedPhotoMappingTests(unittest.TestCase):
    self.assertEqual(view['code'],'STYLE');self.assertIn('상품고시',view['html']);self.assertNotIn('다른품번',view['html']);self.assertNotIn('script',view['html']);self.assertNotIn('onerror',view['html'])
    self.assertTrue(view['product_url'].startswith('https://'));self.assertFalse((job.dir/'color_mapping.json').exists())
    with self.assertRaisesRegex(ValueError,'품번'):m.detail_preview(job,'unknown')
+ def test_littlebren_original_before_and_after_photo_exclusion_and_color_save(self):
+  import photo_exclusion
+  from registry import get_brand
+  with tempfile.TemporaryDirectory(dir=ROOT/'tests') as folder:
+   code='LBCK24TZ2'
+   base='https://img-studio.elandmall.com/Winstudio/'
+   body=base+code+'.jpg'
+   size=base+'LBK-SIZE-1.jpg'
+   source='<img src="'+body+'"><img src="'+size+'">'
+   rows=[helper.item(i,code,'60','https://img/'+name+'.jpg',True) for i,name in enumerate(('model','front'))]
+   for row in rows:
+    row['unmapped'].update(detail_mode='site_shared',shared_detail_html=source)
+    row['raw']['상세페이지 HTML']=source
+   job=helper.HybridMappingTests().job(folder,rows)
+   job.brand=get_brand('littlebren_eland_studio')
+   job.selected.append('detail_page')
+   group=m.snapshot(job)['groups'][0]
+   original=m.detail_preview(job,group['id'])
+   self.assertIn('원본 상세페이지',original['notice'])
+   self.assertIn('최종 결과가 아닙니다',original['notice'])
+   self.assertEqual(original['html'].count(body),1)
+   self.assertEqual(original['html'].count(size),1)
+   reject=photo_exclusion.photo_key(group,group['images'][0])
+   photo_exclusion.save(job,dict(expected_revision=0,excluded_ids=[reject]))
+   view=m.snapshot(job)
+   self.assertEqual(view['saved_colors'],0)
+   with patch.object(m,'final_items',side_effect=AssertionError('미리보기에서 최종 결과를 재생성했습니다.')):
+    self.assertEqual(m.detail_preview(job,group['id']),original)
+    for color in group['colors']:
+     view=m.save_color(job,dict(group_id=group['id'],color_id=color['id'],image_ids=[group['images'][1]['id']],expected_revision=view['revision']))
+    self.assertEqual(m.detail_preview(job,group['id']),original)
+   def information(job,url,label):
+    return [dict(kind='size',url=url)] if url==size else []
+   with patch('detail_information.image_information',side_effect=information),patch('detail_information.source_text_sections',return_value={}):
+    exported=m.final_items(job,view)
+   self.assertEqual(len(exported),2)
+   for row in exported:
+    markup=row['raw']['상세페이지 HTML']
+    self.assertIn('front.jpg',markup)
+    self.assertIn(size,markup)
+    self.assertNotIn('model.jpg',markup)
+    self.assertNotIn(body,markup)
+ def test_legacy_detail_is_available_without_an_html_column(self):
+  with tempfile.TemporaryDirectory(dir=ROOT/'tests') as folder:
+   job=self.make_job(folder);job.selected.append('detail_page')
+   job.items[0]['unmapped']['shared_detail_html']='<img src="https://img/legacy.jpg">'
+   group=m.snapshot(job)['groups'][0]
+   self.assertIn('legacy.jpg',m.detail_preview(job,group['id'])['html'])
  def test_detail_not_selected_does_not_substitute_gallery_images(self):
   with tempfile.TemporaryDirectory(dir=ROOT/'tests') as folder:
    job=self.make_job(folder);group=m.snapshot(job)['groups'][0];view=m.detail_preview(job,group['id'])

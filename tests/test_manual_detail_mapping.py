@@ -22,13 +22,16 @@ class Tests(unittest.TestCase):
    self.assertEqual(len(rows),2)
    for row in rows:
     markup=row['raw']['상세페이지 HTML'];self.assertLess(markup.index('2.jpg'),markup.index('0.jpg'));self.assertNotIn('1.jpg',markup);self.assertNotEqual(row['code'],m.DETAIL_OPTION_ID)
- def test_manual_preview_uses_registration_image_dimensions(self):
+ def test_manual_export_uses_registration_dimensions_without_faking_a_source(self):
   from bs4 import BeautifulSoup
   from detail_store import DETAIL_WIDTH, excel_detail
   with tempfile.TemporaryDirectory() as folder:
    job=self.job(folder);g=m.snapshot(job)['groups'][0];ids=[i['id'] for i in g['images']]
-   self.detail(job,[ids[2],ids[0]])
-   markup=m.detail_preview(job,g['id'])['html']
+   saved=self.detail(job,[ids[2],ids[0]])
+   preview=m.detail_preview(job,g['id'])
+   self.assertEqual(preview['html'],'')
+   self.assertIn('원본 상세페이지가 없습니다',preview['notice'])
+   markup=m.selected_detail(job,saved['groups'][0])
    exported,overflow=excel_detail(markup);self.assertFalse(overflow)
    for value in [markup,exported]:
     soup=BeautifulSoup(value,'html.parser');images=soup.find_all('img')

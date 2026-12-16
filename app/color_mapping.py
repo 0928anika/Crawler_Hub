@@ -476,31 +476,31 @@ def shared_detail(job,group,items=None):
 
 
 def detail_preview(job,group_id):
-    view=snapshot(job)
-    group=next((g for g in view['groups'] if g['id']==group_id),None)
+    """Show only the saved source for color reference, independent of export choices."""
+    from detail_information import original_markup
+    group=next((g for g in snapshot(job)['groups'] if g['id']==group_id),None)
     if group is None:raise ValueError('매핑할 품번을 찾을 수 없습니다.')
-    markup='';notice=''
-    if (automatic_photo_review.enabled(job) or view.get('photo_review_confirmed')) and 'detail_page' in job.selected:
-        rows=final_items(job,dict(view,groups=[group]))
-        markup=''.join(next((str(v or '') for h,v in row['raw'].items() if field_for(h)=='detail_page'),'') for row in rows)
-        return dict(code=group['code'],name=group['name'],html=markup,notice='사진 제외 저장 후 남은 사진과 사이즈표·고시로 상세를 재구성합니다.',product_url=first_product_link(job,group['code']))
-    if manual_detail(job):return dict(code=group['code'],name=group['name'],html=selected_detail(job,group),notice='선택한 순서대로 구성한 상세페이지입니다.' if group['detail']['selected'] else '상세페이지 옵션에서 사진을 선택하세요.',product_url=first_product_link(job,group['code']))
-    if job.brand.get('mapping_detail_mode')=='selected_images_with_tail' and job.brand.get('mapping_tail_scope')=='color' and 'detail_page' in job.selected:
-        rows=final_items(job,dict(view,groups=[group]))
-        markup=''.join(next((str(v or '') for h,v in row['raw'].items() if field_for(h)=='detail_page'),'') for row in rows)
-        return dict(code=group['code'],name=group['name'],html=markup,notice='현재 저장된 색상별 선택 사진과 사이즈표·고시입니다. 모델컷 선택을 해제하고 저장하면 상세에서도 제외됩니다.',product_url=first_product_link(job,group['code']))
-    if 'detail_page' not in job.selected:notice='이 작업에서는 상세페이지 수집을 선택하지 않았습니다.'
+    code=group['code']
+    items=[item for item in successful_items(job) if str(item.get('code','')).strip().upper()==code]
+    link=first_product_link(job,code,items)
+    markup=''
+    if 'detail_page' not in job.selected:
+        notice='이 작업에서는 상세페이지 수집을 선택하지 않았습니다.'
     else:
-        entry=local_images.detail_entry(job,group['code']) if local_images.enabled(job) else None
-        if entry:markup='<img src="'+html.escape(local_images.preview_url(job,entry['asset_path']),quote=True)+'" alt="수집된 상세이미지">'
+        entry=local_images.detail_entry(job,code) if local_images.enabled(job) else None
+        if entry:
+            url=local_images.preview_url(job,entry['asset_path'])
+            markup='<img src="'+html.escape(url,quote=True)+'" alt="수집된 상세이미지">'
         else:
-            for item in successful_items(job):
-                if str(item.get('code','')).strip().upper()!=group['code']:continue
-                raw=next((v for h,v in item.get('raw',{}).items() if field_for(h)=='detail_page' and v),'')
-                raw=raw or (item.get('unmapped') or {}).get('shared_detail_html','')
-                if raw:markup=sanitized_html(str(raw));break
-        if not markup:notice='수집된 상세페이지가 없습니다. 상품 원본에서 확인할 수 있습니다.'
-    return dict(code=group['code'],name=group['name'],html=markup,notice=notice,product_url=first_product_link(job,group['code']))
+            # One copy per distinct source, even when every gallery row repeats it.
+            sources=dict.fromkeys(original_markup(item) for item in items)
+            markup=''.join(sanitized_html(source) for source in sources if source)
+        if markup:
+            notice='수집 당시의 원본 상세페이지입니다. 최종 결과가 아닙니다.'
+        else:
+            notice='저장된 원본 상세페이지가 없습니다.'
+            if link:notice+=' 상품 원본에서 확인해 주세요.'
+    return dict(code=code,name=group['name'],html=markup,notice=notice,product_url=link)
 
 
 def result_headers(job):

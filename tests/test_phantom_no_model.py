@@ -58,7 +58,10 @@ class Tests(unittest.TestCase):
     markup=row['raw']['상세페이지 HTML'];code=row['raw']['색상코드']
     self.assertIn(code+' notice',markup)
     self.assertNotIn(('AC' if code=='60' else '60')+' notice',markup)
-   self.assertIn('shared.jpg',mapping.detail_preview(job,g['id'])['html'])
+   original=mapping.detail_preview(job,g['id'])['html']
+   self.assertNotIn('shared.jpg',original)
+   self.assertIn('60 notice',original)
+   self.assertIn('AC notice',original)
  def test_transient_cdn_reset_recovers_with_public_get(self):
   from unittest.mock import patch
   from test_oberon_brands import image
