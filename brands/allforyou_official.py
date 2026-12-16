@@ -14,7 +14,7 @@ from bs4 import BeautifulSoup
 from PIL import Image, UnidentifiedImageError
 
 SITE = 'https://www.hansungmall.net'
-CRAWLER_REVISION = '2026-11-09-allforyou-v1'
+CRAWLER_REVISION = '2026-12-16-allforyou-gallery-v2'
 POLICY = {'checked': '2026-11-09', 'source': 'https://marketplace.coupang.com/mba/listing',
           'route': 'WING 웹/엑셀', 'min_side': 500, 'max_bytes': 10000000,
           'formats': ('JPEG', 'PNG', 'WEBP'), 'max_aspect': 1.8,
@@ -217,19 +217,39 @@ def price(ctx, doc):
     return int(match[1].replace(',',''))
 
 
+def gallery_urls(doc, final):
+    """Read original URLs from the official product gallery, independent of CDN/path."""
+    primary=doc.select('.imgArea img.BigImage, .imgArea img.bigImage, .keyImg img')
+    originals=doc.select('.xans-product-mobileimage img, .xans-product-addimage img[data-large], .imgArea img[data-zoom-image]')
+    remaining=doc.select('.imgArea img, .xans-product-image img, .xans-product-addimage img')
+    urls=[]
+    for image in primary+originals+remaining:
+        if any(parent.get('id') in ('prdDetail','prdDetail2','prdReview','prdRelated','prdQnA') or re.search(r'(?:relation|recommend|recent|review|board)', ' '.join(parent.get('class') or []),re.I) for parent in image.parents if getattr(parent,'attrs',None)):
+            continue
+        label=' '.join(image.get('class') or [])+' '+str(image.get('alt') or '')
+        if re.search(r'icon|wishicon|관심상품',label,re.I):continue
+        candidates=[]
+        for key in ('data-large','data-zoom-image','ec-data-src','data-original','data-src','src'):
+            value=str(image.get(key) or '').strip()
+            if value and not value.startswith('data:'):candidates.append(value);break
+        srcset=image.get('data-srcset') or image.get('srcset') or ''
+        choices=[]
+        for part in srcset.split(','):
+            bits=part.strip().split()
+            if len(bits)==2 and re.fullmatch(r'[0-9.]+[wx]',bits[1]):choices.append((float(bits[1][:-1]),bits[0]))
+        if choices:candidates.insert(0,max(choices)[1])
+        for raw in candidates:
+            parsed=urlsplit(urljoin(final,raw))
+            if parsed.scheme not in ('https','http') or not parsed.hostname or parsed.username or parsed.password:continue
+            path=unquote(parsed.path)
+            if re.search(r'/web/upload/|/allforyou/(?:img|detail)/|(?:^|/)(?:icon|icons|banner|banners|skin)/|(?:icon|blank|loading|noimg|spacer)[_-]|\.svg$',path,re.I):continue
+            url=parsed._replace(scheme='https',fragment='').geturl()
+            if url not in urls:urls.append(url)
+    return urls
+
+
 def gallery(ctx, doc, final, cache):
-    urls = []
-    # HTML이 제공하는 실제 big 원본만 사용. small URL의 경로를 임의 변조하지 않는다.
-    for image in doc.select('.imgArea img'):
-        src = image.get('ec-data-src') or image.get('data-src') or image.get('src')
-        if not src:
-            continue
-        url = urljoin(final,src)
-        parsed = urlsplit(url)
-        if parsed.hostname not in ('hansungmall.net','www.hansungmall.net') or not re.match(r'/web/product/(?:big/|extra/big/)',parsed.path):
-            continue
-        if url not in urls:
-            urls.append(url)
+    urls=gallery_urls(doc,final)
     accepted, hashes = [], set()
     for url in urls:
         ctx.checkpoint()
@@ -250,8 +270,7 @@ def gallery(ctx, doc, final, cache):
         if len(accepted)==6:
             break
     if not accepted:
-        ctx.log('통과한 갤러리 사진 0장: 이미지 빈칸, 필수 상품정보 유지','WARNING')
-        return '', ''
+        raise CrawlError('공식 갤러리 이미지 미수집: 후보 '+str(len(urls))+'장 / 원본 접근·규격 검사 로그를 확인해주세요.')
     extras = accepted[1:] or accepted[:1]
     if len(accepted)==1:
         ctx.log('유효한 사진 1장만 있어 추가에도 재사용합니다.','WARNING')
