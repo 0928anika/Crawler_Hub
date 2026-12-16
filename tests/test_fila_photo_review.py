@@ -121,5 +121,17 @@ class FilaPhotoReviewTests(unittest.TestCase):
             result=subprocess.run([sys.executable,'-c',"import sys; sys.path.insert(0,'brands'); import fila_official; print(fila_official.REVISION)"],cwd=job.engine_root,capture_output=True,text=True)
             self.assertEqual(result.returncode,0,result.stderr);self.assertIn('photo-tls',result.stdout)
 
+    def test_previous_fila_failure_can_refresh_to_installed_image_fix(self):
+        with tempfile.TemporaryDirectory() as folder:
+            job=self.old_job(folder);old=job.engine_root;original=(old/'old-fila.py').read_bytes()
+            job.queue[0]['status']='FAILED'
+            job.prepare_rerun('retry-failed')
+            self.assertEqual(job.queue[0]['status'],'WAITING');self.assertNotEqual(job.engine_root,old)
+            self.assertEqual(job.crawler_hash,hashlib.sha256((ROOT/'brands/fila_official.py').read_bytes()).hexdigest())
+            self.assertIn('fila_images.py',job.engine_manifest);job.verify_engine()
+            result=subprocess.run([sys.executable,'-c',"import sys; sys.path.insert(0,'brands'); import fila_official; print(fila_official.REVISION)"],cwd=job.engine_root,capture_output=True,text=True)
+            self.assertEqual(result.returncode,0,result.stderr);self.assertIn('photo-tls',result.stdout)
+            self.assertEqual((old/'old-fila.py').read_bytes(),original)
+
 
 if __name__=='__main__':unittest.main()

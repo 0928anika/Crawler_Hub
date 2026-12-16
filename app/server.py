@@ -262,8 +262,9 @@ class Handler(BaseHTTPRequestHandler):
             if action=='photo-review':return self.send(photo_exclusion.save(job,data))
             if action in ('continue','retry-failed'):
                 with LOCK:
-                    check_start(job_resources(job),exclude_id=job.id)
-                    job.prepare_rerun(action)
+                    current=get_brand(job.brand['id'])
+                    check_start(current['execution_resources'],exclude_id=job.id)
+                    job.prepare_rerun(action,brand=current)
                     launch_job(job)
             elif action=='pause' and job.state=='running':
                 job.control.write_text('pause',encoding='utf-8');job.state='pausing';job.checkpoint()
