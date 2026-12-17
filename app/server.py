@@ -26,12 +26,14 @@ import uuid
 from local_paths import open_local_path
 from urllib.parse import parse_qsl
 import remote_access
+import self_update
 
 TOKEN=secrets.token_urlsafe(32)
 REMOTE=None  # remote_access.RemoteAccess when started with --remote
 PUBLIC_FILES={'/icon-192.png':'image/png','/icon-512.png':'image/png'}
 JOBS={}
 LOCK=threading.RLock()
+RESTART={'requested':False,'server':None}
 
 def active_jobs():
     result=[]
@@ -69,6 +71,21 @@ def launch_job(job):
     try:job.thread.start()
     except Exception:
         job.state='error';job.checkpoint();raise
+
+
+def request_restart():
+    if not self_update.restart_supported():
+        raise ValueError('이 방식으로 켠 허브는 자동 재시작을 지원하지 않습니다. 허브 창을 닫고 다시 실행해주세요. (업데이트 BAT로 한 번 다시 켜면 다음부터 버튼으로 재시작됩니다)')
+    with LOCK:
+        running=active_jobs()
+        if running:raise ValueError('진행 중인 작업이 있어 재시작할 수 없습니다: '+', '.join(j['name'] for j in running[:3])+' · 끝나거나 일시정지·중지한 뒤 다시 눌러주세요. (크롤러 업데이트는 이미 적용됐어요)')
+        if any(run.get('state')=='running' for run in ai_mapping.RUNS.values() if isinstance(run,dict)):
+            raise ValueError('AI 색상 매핑이 진행 중입니다. 끝난 뒤 재시작해주세요.')
+        server=RESTART.get('server')
+        if server is None:raise ValueError('서버 재시작 준비가 안 됐습니다. 허브 창을 닫고 다시 실행해주세요.')
+        RESTART['requested']=True
+    threading.Timer(0.4,server.shutdown).start()
+    return {'ok':True,'restarting':True}
 
 
 def job_for(jid):
@@ -292,6 +309,12 @@ class Handler(BaseHTTPRequestHandler):
             if self.path=='/api/admin/save':return self.send(admin.save_brand(data))
             if self.path=='/api/admin/notes':return self.send(admin.save_notes(data))
             if self.path=='/api/settings':return self.send(save_settings(data))
+            if self.path=='/api/hub/update':
+                if not self.is_local():raise ValueError('업데이트는 PC에서만 할 수 있습니다.')
+                return self.send(self_update.update(HOME,active_jobs()))
+            if self.path=='/api/hub/restart':
+                if not self.is_local():raise ValueError('재시작은 PC에서만 할 수 있습니다.')
+                return self.send(request_restart())
             if self.path=='/api/ai-mapping/settings':
                 if not self.is_local():raise ValueError('AI 설정(API 키)은 PC에서만 바꿀 수 있습니다.')
                 return self.send(ai_mapping.save_settings(data))
@@ -399,6 +422,7 @@ def main():
         print('='*60,flush=True)
         print('',flush=True)
     if not args.no_browser:webbrowser.open(url)
+    RESTART['server']=server
     try:server.serve_forever()
     except KeyboardInterrupt:pass
     finally:
@@ -408,5 +432,8 @@ def main():
             thread=getattr(job,'thread',None)
             if thread and thread.is_alive():thread.join(timeout=5)
         server.server_close()
+    if RESTART['requested']:
+        print('업데이트 적용을 위해 허브를 다시 켭니다...',flush=True)
+        sys.exit(self_update.RESTART_CODE)
 
 if __name__=='__main__':main()

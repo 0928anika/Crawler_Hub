@@ -78,7 +78,8 @@ def sha256(data):
     return hashlib.sha256(data).hexdigest()
 
 
-def update(target, branch, repo=REPO, fetch=download):
+def update(target, branch, repo=REPO, fetch=download, changed_paths=None):
+    """changed_paths(list)를 주면 바뀐·옮긴 파일의 상대경로를 채움(허브 화면 [업데이트] 버튼용)."""
     target = Path(target).resolve()
     if not (target / 'app' / 'bootstrap.py').is_file():
         raise ValueError('Crawler Hub 폴더가 아닙니다(app\\bootstrap.py 없음): ' + str(target))
@@ -103,6 +104,8 @@ def update(target, branch, repo=REPO, fetch=download):
                 tmp.write_bytes(data)
                 tmp.replace(dest)
                 changed += 1
+                if changed_paths is not None:
+                    changed_paths.append(relative.as_posix())
             removed_list = 'tools/removed_files.txt'
             removed = package.read(next(i for i, r in members if r.as_posix() == removed_list)).decode('utf-8-sig') \
                 if removed_list in names else ''
@@ -121,6 +124,8 @@ def update(target, branch, repo=REPO, fetch=download):
             dest.parent.mkdir(parents=True, exist_ok=True)
             shutil.move(str(src), str(dest))
             moved += 1
+            if changed_paths is not None:
+                changed_paths.append(rel.as_posix())
     return changed, moved
 
 
