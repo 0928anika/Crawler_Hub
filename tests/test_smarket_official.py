@@ -62,7 +62,7 @@ class Smarket(unittest.TestCase):
                 size = (910, 436)
             elif '/data/editor/' in url:
                 size = (900, 9000)
-            elif '/data/goods/' in url:
+            elif '/data/goods/' in url or '/image/detail/' in url:
                 size = (600, 600)
             else:
                 return dict(status='inaccessible', data=None, reasons=['404'], url=url, final_url=url, warnings=[])
@@ -125,6 +125,26 @@ class Smarket(unittest.TestCase):
         rows2, error2, _, _ = self.run_crawl('https://www.smarket.co.kr/goods/goods_view.php?goodsNo=9079')
         self.assertIsNone(error2)
         self.assertEqual(rows2[0]['품번'], 'KI5248')
+
+    def test_new_storage_gallery_gives_main_image(self):
+        # 2026-12 신규 등록 상품(H2608=9191 등)은 갤러리가 godomall-storage …/goods/{no}/image/detail/ 에 있음
+        rows, error, _, _ = self.run_crawl('H2608')
+        self.assertIsNone(error)
+        row = next(r for r in rows if '9191' in r['상품 링크'])
+        self.assertEqual(row['품번'], 'H2608')
+        self.assertEqual(row['대표이미지'], 'https://godomall-storage.cdn-nhncommerce.com/07e8381b4d30b779284b473a90f5cd92/goods/9191/image/detail/9191_detail_025.jpg')
+        self.assertEqual(row['추가이미지'].split(','), [row['대표이미지']] * 5)
+        self.assertIn('904e7e1c77b29bb78b9ef10587f9269b_090828.jpg', row['상세페이지 HTML'])
+
+    def test_gallery_photo_only_this_product(self):
+        g = m.gallery_photo
+        self.assertEqual(g('https://godomall-storage.cdn-nhncommerce.com/h/goods/9191/image/detail/thumb/9191_detail_025.jpg', '9191'),
+                         'https://godomall-storage.cdn-nhncommerce.com/h/goods/9191/image/detail/9191_detail_025.jpg')
+        self.assertEqual(g('https://godomall-storage.cdn-nhncommerce.com/h/goods/9191/image/magnify/9191_magnify_098.jpg', '9191'), '')
+        self.assertEqual(g('https://godomall-storage.cdn-nhncommerce.com/h/goods/9190/image/detail/9190_detail_047.jpg', '9191'), '')
+        self.assertEqual(g('https://cdn-saas-web-116-30.cdn-nhncommerce.com/s/data/goods/25/05/22/7855/t50_7855_detail_036.jpg', '7855'),
+                         'https://cdn-saas-web-116-30.cdn-nhncommerce.com/s/data/goods/25/05/22/7855/7855_detail_036.jpg')
+        self.assertEqual(g('https://cdn-saas-web-116-30.cdn-nhncommerce.com/s/data/goods/26/01/05/8564/8564_main_071.png', '7855'), '')
 
     def test_helpers(self):
         self.assertEqual([m.size_label(s) for s in ('230\n[품절]', 'FF', '1', ' 245 ')], ['230', 'FREE', '1', '245'])
