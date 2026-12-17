@@ -26,8 +26,12 @@ def jpeg(image):
 
 
 def gallery_shot(seed):
+    # 갤러리 사진마다 구도가 다름(같은 사진 반복이 아님): 상품 위치·크기를 seed로 바꿈
     image = Image.new('RGB', (800, 949), (240, 240, 240))
-    ImageDraw.Draw(image).rectangle((150, 120, 650, 880), fill=(seed * 40 % 255, 90, 60))
+    draw = ImageDraw.Draw(image)
+    dx, dy = seed % 7 * 25, seed % 5 * 30
+    draw.rectangle((100 + dx, 100 + dy, 520 + dx, 700 + dy), fill=(seed * 40 % 255, 90, 60))
+    draw.ellipse((40 + seed % 11 * 40, 760 - seed % 3 * 200, 200 + seed % 11 * 40, 900 - seed % 3 * 200), fill=(20, 20, 20))
     return jpeg(image)
 
 
@@ -84,10 +88,18 @@ class Ctx:
         path.write_bytes(data)
         return path
 
-    def emit_local_image(self, record, colors, image_path, mapped_color=None, mapping_evidence='', shared_detail_html=''):
+    def emit_unmapped(self, record, colors, image_url, shared_detail_html='', *, mapped_color=None, mapping_evidence='', review_required=True):
         if mapped_color is not None:
             assert mapped_color in colors and mapping_evidence
-        self.rows.append(dict(record=record, colors=colors, path=Path(image_path), mapped=mapped_color, evidence=mapping_evidence, detail=shared_detail_html))
+        assert image_url.startswith('https://wsrv.nl/?url=') and len(image_url) <= 200
+        self.rows.append(dict(record=record, colors=colors, url=image_url, mapped=mapped_color, evidence=mapping_evidence,
+                              detail=shared_detail_html, review=review_required))
+
+
+def crop_box(url):
+    from urllib.parse import parse_qs, urlsplit
+    q = parse_qs(urlsplit(url).query, keep_blank_values=True)
+    return {k: v[0] for k, v in q.items()}
 
 
 class CrocodileCropTest(unittest.TestCase):
@@ -118,8 +130,11 @@ class CrocodileCropTest(unittest.TestCase):
         self.assertEqual(len(detail), 2)
         for r in detail:
             self.assertTrue(r['record']['크롭 좌표'])
-            with Image.open(r['path']) as im:
-                self.assertGreaterEqual(min(im.size), 500)
+            q = crop_box(r['url'])
+            self.assertGreaterEqual(min(int(q['cw']), int(q['ch'])), 500)
+            self.assertEqual((q['w'], q['h'], q['fit'], q['cbg']), ('1000', '1000', 'contain', 'fff'))
+            self.assertIn('precrop', q)
+        self.assertTrue(all(r['review'] is False for r in ctx.rows))
         self.assertFalse(any(r['record']['크롭 원본 이미지'].endswith('size.jpg') for r in ctx.rows))
         self.assertTrue(any('사이즈표' in m for m in ctx.logs))
         record = ctx.rows[0]['record']
@@ -161,12 +176,13 @@ class CrocodileCropTest(unittest.TestCase):
         for x in (250, 262, 276, 288, 680, 692, 704, 716, 736, 748):
             draw.rectangle((x, 762, x + 9, 782), fill=(30, 30, 30))
         ctx, tiles = Ctx('X', self.tmp.name), []
-        cuts = c.cuts_from(ctx, 'd_02.jpg', image, set(), tiles, split=True)
+        cuts = c.cuts_from(ctx, 'https://dfamall1.openhost.cafe24.com/product_images/d_02.jpg', image, {}, tiles, split=True)
         self.assertEqual(len(cuts), 2)
         self.assertEqual(sorted(key for _, _, key, _ in cuts), [0, 1])  # 컷마다 바로 아래 자기 색상명
-        for path, box, _, _ in cuts:
-            with Image.open(path) as im:
-                self.assertEqual(im.size, (500, 500))
+        for url, box, _, pads in cuts:
+            q = crop_box(url)  # 주변 흰 배경으로 500px까지 넓힌 크롭 → 1000px 정사각 URL
+            self.assertEqual((int(q['cw']), int(q['ch']), q['w']), (box[2] - box[0], box[3] - box[1], '1000'))
+            self.assertGreaterEqual(min(box[2] - box[0], box[3] - box[1]), 500)
         self.assertLess(cuts[0][1][2], 556)  # 왼쪽 컷이 오른쪽 상품을 침범하지 않음
         self.assertGreater(cuts[1][1][0], 452)
 
@@ -174,6 +190,27 @@ class CrocodileCropTest(unittest.TestCase):
         ctx = self.run_crawl(selected=('main_image', 'additional_images'))
         self.assertTrue([r for r in ctx.rows if '/product_images/' in r['record']['크롭 원본 이미지']])
         self.assertNotIn('detail_page', ctx.rows[0]['record'])
+
+    def test_auto_selection_capped_at_five_per_color(self):
+        # 단일 색상 페이지 갤러리 7장 → 모두 같은 색 근거가 있지만 자동 선택은 5장까지, 나머지 2장은 미선택 후보
+        self.saved.setdefault('gallery_groups', c.gallery_groups)
+        c.gallery_groups = lambda ctx, doc, final, no: [['https://dawnfieldmall.com/web/product/big/g%d.jpg' % i] for i in range(7)]
+        ctx = self.run_crawl()
+        gallery = [r for r in ctx.rows if '/web/product/' in r['record']['크롭 원본 이미지']]
+        self.assertEqual(len(gallery), 7)
+        self.assertEqual([r['mapped'] is not None for r in gallery], [True] * 5 + [False] * 2)
+        self.assertTrue(any('최대 5장' in m for m in ctx.logs))
+
+    def test_near_duplicate_cut_dropped(self):
+        image = Image.open(io.BytesIO(gallery_shot(3))).convert('RGB')
+        seen = {}
+        ctx = Ctx('X', self.tmp.name)
+        first = c.cut_url(ctx, 'https://dawnfieldmall.com/web/product/big/a.jpg', image, None, seen)
+        resized = image.resize((760, 902))
+        second = c.cut_url(ctx, 'https://dfamall1.openhost.cafe24.com/product_images/b.jpg', resized, None, seen)
+        self.assertTrue(first)
+        self.assertIsNone(second)
+        self.assertTrue(any('거의 같은' in m for m in ctx.logs))
 
     def test_images_required(self):
         with self.assertRaises(c.CrawlError):

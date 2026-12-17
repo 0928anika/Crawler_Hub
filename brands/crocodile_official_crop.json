@@ -6,7 +6,7 @@
   "script": "crocodile_official_crop.py",
   "execution_level": 1,
   "mapping_mode": "manual",
-  "image_mode": "local",
+  "image_mode": "url",
   "output_headers": [
     "품번",
     "상품명",
@@ -87,7 +87,7 @@
     ],
     "validation_note": "입력 형식 검사이며 실제 상품 존재 확인은 실행 시 수행"
   },
-  "notes": "crocodile_official(던필드몰 URL 버전) 조회·옵션·가격·상세 로직 + 패션플러스 크롭필요건 분할/OCR 엔진. 2026-11-27 실조회: CDAACJP3202(8686) 갤러리 5장 모두 카키, 다크그레이는 상세 d_02 COLOR VIEW(333x350 두 장 나란히 + 아래 색상명)와 d_04(앞/뒤 700x728)에만 있음. CDAACTP3703(8672) 5색 중 갤러리는 1색. 상세 이미지는 dfamall1.openhost.cafe24.com.",
+  "notes": "crocodile_official(던필드몰 URL 버전) 조회·옵션·가격·상세 로직 + 패션플러스 크롭필요건 분할/OCR 엔진. 2026-11-27 실조회: CDAACJP3202(8686) 갤러리 5장 모두 카키, 다크그레이는 상세 d_02 COLOR VIEW(333x350 두 장 나란히 + 아래 색상명)와 d_04(앞/뒤 700x728)에만 있음. CDAACTP3703(8672) 5색 중 갤러리는 1색. 상세 이미지는 dfamall1.openhost.cafe24.com. 2026-12-17: 로컬 JPEG 저장 → 원본 이미지 크롭 URL(wsrv, 흰 배경 1000px 정사각, WING URL 200자 이내)로 변경. 거의 같은 컷은 1장만, 색상별 자동 선택은 최대 5장.",
   "additional_image_count": 5,
   "interface": "portal_v1",
   "fields": {
@@ -185,5 +185,6 @@
     "크롭 좌표": null,
     "흰 여백 보충": null
   },
-  "code_hash": "ee6700ec70062393ad3dde4d0e13bc9085af9c9a5132375cc0e9ffeeb8fd38e7"
+  "additional_only_from_first": true,
+  "code_hash": "7bd58ff459a8ed5952879220b12965cee6e273f9b26f58f78206458aa2095b03"
 }

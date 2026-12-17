@@ -1,5 +1,5 @@
 PORTAL_API_VERSION = 1
-"""크로커다일 크롭 (던필드몰) — 갤러리 + 상세 통이미지 개별 컷 크롭, 로컬 JPEG 색상 매핑
+"""크로커다일 크롭 (던필드몰) — 갤러리 + 상세 통이미지 개별 컷 크롭, URL 크롭(wsrv) 색상 매핑
 
 - 던필드몰 크로커다일은 갤러리(대표+추가 5장)가 대표 색상 1~2개 사진뿐이고 나머지 색상은 상세 통이미지
   (COLOR VIEW·색상별 앞/뒤 컷) 안에만 있다(2026-11-27 실조회 CDAACJP3202=8686, CDAACTP3703=8672).
@@ -9,7 +9,9 @@ PORTAL_API_VERSION = 1
 - 사전 매핑: 색상 옵션 1개 페이지의 갤러리, 공식 link_image, 사진에 붙은 색상명 글자 OCR(Windows 기본 OCR)이
   공식 색상 하나와만 일치할 때. 나머지는 사용자가 색상 매핑하기에서 분류.
 """
-REVISION = '2026-12-03-crocodile-crop-2'
+REVISION = '2026-12-17-crocodile-crop-3-url'
+# 2026-12-17: develop의 레드페이스·웨스트우드 방식처럼 로컬 JPEG 저장 대신 원본 이미지의 크롭 URL(흰 배경 1000px 정사각)을 결과로 낸다.
+#             거의 같은 컷(갤러리와 상세에 같은 사진)은 1장만, 색상별 자동 선택(사전 매핑)은 최대 5장.
 CONFIG = {'site': 'https://dawnfieldmall.com',
  'hosts': ('dawnfieldmall.com', 'www.dawnfieldmall.com'),
  'brand': '크로커다일',
@@ -37,6 +39,7 @@ from urllib.request import Request, build_opener
 from bs4 import BeautifulSoup
 from PIL import Image, ImageChops, ImageOps, UnidentifiedImageError
 from crawler_rules import check_public_image, validate_gallery_image, gallery_slots
+from local_images import candidate_jpeg, crop_url, wing_image_url_allowed
 from detail_store import excel_detail
 from regular_price import amount, collect_regular_price, merge_regular_prices
 
@@ -1100,27 +1103,59 @@ def ocr_tiles(ctx, tiles, work):
     return texts
 
 
-def save_cut(ctx, image, box, seen, pad=None):
+MAX_AUTO_PER_COLOR = 5   # 색상별로 자동 선택(사전 매핑)되는 컷 최대 수. 나머지는 후보로만 남음.
+
+
+def fingerprint(piece):
+    """거의 같은 사진 판별용: 밝기 차이 해시(64비트) + 평균 색."""
+    small = piece.convert('L').resize((9, 8), Image.Resampling.LANCZOS)
+    px = [small.getpixel((x, y)) for y in range(8) for x in range(9)]
+    bits = 0
+    for y in range(8):
+        for x in range(8):
+            bits = (bits << 1) | (px[y * 9 + x] > px[y * 9 + x + 1])
+    tone = piece.convert('RGB').resize((1, 1), Image.Resampling.BOX).getpixel((0, 0))
+    return bits, tone
+
+
+def near_duplicate(mark, marks):
+    bits, tone = mark
+    return any(bin(bits ^ b).count('1') <= 5 and max(abs(x - y) for x, y in zip(tone, t)) < 14 for b, t in marks)
+
+
+def cut_url(ctx, url, image, box, seen, pad=None):
+    """원본 이미지 URL + 크롭 좌표 → 흰 배경 1000px 정사각 크롭 URL. 규격 미달·중복·거의 같은 컷은 None."""
+    ctx.checkpoint()
+    try:
+        result = crop_url(url, list(box) if box else None, square=1000, source_format=image.info.get('source_format'))
+    except ValueError as exc:
+        ctx.log('크롭 URL 생성 불가로 제외: ' + str(exc), 'INFO')
+        return None
+    if not wing_image_url_allowed(result, ctx.log):
+        return None
+    piece = image.crop(tuple(box)) if box else image.copy()
     try:
         if pad:
             color, (pl, pt, pr, pb) = pad
-            piece = image.crop(tuple(box))
             canvas = Image.new('RGB', (piece.width + pl + pr, piece.height + pt + pb), color)
             canvas.paste(piece, (pl, pt))
             piece.close()
-            try:
-                path = ctx.save_image(canvas)
-            finally:
-                canvas.close()
-        else:
-            path = ctx.save_image(image, crop=box)
-    except ValueError as exc:
-        ctx.log('저장 규격 미달로 제외: ' + str(exc), 'INFO')
+            piece = canvas
+        try:
+            digest = hashlib.sha256(candidate_jpeg(piece)).digest()
+        except ValueError as exc:
+            ctx.log('이미지 규격 미달로 제외: ' + str(exc), 'INFO')
+            return None
+        mark = fingerprint(piece)
+    finally:
+        piece.close()
+    marks = seen.setdefault('marks', [])
+    if digest in seen or near_duplicate(mark, marks):
+        ctx.log('같은(거의 같은) 컷이 이미 있어 제외: ' + url + (' ' + json.dumps(list(box)) if box else ''), 'INFO')
         return None
-    if path.name in seen:
-        return None
-    seen.add(path.name)
-    return path
+    seen[digest] = True
+    marks.append(mark)
+    return result
 
 
 def cuts_from(ctx, url, image, seen, tiles=None, split=False):
@@ -1133,8 +1168,8 @@ def cuts_from(ctx, url, image, seen, tiles=None, split=False):
     photos = [(box, key, pad) for box, key, pad in photos]
     if len(photos) < 2:
         if whole_ok:
-            path = save_cut(ctx, image, None, seen)
-            return [(path, None, None, None)] if path else []
+            image_url = cut_url(ctx, url, image, None, seen)
+            return [(image_url, None, None, None)] if image_url else []
         if split and not photos:
             ctx.log('여백 경계로 안전하게 나눌 수 있는 개별 컷이 없어 제외: ' + url, 'INFO')
         if not photos:
@@ -1148,9 +1183,9 @@ def cuts_from(ctx, url, image, seen, tiles=None, split=False):
     out = []
     for box, key, pad in photos:
         ctx.checkpoint()
-        path = save_cut(ctx, image, list(box), seen, pad)
-        if path:
-            out.append((path, list(box), keys.get(key), pad[1] if pad else None))
+        image_url = cut_url(ctx, url, image, list(box), seen, pad)
+        if image_url:
+            out.append((image_url, list(box), keys.get(key), pad[1] if pad else None))
     return out
 
 
@@ -1280,6 +1315,7 @@ def load_image(ctx, url, cache, fetched):
                 else:
                     opened.load()
                     image = ImageOps.exif_transpose(opened).convert('RGB')
+                    image.info['source_format'] = opened.format
         except (OSError, ValueError) as exc:
             ctx.log('이미지 해독 실패로 제외(' + str(exc)[:60] + '): ' + url, 'INFO')
     fetched.pop((url, MAX_IMAGE), None)  # 원본 바이트는 컷 저장 뒤 필요 없음(메모리)
@@ -1441,22 +1477,22 @@ def crawl(ctx):
                 continue
             add(url, True)
 
-        images, seen, pending, tiles = {}, set(), [], []
-        work = Path(ctx.output_dir) / '_crocodile_crop_ocr' / str(ctx.task_id)
+        images, seen, pending, tiles = {}, {}, [], []
         for n, (url, split, mapped, evidence) in enumerate(sources, 1):
             ctx.checkpoint()
-            ctx.stage('이미지 ' + str(n) + '/' + str(len(sources)) + ' 다운로드·컷 저장')
+            ctx.stage('이미지 ' + str(n) + '/' + str(len(sources)) + ' 다운로드·컷 URL 생성')
             image = load_image(ctx, url, images, cache)
             if image is None:
                 continue
-            for path, box, key, pads in cuts_from(ctx, url, image, seen, tiles if split else None, split=split):
-                pending.append([path, mapped, evidence, url, box, key, pads])
+            for image_url, box, key, pads in cuts_from(ctx, url, image, seen, tiles if split else None, split=split):
+                pending.append([image_url, mapped, evidence, url, box, key, pads])
             release(images, image)
         if not pending:
             raise CrawlError('규격(양변 500px·비율 1.8 이하)을 통과한 개별 상품 컷이 없습니다.')
         if tiles:
             ctx.stage('색상명 글자 OCR (' + str(len(tiles)) + '개, 1회 실행)')
-            texts = ocr_tiles(ctx, [t for t, _, _ in tiles], work)
+            with tempfile.TemporaryDirectory(prefix='crocodile-ocr-') as work:
+                texts = ocr_tiles(ctx, [t for t, _, _ in tiles], work)
             decided = {}
             for key, (tile, source, ybox) in enumerate(tiles):
                 tile.close()
@@ -1471,16 +1507,32 @@ def crawl(ctx):
             for entry in pending:
                 if entry[1] is None and entry[5] in decided:
                     entry[1], entry[2] = decided[entry[5]]
-        for path, mapped, evidence, source, box, _, pads in pending:
+        # 색상별 자동 선택은 최대 MAX_AUTO_PER_COLOR장(공식 연결 → 단일색상 갤러리 → 상세 OCR 순). 나머지는 미선택 후보로만 전달.
+        per_color, trimmed = {}, 0
+        for entry in pending:
+            if entry[1] is None:
+                continue
+            key = (entry[1]['color_name'], entry[1]['color_code'])
+            per_color[key] = per_color.get(key, 0) + 1
+            if per_color[key] > MAX_AUTO_PER_COLOR:
+                entry[1], entry[2] = None, ''
+                trimmed += 1
+        if trimmed:
+            ctx.log('색상별 자동 선택을 최대 ' + str(MAX_AUTO_PER_COLOR) + '장으로 제한: ' + str(trimmed) + '장은 미선택 후보로 전달', 'INFO')
+        for image_url, mapped, evidence, source, box, _, pads in pending:
             ctx.checkpoint()
             row = dict(common)
             row['크롭 원본 이미지'] = source
             row['크롭 좌표'] = json.dumps(box) if box else ''
-            row['흰 여백 보충'] = ('왼 %d·위 %d·오른 %d·아래 %dpx (원본 배경 흰색, 상품 화소 그대로)' % pads) if pads else ''
-            row['OCR 근거'] = evidence
-            ctx.emit_local_image(row, palette, path, mapped_color=mapped, mapping_evidence=evidence, shared_detail_html=shared)
-        emitted.add('local')
-        ctx.log(base + ': 개별 컷 ' + str(len(pending)) + '장 전달 (사전 매핑 ' + str(sum(1 for p in pending if p[1])) +
+            row['흰 여백 보충'] = '흰 배경 1000px 정사각으로 맞춤(원본 화소 그대로)' if pads else ''
+            row['OCR 근거'] = evidence if evidence.startswith('Windows OCR') else ''
+            ctx.emit_unmapped(row, palette, image_url, mapped_color=mapped, mapping_evidence=evidence, review_required=False,
+                              shared_detail_html=shared)
+        emitted.add('url')
+        sources_count = {}
+        for p in pending:
+            sources_count['상세' if p[4] else '갤러리/통째'] = sources_count.get('상세' if p[4] else '갤러리/통째', 0) + 1
+        ctx.log(base + ': 개별 컷 ' + str(len(pending)) + '장 전달 (' + ', '.join(k + ' ' + str(v) + '장' for k, v in sources_count.items()) + ', 사전 매핑 ' + str(sum(1 for p in pending if p[1])) +
                 '장, 색상 ' + str(len(palette)) + '개). 색상 매핑하기에서 분류하세요.', 'SUCCESS')
         finish_failures(ctx, failures, emitted, raw)
     except Exception as exc:
