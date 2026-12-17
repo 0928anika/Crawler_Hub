@@ -8,12 +8,13 @@ PORTAL_API_VERSION = 1
 - 사이즈: select[name=optionSnoInput] 표시값('[품절]' 표기 제거, 품절 포함).
 - 가격: hidden set_goods_price(판매가) / set_goods_fixedPrice(정가).
 - 사진: .slider_goods_nav 썸네일 t50_{no}_detail_*.jpg → 원본 {no}_detail_*.jpg(600x600). 색상당 1~6장.
+  최근 등록 상품(9185~ 등)은 godomall-storage…/goods/{no}/image/detail/(thumb/){no}_detail_*.jpg 형식 — 같이 인정.
 - 상세(#detail .txt-manual): 맨 위 공통 배너(data/detail/product_top_*, editor/goods/common-content 이벤트)와
   esmplus sretail/info 공통 가이드는 제외, 상품별 에디터 이미지(data/editor/goods/…, esmplus sretail/SMARKET/…)는 유지.
   상품별 영역에 섞인 가로형 이벤트 배너(예 아디다스 사은품 910x436)는 가로세로비로 제외.
   + '상품필수 정보'(.datail_table th/td 2쌍씩) → 2열 고시표(쇼핑몰 A/S·고객센터 행 제외).
 """
-REVISION = '2026-12-17-smarket-1'
+REVISION = '2026-12-17-smarket-2'
 
 import html
 import re
@@ -144,12 +145,31 @@ def category_of(doc):
     return ' > '.join(trail)
 
 
-def gallery_urls(doc, final):
+def gallery_photo(url, number):
+    """이 상품번호의 갤러리 원본만. 썸네일 주소는 원본(600x600)으로 바꿈.
+    - 예전 상품: cdn-saas-…/data/goods/25/05/22/7855/t50_7855_detail_036.jpg
+    - 최근 상품(2026-12~): godomall-storage…/goods/9191/image/detail/thumb/9191_detail_025.jpg"""
+    parts = urlsplit(url)
+    host, path = parts.hostname or '', parts.path
+    if parts.scheme != 'https':
+        return ''
+    if CDN.match(host) and '/data/goods/' in path:
+        path = path.replace('/t50_', '/')
+        ok = re.search(r'/' + re.escape(number) + r'/' + re.escape(number) + r'_(?:detail|main|list)_[^/]+$', path)
+    elif host == 'godomall-storage.cdn-nhncommerce.com':
+        path = path.replace('/image/detail/thumb/', '/image/detail/')
+        ok = re.search(r'/goods/' + re.escape(number) + r'/image/detail/' + re.escape(number) + r'_detail_[^/]+$', path)
+    else:
+        return ''
+    return 'https://' + host + path if ok else ''
+
+
+def gallery_urls(doc, final, number):
     urls = []
-    for img in doc.select('.item_photo_info_sec .slider_goods_nav img, .item_photo_info_sec .img_photo_big img'):
+    for img in doc.select('.item_photo_info_sec .img_photo_big img, .item_photo_info_sec .slider_goods_nav img'):
         raw = img.get('data-src') or img.get('src') or ''
-        url = urljoin(final, raw).replace('/t50_', '/')
-        if CDN.match(urlsplit(url).hostname or '') and '/data/goods/' in url and url not in urls:
+        url = gallery_photo(urljoin(final, raw), number)
+        if url and url not in urls:
             urls.append(url)
     return urls
 
@@ -284,7 +304,11 @@ def crawl(ctx):
     emitted, failures = set(), []
     for number in numbers:
         ctx.checkpoint()
-        source, final = fetch(ctx, view_url(number))
+        try:
+            source, final = fetch(ctx, view_url(number))
+        except (ValueError, OSError) as exc:
+            failures.append(number + ' / 상품 페이지 조회 실패: ' + str(exc))
+            continue
         doc = BeautifulSoup(source, 'html.parser')
         info = info_fields(doc)
         style = info.get('자체상품코드', '').strip().upper()
@@ -321,7 +345,7 @@ def crawl(ctx):
             if ctx.enabled('detail_page'):
                 record['detail_page'] = detail_body(ctx, doc, final)
             if ctx.enabled('main_image') or ctx.enabled('additional_images'):
-                main, extras, warning = color_gallery(ctx, gallery_urls(doc, final), '색상별 독립 상품 페이지의 공식 갤러리: ' + style + ' ' + color)
+                main, extras, warning = color_gallery(ctx, gallery_urls(doc, final, number), '색상별 독립 상품 페이지의 공식 갤러리: ' + style + ' ' + color)
                 if warning:
                     ctx.log(warning, 'WARNING')
                 if ctx.enabled('main_image'):
