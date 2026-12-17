@@ -1,0 +1,122 @@
+"""파사디(psdg-passardi.com, 고도몰) 오프라인 검사 — 2026-12-17 실사이트에서 저장한 검색·상세 HTML(base64 이미지는 축약)."""
+import io
+import json
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+from PIL import Image, ImageDraw
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path[:0] = [str(ROOT / 'app'), str(ROOT / 'brands')]
+from crawler_sdk import CrawlContext  # noqa: E402
+import passardi_official as m  # noqa: E402
+
+FIX = ROOT / 'tests' / 'fixtures' / 'passardi'
+SITE = 'https://www.psdg-passardi.com'
+GODO = 'https://godomall-storage.cdn-nhncommerce.com/b56ef62b5fcee1ff643f57447fe839dc/goods/'
+EDITOR = 'https://cdn-saas-web-219-28.cdn-nhncommerce.com/passardi94_godomall_com/data/editor/goods/261123/'
+
+
+def png(seed, size):
+    im = Image.new('RGB', size, 'white')
+    ImageDraw.Draw(im).rectangle((size[0] // 5, size[1] // 6, size[0] * 4 // 5, size[1] * 5 // 6), fill=((seed * 53) % 255, (seed * 97) % 255, 40))
+    buf = io.BytesIO(); im.save(buf, 'PNG'); return buf.getvalue()
+
+
+IMAGES = {
+    GODO + '1000002040/image/magnify/1000002040_magnify_058.png': png(1, (600, 600)),
+    GODO + '1000002041/image/magnify/1000002041_magnify_047.png': png(2, (600, 600)),
+    EDITOR + '82a8f786d7d71cd4e39eb0eb650865bf_175725.png': png(3, (860, 860)),
+    EDITOR + '42f5d04bfeb6e824f3335902481749c0_175725.png': png(4, (860, 860)),
+    EDITOR + '1335d518093bff3533fd2556f3639447_175726.png': png(5, (860, 860)),
+    EDITOR + '5ddf1d2d14d12aba9f02d54029640dfd_175922.png': png(6, (860, 860)),
+    EDITOR + '27f9acca96fd15f71ccfebc0e8c03fb7_175922.png': png(7, (860, 860)),
+    EDITOR + 'f7a8ae9a05f693ead1d63ba38eacbf48_175922.png': png(8, (860, 860)),
+}
+
+
+class Passardi(unittest.TestCase):
+    def run_crawl(self, code, pages=None):
+        pages = pages or {'1000002040': 'p40', '1000002041': 'p41'}
+        fetched = []
+
+        def fetch(ctx, url, hosts, **kw):
+            fetched.append(url)
+            if '/goods/goods_search.php' in url:
+                body = (FIX / 'search.html').read_bytes()
+            else:
+                no = url.split('goodsNo=')[-1]
+                if no not in pages:
+                    raise m.CrawlError('HTTP 404: ' + url)
+                body = (FIX / (pages[no] + '.html')).read_bytes()
+            return body, url, 'text/html; charset=utf-8'
+
+        def check(url, **kw):
+            if url in IMAGES:
+                with Image.open(io.BytesIO(IMAGES[url])) as im:
+                    w, h, f = im.width, im.height, im.format
+                return dict(status='accessible', data=IMAGES[url], reasons=[], url=url, final_url=url, warnings=[], width=w, height=h, format=f)
+            return dict(status='inaccessible', data=None, reasons=['404'], url=url, final_url=url, warnings=[])
+        m.fetch, m.check_public_image = fetch, check
+        meta = json.loads((ROOT / 'brands' / 'passardi_official.json').read_text(encoding='utf-8'))
+        events, error = [], None
+        selected = ['size', 'price', 'regular_price', 'category', 'main_image', 'additional_images', 'detail_page']
+        with tempfile.TemporaryDirectory() as folder:
+            ctx = CrawlContext('unused', Path(folder) / 'r.xlsx', 0, selected, meta['output_headers'], lambda: None,
+                               lambda kind, **data: events.append((kind, data)), input_item={'품번': code},
+                               mapping_mode=meta['mapping_mode'], image_mode=meta['image_mode'])
+            try:
+                m.crawl(ctx)
+                ctx.finish()
+            except Exception as exc:  # noqa: BLE001
+                error = exc
+        heads = [d['row'] for k, d in events if k == 'row' and d.get('header')]
+        rows = [dict(dict(zip(heads[-1], d['row'])), _unmapped=d.get('unmapped')) for k, d in events if k == 'row' and not d.get('header')]
+        logs = [d.get('message', '') for k, d in events if k == 'log']
+        return rows, [d['message'] for k, d in events if k == 'item_failure'], error, fetched, logs
+
+    def test_code_collects_colour_pages_automatically(self):
+        rows, failures, error, fetched, logs = self.run_crawl('P26WSL553M')
+        self.assertIsNone(error, failures)
+        self.assertEqual([(r['품번'], r['색상명'], r['사이즈'], r['판매가'], r['정상가'], r['상품명']) for r in rows],
+                         [('P26WSL553M', 'BLACK', 'SMALL,MEDIUM,LARGE', 289800, 414000, '오비 로고 일자통 팬츠'),
+                          ('P26WSL553M', 'BEIGE', 'SMALL,MEDIUM,LARGE', 289800, 414000, '오비 로고 일자통 팬츠')])
+        self.assertTrue(all(r['_unmapped'] is None for r in rows))
+        black, beige = rows
+        self.assertEqual(beige['대표이미지'], GODO + '1000002040/image/magnify/1000002040_magnify_058.png')
+        extras = beige['추가이미지'].split(',')
+        self.assertEqual(len(extras), 5)
+        self.assertEqual(extras[:3], [EDITOR + '82a8f786d7d71cd4e39eb0eb650865bf_175725.png', EDITOR + '42f5d04bfeb6e824f3335902481749c0_175725.png',
+                                      EDITOR + '1335d518093bff3533fd2556f3639447_175726.png'])
+        self.assertTrue(all('1000002041' not in u and '175922' not in u for u in [beige['대표이미지']] + extras))  # 다른 색 사진 안 섞임
+        self.assertEqual(black['대표이미지'], GODO + '1000002041/image/magnify/1000002041_magnify_047.png')
+        html = beige['상세페이지 HTML']
+        self.assertIn('175725.png', html)
+        self.assertIn('175922.png', html)   # 두 색상 페이지 본문 합침
+        self.assertNotIn('data:image', html)
+        self.assertTrue(any('직접 박힌 이미지' in l for l in logs))
+
+    def test_goods_number_input_and_unknown_code(self):
+        rows, failures, error, fetched, _ = self.run_crawl('1000002041')
+        self.assertIsNone(error, failures)
+        self.assertEqual([r['색상명'] for r in rows], ['BLACK'])
+        self.assertFalse(any('goods_search' in u for u in fetched))
+        rows, failures, error, _, _ = self.run_crawl('P26ZZZ999X')
+        self.assertIsNotNone(error)
+        self.assertEqual(rows, [])
+
+    def test_duplicate_colour_page_skipped(self):
+        rows, failures, error, _, logs = self.run_crawl('P26WSL553M', {'1000002040': 'p40', '1000002041': 'p40'})
+        self.assertIsNone(error, failures)
+        self.assertEqual([r['색상명'] for r in rows], ['BEIGE'])
+        self.assertTrue(any('중복 상품 페이지' in l for l in logs))
+
+    def test_metadata(self):
+        meta = json.loads((ROOT / 'brands' / 'passardi_official.json').read_text(encoding='utf-8'))
+        self.assertEqual((meta['id'], meta['mapping_mode'], meta['hybrid_mapping'], meta['image_mode']), ('passardi_official', 'manual', True, 'url'))
+
+
+if __name__ == '__main__':
+    unittest.main()
