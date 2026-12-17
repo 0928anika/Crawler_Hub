@@ -7,8 +7,9 @@ from urllib.request import build_opener
 from urllib.parse import urlsplit, unquote, urlencode, urljoin, parse_qs
 from concurrent.futures import ThreadPoolExecutor
 from bs4 import BeautifulSoup
-from PIL import Image, ImageChops
+from PIL import Image, ImageChops, ImageOps
 from crawler_rules import check_public_image
+from local_images import wing_image_url_allowed
 SITE='https://brand.naver.com'
 STORE='palmsprings_'
 CHANNEL_UID='2zzSqBx7eUOc9TIlYvKFC'
@@ -124,9 +125,9 @@ def empty_search_query(text):
     return match[1].strip() if match else None
 
 
-def resolve_numbers(ctx,browser,identifier):
+def resolve_numbers(ctx,browser,identifier,page=None):
     if re.fullmatch(r'[1-9][0-9]{5,19}',identifier):return [identifier]
-    page=existing_product_tab(browser);numbers=[];seen=set();total=None
+    page=page if page is not None else existing_product_tab(browser);numbers=[];seen=set();total=None
     pending=[search_url(identifier)];visited=set()
     while pending:
         url=pending.pop(0)
@@ -194,11 +195,11 @@ def state_from(source):
         raw=re.sub(r'"(?:\\.|[^"\\])*"|\bundefined\b',lambda m:'null' if m[0]=='undefined' else m[0],text[match.end():])
         state=json.JSONDecoder().raw_decode(raw)[0]
         store=(state.get('channel') or {}).get('brandUrl') or (state.get('channel') or {}).get('url')
-        if store and store!=STORE: raise ValueError('지정 스토어와 응답 불일치')
+        if store and str(store).lower()!=STORE.lower(): raise ValueError('지정 스토어와 응답 불일치')
         for key in ('product','simpleProductForDetailPage'):
             value=state.get(key)
             if isinstance(value,dict) and not value.get('id'):
-                candidates=[v for v in value.values() if isinstance(v,dict) and v.get('id') and v.get('name')]
+                candidates=[v for v in value.values() if isinstance(v,dict) and v.get('id')]
                 if len(candidates)==1:state[key]=candidates[0]
         return state
     return {}
@@ -348,8 +349,9 @@ def wait_access(ctx,page,number,status,captured,timeout=180):
                 ctx.stage('로그인 후 원래 상품으로 복귀: '+number)
                 captured.clear();page.goto(SITE+'/'+STORE+'/products/'+number,wait_until='domcontentloaded',timeout=30000)
                 resumed=True;continue
-            if parsed.hostname=='brand.naver.com' and parsed.path=='/'+STORE+'/products/'+number:
-                state=state_from(page.content())
+            on_product=parsed.hostname=='brand.naver.com' and parsed.path.lower().rstrip('/')=='/'+STORE+'/products/'+number
+            if on_product or (captured.get('product') or {}).get('name'):
+                state=state_from(page.content()) if on_product else {}
                 product=next((v for v in (captured.get('product'),state.get('product'),state.get('simpleProductForDetailPage')) if isinstance(v,dict) and str(v.get('id') or '')==number),{})
                 if str(product.get('id') or '')==number and product.get('name'):
                     captured.pop('error',None);return state
@@ -362,7 +364,9 @@ def wait_access(ctx,page,number,status,captured,timeout=180):
             ctx.stage('수집용 크롬에서 접속 확인 대기 · 로그인/인증 또는 상품 새로고침 후 자동 계속 (최대 3분)')
             ctx.log('열린 수집용 크롬에서 상품을 정상으로 열어주세요. 접속 제한을 상품 없음으로 처리하지 않습니다. 같은 창은 다음 상품에도 유지됩니다.','WARNING');announced=True
         page.wait_for_timeout(250)
-    raise ValueError('[접속 확인 시간 초과] 수집용 크롬에서 상품을 정상으로 연 뒤 다시 실행하세요. 창과 세션은 유지됩니다.')
+    try:where=urlsplit(page.url);where=(where.hostname or '')+where.path
+    except Exception:where='확인 불가'
+    raise ValueError('[접속 확인 시간 초과] 수집용 크롬에서 상품을 정상으로 연 뒤 다시 실행하세요. 창과 세션은 유지됩니다. / 현재 탭: '+where+' / 상품 응답 '+('있음' if captured.get('product') else '없음'))
 
 
 def parse_notice_markup(markup):
@@ -409,13 +413,73 @@ def enrich_notice(ctx,page,product):
         ctx.checkpoint()
 
 
-def existing_product_tab(browser):
-    for page in browser.pages:
-        parsed=urlsplit(page.url)
-        if parsed.hostname=='brand.naver.com' and (parsed.path.rstrip('/')=='/'+STORE or parsed.path.startswith('/'+STORE+'/')):return page
-    for page in browser.pages:
-        if page.url in ('about:blank','chrome://newtab/','chrome://newtab','chrome://new-tab-page/') or page.url.startswith('chrome://inspect/#remote-debugging'):return page
-    raise ValueError('[상품 탭 필요] 기존 Chrome의 현재 탭에서 지정 스토어 상품 페이지를 열어두세요. 다른 사이트의 탭은 바꾸거나 새 창/탭을 만들지 않습니다.')
+STORE_TAB_HOSTS=('brand.naver.com','m.brand.naver.com')
+TAB_WAIT=10.0  # 탭을 막 연 직후 연결 목록 갱신을 기다리는 시간(초)
+
+
+def is_store_tab(url):
+    parsed=urlsplit(str(url or ''));path=parsed.path.lower().rstrip('/')
+    return parsed.hostname in STORE_TAB_HOSTS and (path=='/'+STORE or path.startswith('/'+STORE+'/'))
+
+
+def connected_pages(browser):
+    """연결된 크롬의 모든 세션(창 묶음) 탭. 기본 세션 탭이 먼저."""
+    pages=list(browser.pages)
+    try:
+        owner=browser.browser
+        for context in (owner.contexts if owner else []):
+            if context is browser:continue
+            for page in context.pages:
+                if page not in pages:pages.append(page)
+    except Exception:pass
+    return pages
+
+
+def describe_tabs(pages):
+    seen=[]
+    for page in pages:
+        try:parsed=urlsplit(page.url)
+        except Exception:continue
+        if parsed.scheme in ('chrome-extension','devtools'):continue
+        label=(parsed.hostname or parsed.scheme or '?')+parsed.path[:40]
+        if label not in seen:seen.append(label)
+    return ', '.join(seen[:8]) or '없음'
+
+
+def existing_product_tab(browser,wait=None):
+    deadline=time.monotonic()+(TAB_WAIT if wait is None else wait)
+    while True:
+        pages=connected_pages(browser)
+        for page in pages:
+            if is_store_tab(page.url):return page
+        for page in pages:
+            if page.url in ('about:blank','chrome://newtab/','chrome://newtab','chrome://new-tab-page/') or page.url.startswith('chrome://inspect/#remote-debugging'):return page
+        if time.monotonic()>=deadline:break
+        time.sleep(0.5)
+    raise ValueError('[상품 탭 필요] 연결된 크롬에서 brand.naver.com/'+STORE+' 탭을 찾지 못했습니다. 허용 버튼을 누른 그 크롬 창에서 스토어 페이지를 열어두세요(시크릿 창·다른 크롬 프로필 제외). / 크롤러가 본 탭: '+describe_tabs(connected_pages(browser)))
+
+
+@contextmanager
+def background_store_tab(ctx,browser):
+    page=existing_product_tab(browser);session=None
+    try:
+        try:
+            session=(browser if page in browser.pages else page.context).new_cdp_session(page)
+            # no_defaults preserves the user's Chrome settings, but also skips
+            # Playwright's focus emulation. Hidden tabs otherwise pause rAF and
+            # delay Naver's lazy content and locator actionability checks.
+            session.send('Emulation.setFocusEmulationEnabled',{'enabled':True})
+            session.send('Page.setWebLifecycleState',{'state':'active'})
+        except Exception as exc:
+            raise ValueError('[백그라운드 수집 설정 실패] 스토어 탭 활성 상태를 설정하지 못했습니다: '+str(exc)) from exc
+        ctx.log('스토어 탭 백그라운드 수집 활성화 · 다른 탭이나 프로그램에서 작업할 수 있습니다.','INFO')
+        yield page
+    finally:
+        if session is not None:
+            try:session.send('Emulation.setFocusEmulationEnabled',{'enabled':False})
+            except Exception:pass
+            try:session.detach()
+            except Exception:pass
 
 
 def content_html(value):
@@ -427,17 +491,18 @@ def content_html(value):
     return ''
 
 
-def read_product_page(ctx,browser,number):
+def read_product_page(ctx,browser,number,page=None):
     url=SITE+'/'+STORE+'/products/'+number
     needs_body=any(ctx.enabled(k) for k in ('detail_page','main_image','additional_images'))
     captured={}
-    page=existing_product_tab(browser)
+    page=page if page is not None else existing_product_tab(browser)
     def receive(request):
         response=request.response()
         if response is None:return
         parsed=urlsplit(response.url)
         if parsed.hostname!='brand.naver.com':return
-        match=re.fullmatch(r'/n/v2/channels/([^/]+)/products/([0-9]+)(/contents(?:/.*)?)?',parsed.path)
+        # 네이버가 상품 API 경로를 바꿔도(/n/v2 → /i/v2, channels 없는 경로) 상품번호로 받음
+        match=re.fullmatch(r'/[a-z]+/v[0-9]+/(?:channels/([^/]+)/)?products/([0-9]+)(/contents(?:/.*)?)?',parsed.path)
         if not match or match[2]!=number:return
         key='contents' if match[3] else 'product'
         if key=='contents' and not needs_body:return
@@ -446,14 +511,15 @@ def read_product_page(ctx,browser,number):
             raw=response.body()
             if len(raw)>8000000:raise ValueError('네이버 응답 크기 초과')
             data=json.loads(raw)
-            if key=='product' and (data.get('channel') or {}).get('channelUid')!=match[1]:raise ValueError('상품 응답 채널 불일치')
+            if key=='product' and match[1] and (data.get('channel') or {}).get('channelUid')!=match[1]:raise ValueError('상품 응답 채널 불일치')
+            if key=='product' and str(data.get('id') or '')!=number:return
             captured[key]=data
         except Exception as exc:captured['error']=str(exc)
     page.on('requestfinished',receive)
     try:
         ctx.stage('네이버 스토어 상품번호 직접 조회: '+number)
         ctx.checkpoint();response=None
-        if page.url.split('?')[0].rstrip('/')!=url:response=page.goto(url,wait_until='domcontentloaded',timeout=30000)
+        if page.url.split('?')[0].rstrip('/').lower()!=url.lower():response=page.goto(url,wait_until='domcontentloaded',timeout=30000)
         else:
             initial=state_from(page.content())
             candidate=initial.get('product') or initial.get('simpleProductForDetailPage') or {}
@@ -498,6 +564,20 @@ def read_product_page(ctx,browser,number):
         enrich_notice(ctx,page,product)
         return product,source,url
     finally:page.remove_listener('requestfinished',receive)
+
+
+def collect_browser_items(ctx,browser,identifier):
+    with background_store_tab(ctx,browser) as page:
+        numbers=resolve_numbers(ctx,browser,identifier,page=page);items=[]
+        for number in numbers:
+            product,source,url=read_product_page(ctx,browser,number,page=page)
+            if not identifier.isdigit() and not exact_model(product,identifier):continue
+            keys=('id','name','channel','category','naverShoppingSearchInfo','optionStandards','options','optionCombinations','productImages','representativeImageUrl','optionalImageUrls','salePrice','discountedSalePrice','benefitsView','productInfoProvidedNoticeView','productBasicInfo','optionUsable','_sourceUnavailable')
+            product={k:product[k] for k in keys if k in product}
+            ctx.log('공식 상품 데이터 확인: '+number+' / '+str(product.get('name') or '')+' / 옵션 '+str(len(product.get('optionCombinations') or []))+'개 / 본문 '+str(len(source))+'자','INFO')
+            items.append({'product':product,'source':source})
+        if not items:raise ValueError('스토어 검색 결과에서 정확한 품번 미확인: '+identifier)
+        return items
 
 
 def broker_folder():
@@ -636,15 +716,7 @@ def run_existing_chrome_broker():
                 length=int(self.headers.get('Content-Length','0'))
                 if not 0<length<10000:raise ValueError('잘못된 요청 크기')
                 data=json.loads(self.rfile.read(length));STORE=store_slug(data.get('store'));identifier=input_identifier(data.get('number',''));control.fields=set(data.get('fields') or [])
-                numbers=resolve_numbers(control,Handler.browser,identifier);items=[]
-                for number in numbers:
-                    product,source,url=read_product_page(control,Handler.browser,number)
-                    if not identifier.isdigit() and not exact_model(product,identifier):continue
-                    keys=('id','name','channel','category','naverShoppingSearchInfo','optionStandards','options','optionCombinations','productImages','representativeImageUrl','optionalImageUrls','salePrice','discountedSalePrice','benefitsView','productInfoProvidedNoticeView','productBasicInfo','optionUsable','_sourceUnavailable')
-                    product={k:product[k] for k in keys if k in product}
-                    control.log('공식 상품 데이터 확인: '+number+' / '+str(product.get('name') or '')+' / 옵션 '+str(len(product.get('optionCombinations') or []))+'개 / 본문 '+str(len(source))+'자','INFO')
-                    items.append({'product':product,'source':source})
-                if not items:raise ValueError('스토어 검색 결과에서 정확한 품번 미확인: '+identifier)
+                items=collect_browser_items(control,Handler.browser,identifier)
                 return self.send_json({'ok':True,'items':items,'logs':control.logs})
             except Exception as exc:return self.send_json({'ok':False,'error':str(exc),'logs':control.logs})
     server=HTTPServer(('127.0.0.1',0),Handler);server.timeout=30
@@ -696,14 +768,19 @@ def body_assets(source,model):
     return found
 
 
-def crop_url(source,box):
+def crop_url(source,box,*,square=False):
     parsed=urlsplit(source)
     if parsed.scheme!='https' or parsed.hostname!=IMAGE_HOST or parsed.username or parsed.password or parsed.port not in (None,443) or not parsed.path.startswith('/sejung/') or '..' in unquote(parsed.path).split('/'):
         raise ValueError('공식 상세 원본 이외의 주소는 크롭할 수 없습니다.')
     if len(box)!=4 or any(type(n) is not int for n in box):raise ValueError('크롭 좌표는 정수 4개여야 합니다.')
     left,top,right,bottom=box
     if min(left,top)<0 or right<=left or bottom<=top:raise ValueError('유효하지 않은 크롭 좌표')
-    return CROP_ENDPOINT+'?'+urlencode(dict(url=source,cx=left,cy=top,cw=right-left,ch=bottom-top,output='jpg'))
+    params=dict(url=source)
+    if not square or left:params['cx']=left
+    if not square or top:params['cy']=top
+    params.update(cw=right-left,ch=bottom-top,output='jpg')
+    if square:params.update(w=1000,h=1000,fit='contain',cbg='fff')
+    return CROP_ENDPOINT+'?'+urlencode(params,safe=':/')+('&precrop' if square else '')
 
 
 def load_asset(ctx,url,cache):
@@ -840,12 +917,17 @@ def photo_box(image,ocr,palette):
     return (0,top,width,image.height)
 
 
-def verified_crop(ctx,source,box,cache):
+def verified_crop(ctx,source,box,cache,*,square=True):
     original=load_asset(ctx,source,cache)['image'];left,top,right,bottom=box
     if right>original.width or bottom>original.height:raise ValueError('원본 이미지 밖의 크롭 좌표')
-    url=crop_url(source,box)
+    url=crop_url(source,box,square=square)
+    if not wing_image_url_allowed(url,ctx.log):return None
     result=load_asset(ctx,url,cache);actual=result['image']
     expected=original.crop(box)
+    if square:
+        contained=ImageOps.contain(expected,(1000,1000),Image.Resampling.LANCZOS)
+        expected=Image.new('RGB',(1000,1000),'white')
+        expected.paste(contained,((1000-contained.width)//2,(1000-contained.height)//2))
     if actual.size!=expected.size:raise ValueError('URL 크롭 응답 크기 불일치: '+url)
     # Verify content as well as dimensions: an upstream service may ignore crop parameters.
     a=actual.resize((48,48));b=expected.resize((48,48))
@@ -864,33 +946,36 @@ def collect_assets(ctx,source,model,palette,want_photos,want_detail):
     with ThreadPoolExecutor(max_workers=4) as pool:
         for result in pool.map(lambda pair:load_asset(ctx,pair[0],cache),assets):ctx.checkpoint()
     ctx.stage('사은품·색상 표기 검사')
-    texts=recognize(ctx,[cache[url]['image'] for url,_ in assets]);photos=[];parts=[];requests=[];seen=set();product_parts=0
+    texts=recognize(ctx,[cache[url]['image'] for url,_ in assets]);photos=[];parts=[];requests=[];seen=set()
     for (url,role),ocr in zip(assets,texts):
         ctx.checkpoint();image=cache[url]['image']
         if role=='photo' and want_photos:
             box=photo_box(image,ocr,palette)
             if box is not None:
                 digest=hashlib.sha256(cache[url]['data']).hexdigest()
-                if digest not in seen:requests.append((url,box));seen.add(digest)
+                if digest not in seen:requests.append((url,box,True));seen.add(digest)
             else:ctx.log('매핑 사진 제외: 사은품 문구 또는 개별컷 규격 미달 / '+url,'WARNING')
         if want_detail:
             bands=detail_bands(image,ocr)
-            if bands==[(0,image.height)]:parts.append(url)
+            if bands==[(0,image.height)]:parts.append((url,role))
             else:
                 ctx.log('상세 사은품 배너 제거: '+url,'SUCCESS')
                 for start,end in bands:
-                    index=len(requests);requests.append((url,(0,start,image.width,end)));parts.append(index)
-            if role=='photo':product_parts+=1
+                    index=len(requests);requests.append((url,(0,start,image.width,end),False));parts.append((index,role))
     ctx.stage('사은품 없는 URL 크롭 검증: '+str(len(requests))+'장')
     with ThreadPoolExecutor(max_workers=4) as pool:
-        converted=list(pool.map(lambda pair:verified_crop(ctx,pair[0],pair[1],cache),requests))
+        converted=list(pool.map(lambda pair:verified_crop(ctx,pair[0],pair[1],cache,square=pair[2]),requests))
     # Detail crop entries refer to their request index; photo entries are all other requests.
-    detail_indexes={part for part in parts if isinstance(part,int)}
-    photos=[url for index,url in enumerate(converted) if index not in detail_indexes]
+    detail_indexes={part for part,role in parts if isinstance(part,int)}
+    photos=[url for index,url in enumerate(converted) if url and index not in detail_indexes]
+    rendered=[]
+    for part,role in parts:
+        url=converted[part] if isinstance(part,int) else part
+        if url and wing_image_url_allowed(url,ctx.log):rendered.append((url,role))
     if want_photos and not photos:raise ValueError('[사은품 없는 상품컷 없음] 통과한 본문 개별 상품컷이 없습니다. 사은품 원본으로 대체하지 않습니다.')
-    if want_detail and not product_parts:raise ValueError('[상세 본문 미수집] 실제 상품 사진이 없는 본문은 출력하지 않습니다.')
-    markup='<div>'+''.join('<p><img src="'+html.escape(converted[p] if isinstance(p,int) else p,quote=True)+'" style="max-width:100%;height:auto"></p>' for p in parts)+'</div>' if want_detail else ''
-    ctx.log('상품컷 '+str(len(photos))+'장 · 본문 '+str(len(parts))+'장 · 사은품 대표사진 및 배송 배너 제외','SUCCESS')
+    if want_detail and not any(role=='photo' for url,role in rendered):raise ValueError('[상세 본문 미수집] 실제 상품 사진이 없는 본문은 출력하지 않습니다.')
+    markup='<div>'+''.join('<p><img src="'+html.escape(url,quote=True)+'" style="max-width:100%;height:auto"></p>' for url,role in rendered)+'</div>' if want_detail else ''
+    ctx.log('상품컷 '+str(len(photos))+'장 · 본문 '+str(len(rendered))+'장 · 사은품 대표사진 및 배송 배너 제외','SUCCESS')
     return photos,markup
 
 

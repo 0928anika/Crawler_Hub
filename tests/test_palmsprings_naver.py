@@ -98,6 +98,51 @@ class PalmspringsTests(unittest.TestCase):
         with patch.object(c,'existing_product_tab',return_value=page),patch.object(c,'state_from',return_value={'channel':{'channelUid':c.CHANNEL_UID}}):
             self.assertEqual(c.resolve_numbers(Mock(),Mock(),'SKZM264353'),['13881889941'])
 
+    def test_background_collection_pins_one_tab_for_search_and_all_products(self):
+        browser=Mock();page=Mock();browser.pages=[page];page.url=c.SITE+'/'+c.STORE
+        active=[];session=browser.new_cdp_session.return_value
+        session.send.side_effect=lambda method,params:active.append((method,params))
+        product=dict(self.product,privateData='not returned')
+        def resolve(*args,**kwargs):
+            self.assertIs(kwargs['page'],page)
+            self.assertIn(('Emulation.setFocusEmulationEnabled',{'enabled':True}),active)
+            return ['13881889941','13881889942']
+        def read(ctx,context,number,**kwargs):
+            self.assertIs(kwargs['page'],page)
+            self.assertNotIn(('Emulation.setFocusEmulationEnabled',{'enabled':False}),active)
+            return product,self.source,c.SITE+'/'+c.STORE+'/products/'+number
+        with patch.object(c,'resolve_numbers',side_effect=resolve),patch.object(c,'read_product_page',side_effect=read):
+            items=c.collect_browser_items(Mock(),browser,'SKZM264353')
+        self.assertEqual(len(items),2)
+        self.assertTrue(all(item['source']==self.source and 'privateData' not in item['product'] for item in items))
+        self.assertEqual(active[-1],('Emulation.setFocusEmulationEnabled',{'enabled':False}))
+        session.detach.assert_called_once();page.bring_to_front.assert_not_called();browser.new_page.assert_not_called()
+
+    def test_collection_errors_keep_their_reason_and_release_background_emulation(self):
+        for method,message in [('resolve_numbers','[검색 결과 0건] SKZM264353'),('read_product_page','[상세 본문 미로딩]')]:
+            browser=Mock();page=Mock();browser.pages=[page];page.url=c.SITE+'/'+c.STORE
+            with patch.object(c,'resolve_numbers',return_value=['13881889941']),patch.object(c,method,side_effect=ValueError(message)):
+                with self.assertRaises(ValueError) as error:c.collect_browser_items(Mock(),browser,'SKZM264353')
+            self.assertEqual(str(error.exception),message)
+            session=browser.new_cdp_session.return_value
+            self.assertEqual(session.send.call_args.args,('Emulation.setFocusEmulationEnabled',{'enabled':False}))
+            session.detach.assert_called_once()
+
+    def test_background_setup_and_closed_tab_cleanup_do_not_hide_original_error(self):
+        browser=Mock();page=Mock();browser.pages=[page];page.url=c.SITE+'/'+c.STORE
+        session=browser.new_cdp_session.return_value
+        session.send.side_effect=[{},RuntimeError('target unavailable'),RuntimeError('target closed')]
+        session.detach.side_effect=RuntimeError('target closed')
+        with patch.object(c,'resolve_numbers') as resolve:
+            with self.assertRaisesRegex(ValueError,'백그라운드 수집 설정 실패.*target unavailable'):
+                c.collect_browser_items(Mock(),browser,'SKZM264353')
+        resolve.assert_not_called();session.detach.assert_called_once()
+
+    def test_background_collection_never_uses_an_unrelated_tab(self):
+        browser=Mock();page=Mock();page.url='https://example.com/work';browser.pages=[page]
+        with patch.object(c,'TAB_WAIT',0),self.assertRaisesRegex(ValueError,'상품 탭 필요'):c.collect_browser_items(Mock(),browser,'13881889941')
+        browser.new_cdp_session.assert_not_called();page.goto.assert_not_called();browser.new_page.assert_not_called()
+
     def test_search_disables_keyboard_query_conversion_from_the_first_request(self):
         for page_number in (1,2):
             query=parse_qs(urlsplit(c.search_url('SKZM264353',page_number)).query)
@@ -203,7 +248,7 @@ class PalmspringsTests(unittest.TestCase):
             return cache[url]
         with tempfile.TemporaryDirectory() as folder:
             ctx=CrawlContext('unused',Path(folder)/'out.xlsx',0,['size','price','regular_price','main_image','additional_images','detail_page'],meta['output_headers'],lambda:None,lambda kind,**d:events.append((kind,d)),input_item={'품번':'SKZM264353'},mapping_mode='manual')
-            with patch.object(c,'load_asset',side_effect=asset),patch.object(c,'recognize',return_value=self.ocr),patch.object(c,'verified_crop',side_effect=lambda ctx,url,box,cache:c.crop_url(url,box)):
+            with patch.object(c,'load_asset',side_effect=asset),patch.object(c,'recognize',return_value=self.ocr),patch.object(c,'verified_crop',side_effect=lambda ctx,url,box,cache,**kw:c.crop_url(url,box,**kw)):
                 c.collect_one(ctx,'13881889941',(self.product,self.source,c.SITE+'/'+c.STORE+'/products/13881889941'));ctx.finish()
         rows=[dict(zip(meta['output_headers'],r['row'])) for kind,r in events if kind=='row' and not r.get('header')]
         self.assertEqual(len(rows),7)
@@ -211,6 +256,9 @@ class PalmspringsTests(unittest.TestCase):
             self.assertEqual(row['상품명'],'남성 로고디자인 집업 니트')
             self.assertEqual((row['판매가'],row['정상가']),(175200,438000))
             self.assertTrue(row['대표이미지'].startswith(c.CROP_ENDPOINT))
+            query=parse_qs(urlsplit(row['대표이미지']).query)
+            self.assertEqual((query['w'],query['h'],query['fit'],query['cbg']),(['1000'],['1000'],['contain'],['fff']))
+            self.assertLessEqual(len(row['대표이미지']),200)
             self.assertNotIn('pstatic.net',row['대표이미지'])
             self.assertIn('/info/SKZM264353_INFO.jpg',row['상세페이지 HTML'])
             self.assertIn('/size/SKZM264353_S.jpg',row['상세페이지 HTML'])
