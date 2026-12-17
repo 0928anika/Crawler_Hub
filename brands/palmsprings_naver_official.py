@@ -414,7 +414,7 @@ def enrich_notice(ctx,page,product):
 
 
 STORE_TAB_HOSTS=('brand.naver.com','m.brand.naver.com')
-TAB_WAIT=10.0  # 탭을 막 연 직후 연결 목록 갱신을 기다리는 시간(초)
+TAB_WAIT=3.0  # 탭을 막 연 직후 연결 목록 갱신을 기다리는 시간(초). 그래도 없으면 새 탭을 엶
 
 
 def is_store_tab(url):
@@ -446,7 +446,7 @@ def describe_tabs(pages):
     return ', '.join(seen[:8]) or '없음'
 
 
-def existing_product_tab(browser,wait=None):
+def existing_product_tab(browser,wait=None,ctx=None,open_new=True):
     deadline=time.monotonic()+(TAB_WAIT if wait is None else wait)
     while True:
         pages=connected_pages(browser)
@@ -456,12 +456,23 @@ def existing_product_tab(browser,wait=None):
             if page.url in ('about:blank','chrome://newtab/','chrome://newtab','chrome://new-tab-page/') or page.url.startswith('chrome://inspect/#remote-debugging'):return page
         if time.monotonic()>=deadline:break
         time.sleep(0.5)
-    raise ValueError('[상품 탭 필요] 연결된 크롬에서 brand.naver.com/'+STORE+' 탭을 찾지 못했습니다. 허용 버튼을 누른 그 크롬 창에서 스토어 페이지를 열어두세요(시크릿 창·다른 크롬 프로필 제외). / 크롤러가 본 탭: '+describe_tabs(connected_pages(browser)))
+    seen=describe_tabs(connected_pages(browser))
+    if open_new:
+        # 열어둔 스토어 탭이 연결 목록에 안 보여도(다른 창 묶음·잠든 탭 등) 수집이 멈추지 않게,
+        # 연결된 크롬에 수집용 새 탭을 하나 열어 스토어로 이동. 사용자가 쓰던 다른 사이트 탭은 건드리지 않음.
+        try:
+            page=browser.new_page()
+            page.goto(SITE+'/'+STORE,wait_until='domcontentloaded',timeout=30000)
+            if ctx:ctx.log('스토어 탭을 찾지 못해 연결된 크롬에 수집용 새 탭을 열었습니다. (크롤러가 본 탭: '+seen+')','WARNING')
+            return page
+        except Exception as exc:
+            seen+=' / 새 탭 열기 실패: '+str(exc).splitlines()[0][:120]
+    raise ValueError('[상품 탭 필요] 연결된 크롬에서 brand.naver.com/'+STORE+' 탭을 찾지 못했습니다. 허용 버튼을 누른 그 크롬 창에서 스토어 페이지를 열어두세요(시크릿 창·다른 크롬 프로필 제외). / 크롤러가 본 탭: '+seen)
 
 
 @contextmanager
 def background_store_tab(ctx,browser):
-    page=existing_product_tab(browser);session=None
+    page=existing_product_tab(browser,ctx=ctx);session=None
     try:
         try:
             session=(browser if page in browser.pages else page.context).new_cdp_session(page)

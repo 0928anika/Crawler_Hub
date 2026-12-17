@@ -139,9 +139,21 @@ class PalmspringsTests(unittest.TestCase):
         resolve.assert_not_called();session.detach.assert_called_once()
 
     def test_background_collection_never_uses_an_unrelated_tab(self):
+        # 스토어 탭이 없으면 사용자가 쓰던 다른 사이트 탭은 그대로 두고, 수집용 새 탭을 열어 스토어로 이동
         browser=Mock();page=Mock();page.url='https://example.com/work';browser.pages=[page]
-        with patch.object(c,'TAB_WAIT',0),self.assertRaisesRegex(ValueError,'상품 탭 필요'):c.collect_browser_items(Mock(),browser,'13881889941')
-        browser.new_cdp_session.assert_not_called();page.goto.assert_not_called();browser.new_page.assert_not_called()
+        fresh=browser.new_page.return_value
+        with patch.object(c,'TAB_WAIT',0),patch.object(c,'resolve_numbers',return_value=['13881889941']) as resolve,patch.object(c,'read_product_page',side_effect=ValueError('stop')):
+            with self.assertRaisesRegex(ValueError,'stop'):c.collect_browser_items(Mock(),browser,'13881889941')
+        page.goto.assert_not_called();browser.new_page.assert_called_once()
+        fresh.goto.assert_called_once();self.assertEqual(fresh.goto.call_args.args[0],c.SITE+'/'+c.STORE)
+        self.assertIs(resolve.call_args.kwargs['page'],fresh)
+
+    def test_new_tab_failure_still_reports_seen_tabs(self):
+        browser=Mock();page=Mock();page.url='https://example.com/work';browser.pages=[page]
+        browser.new_page.side_effect=RuntimeError('target closed')
+        with patch.object(c,'TAB_WAIT',0),self.assertRaisesRegex(ValueError,'상품 탭 필요.*example.com/work.*새 탭 열기 실패'):
+            c.collect_browser_items(Mock(),browser,'13881889941')
+        page.goto.assert_not_called()
 
     def test_search_disables_keyboard_query_conversion_from_the_first_request(self):
         for page_number in (1,2):

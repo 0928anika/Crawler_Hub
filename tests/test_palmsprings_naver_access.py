@@ -75,7 +75,7 @@ class TabTests(unittest.TestCase):
     def test_missing_tab_lists_what_crawler_saw(self):
         browser = self.browser('https://www.palmsprings.co.kr/', 'https://smartstore.naver.com/other/products/1')
         with self.assertRaises(ValueError) as error:
-            c.existing_product_tab(browser, wait=0)
+            c.existing_product_tab(browser, wait=0, open_new=False)
         message = str(error.exception)
         self.assertIn('[상품 탭 필요]', message)
         self.assertIn('www.palmsprings.co.kr/', message)
