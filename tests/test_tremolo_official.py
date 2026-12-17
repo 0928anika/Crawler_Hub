@@ -102,6 +102,20 @@ class Tremolo(unittest.TestCase):
             self.assertIsNone(error2)
             self.assertEqual(rows2[0]['품번'], 'TGBGA3W9511_SET')
 
+    def test_2026_products_with_colour_in_name(self):
+        # 상품명 '…_TCHAL26F8421(블루)', 페이지마다 옵션엔 두 색상, 상세 폴더 = 품번+색상코드
+        rows, error, _ = self.run_crawl('TCHAL26F8421')
+        self.assertIsNone(error)
+        got = sorted((r['품번'], r['상품명'], r['색상명'], r['색상코드'], r['사이즈']) for r in rows)
+        self.assertEqual(got, [('TCHAL26F8421', 'Y에리 솔리드 티셔츠', '브라운', '25', '095,100,105,110'),
+                               ('TCHAL26F8421', 'Y에리 솔리드 티셔츠', '블루', '53', '095,100,105,110')])
+        blue = next(r for r in rows if r['색상명'] == '블루')
+        self.assertIn('TCHAL26F842153/TCHAL26F842153_51.jpg', blue['상세페이지 HTML'])
+        self.assertIn('info/TCHAL26F842153_INFO.jpg', blue['상세페이지 HTML'])
+        self.assertNotIn('TCHAL26F842125', blue['상세페이지 HTML'])
+        self.assertNotIn('banner/', blue['상세페이지 HTML'])
+        self.assertEqual((blue['판매가'], blue['정상가']), (49000, 149000))
+
     def test_no_result_message(self):
         rows, error, _ = self.run_crawl('NOPE12345')
         self.assertIn('상품번호나 상품 URL', str(error))

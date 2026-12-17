@@ -12,6 +12,9 @@ PORTAL_API_VERSION = 1
 - 상세(#prdDetail): images.sejungglobal.com/sejung/TREMOLO/{품번}/{품번}_5x·6x·7x·D, /sejung/info/{품번}_INFO,
   /sejung/size/{품번}_S 만 사용. 상단 브랜드 배너·공지(banner/header, banner/notice)와 배송 배너(banner/footer) 제외.
   #desctable 고시는 '상세참조'뿐인 행을 빼고 남는 행만 표로.
+- 2026 신상품(예 TCHAL26F8421 = 3919 브라운·3920 블루): 상품명 '…_품번(색상)', 색상마다 페이지가 따로 있지만
+  옵션에는 두 색상이 다 있음. 상세 폴더는 품번+색상코드(TCHAL26F842153) → 상품명 괄호 색상·폴더 색상코드로
+  그 페이지의 색상만 골라 자동 연결.
 """
 import ast
 import hashlib
@@ -29,8 +32,9 @@ SITE = 'https://tremoloofficial.com'
 HOSTS = ('tremoloofficial.com', 'www.tremoloofficial.com', 'm.tremoloofficial.com')
 IMAGE_HOSTS = ('ecimg.cafe24img.com', 'tremoloofficial.com', 'www.tremoloofficial.com')
 DETAIL_HOST = 'images.sejungglobal.com'
-REVISION = '2026-12-17-tremolo-1'
-NAME_CODE = re.compile(r'[_\s]([A-Z]{2,4}[A-Z0-9]{5,12}(?:_SET)?)\s*$', re.I)
+REVISION = '2026-12-17-tremolo-2'
+# '…_TRNFU3Z9411' 또는 2026 신상품 '…_TCHAL26F8421(블루)'(괄호 = 그 페이지의 색상)
+NAME_CODE = re.compile(r'[_\s]([A-Z]{2,4}[A-Z0-9]{5,12}(?:_SET)?)\s*(?:\(([^()]+)\))?\s*$', re.I)
 UNKNOWN = re.compile(r'^(?:상세\s*(?:참조|참고|설명|페이지)|-|없음)$')
 
 
@@ -145,6 +149,24 @@ def product_code(name, urls):
     """상품명 끝 품번 → 없으면(정장 SET 등) 상세 이미지 품번 폴더."""
     match = NAME_CODE.search(name or '')
     return match[1].upper() if match else folder_code(urls)
+
+
+def name_color_hint(name):
+    match = NAME_CODE.search(name or '')
+    return (match[2] or '').strip() if match else ''
+
+
+def page_color(colors, code, name, urls):
+    """옵션에 여러 색상이 있어도 이 페이지 색상이 확인되면 그 색상만. 상세 폴더 '품번+색상코드' → 상품명 괄호 색상 순."""
+    folder = folder_code(urls)
+    suffix = folder[len(code):] if folder.startswith(code) and folder != code else ''
+    hint = name_color_hint(name)
+    for test in (lambda c: suffix and c['color_code'] == suffix.upper(),
+                 lambda c: hint and c['color_name'].replace(' ', '').upper() == hint.replace(' ', '').upper()):
+        found = [c for c in colors if test(c)]
+        if len(found) == 1:
+            return found
+    return colors
 
 
 def clean_name(raw, code):
@@ -360,7 +382,14 @@ def collect(ctx, number, code, cache):
     canonical = doc.select_one('link[rel="canonical"]')
     link = canonical['href'] if canonical and canonical.get('href') and urlsplit(canonical['href']).hostname in HOSTS else final
     colors = palette(source)
-    record = {'product_code': actual, 'product_name': clean_name(raw, actual), 'product_url': link, '원본 상품명': raw}
+    if len(colors) > 1:
+        picked = page_color(colors, actual, raw, images)
+        if len(picked) == 1:
+            ctx.log('옵션에 ' + str(len(colors)) + '색상이 있지만 이 페이지 색상만 수집: ' + picked[0]['color_name'] + '(' + picked[0]['color_code'] + ')', 'INFO')
+        colors = picked
+    hint = name_color_hint(raw)
+    name = clean_name(re.sub(r'\(\s*' + re.escape(hint) + r'\s*\)\s*$', '', raw) if hint else raw, actual)
+    record = {'product_code': actual, 'product_name': name, 'product_url': link, '원본 상품명': raw}
     if ctx.enabled('price'):
         record['price'] = amount(field(doc, '판매가'))
     if ctx.enabled('regular_price'):
@@ -368,7 +397,8 @@ def collect(ctx, number, code, cache):
     if ctx.enabled('category'):
         record['category'] = category(doc)
     if ctx.enabled('detail_page'):
-        record['detail_page'] = detail(ctx, doc, final, actual, cache)
+        folder = folder_code(images)
+        record['detail_page'] = detail(ctx, doc, final, folder if folder.startswith(actual) else actual, cache)
     wants = ctx.enabled('main_image') or ctx.enabled('additional_images')
     photos = gallery(ctx, doc, final, cache) if wants else []
     if len(colors) == 1 or not wants:
