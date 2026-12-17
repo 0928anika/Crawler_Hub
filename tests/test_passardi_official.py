@@ -120,3 +120,79 @@ class Passardi(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+CHART_2041 = (['사이즈', '총장', '허리둘레', '엉덩이둘레', '앞밑위길이', '밑단둘레',
+               'SMALL', '102', '70', '94', '27,5', '64',
+               'MEDIUM', '103', '75', '99', '28.2', '66.5',
+               'LARGE', '104', '80', '104', '28.9', '69'],
+              ['SIZE SPEC', '(단위 : CM)'], ['앞: 나일론 85, 폴리우레탄 15', '뒤: 폴리에스터 95, 폴리우레탄 5'],
+              ['-사이즈 측정 단위는 CM이며, 제품/소재별 측정 위치에 따라 약간의 오차가 있을 수 있습니다.',
+               '-모니터 및 컴퓨터 사양에 따라 보이는 컬러가 실제와 다를 수 있습니다.'])
+
+
+def fake_ocr(cells, above, side, below):
+    def ocr(ctx, tiles, work):
+        texts = cells + above + side + below
+        assert len(tiles) == len(texts), (len(tiles), len(texts))
+        return dict(enumerate(texts))
+    return ocr
+
+
+class PassardiSizeChart(unittest.TestCase):
+    def ctx(self):
+        from unittest.mock import Mock
+        c = Mock(); c.logs = []
+        c.log.side_effect = lambda msg, level='INFO': c.logs.append((level, msg))
+        return c
+
+    def test_chart_image_rebuilt_as_table(self):
+        blob = (FIX / 'sizechart_1000002041.png').read_bytes()
+        html = m.size_chart_html(self.ctx(), blob, ocr=fake_ocr(*CHART_2041))
+        self.assertIn('<h3>SIZE SPEC</h3><p>(단위 : CM)</p>', html)
+        self.assertIn('<thead><tr><th>사이즈</th><th>총장</th><th>허리둘레</th><th>엉덩이둘레</th><th>앞밑위길이</th><th>밑단둘레</th></tr></thead>', html)
+        self.assertIn('<tr><th>SMALL</th><td>102</td><td>70</td><td>94</td><td>27.5</td><td>64</td></tr>', html)   # 27,5 → 27.5
+        self.assertIn('<tr><th>LARGE</th><td>104</td><td>80</td><td>104</td><td>28.9</td><td>69</td></tr>', html)
+        self.assertIn('<p>앞: 나일론 85, 폴리우레탄 15</p><p>뒤: 폴리에스터 95, 폴리우레탄 5</p>', html)
+        self.assertIn('오차가 있을 수 있습니다', html)
+        from detail_store import excel_detail
+        cell = excel_detail('<div>' + html + '</div>')[0]
+        self.assertIn('<th', cell)
+        self.assertIn('28.9', cell)
+
+    def test_unreadable_number_drops_table(self):
+        cells = list(CHART_2041[0]); cells[9] = '9A'
+        ctx = self.ctx()
+        self.assertEqual(m.size_chart_html(ctx, (FIX / 'sizechart_1000002041.png').read_bytes(), ocr=fake_ocr(cells, *CHART_2041[1:])), '')
+        self.assertTrue(any('글자 확인 실패' in msg and '9A' in msg for _, msg in ctx.logs))
+
+    def test_missed_decimal_point_drops_table(self):
+        cells = list(CHART_2041[0]); cells[22] = '289'   # 28.9 → 289
+        ctx = self.ctx()
+        self.assertEqual(m.size_chart_html(ctx, (FIX / 'sizechart_1000002041.png').read_bytes(), ocr=fake_ocr(cells, *CHART_2041[1:])), '')
+        self.assertTrue(any('차이 큼' in msg for _, msg in ctx.logs))
+
+    def test_not_a_table_or_no_ocr(self):
+        buf = io.BytesIO(); Image.new('RGB', (800, 300), 'white').save(buf, 'PNG')
+        self.assertEqual(m.size_chart_html(self.ctx(), buf.getvalue(), ocr=fake_ocr([], [], [], [])), '')
+        self.assertEqual(m.size_chart_html(self.ctx(), (FIX / 'sizechart_1000002041.png').read_bytes(), ocr=lambda *a: {}), '')
+
+    def test_crawl_puts_rebuilt_chart_in_detail(self):
+        import base64
+        chart = base64.b64encode((FIX / 'sizechart_1000002041.png').read_bytes()).decode()
+        original = (FIX / 'p41.html').read_text(encoding='utf-8')
+        page_with_chart = original.replace('data:image/png;base64,AAAA', 'data:image/png;base64,' + chart)
+        self.assertNotEqual(page_with_chart, original)
+        old_read, old_ocr = Path.read_bytes, m.ocr_tiles
+        Path.read_bytes = lambda self_: page_with_chart.encode() if self_.name == 'p41.html' else old_read(self_)
+        m.ocr_tiles = fake_ocr(*CHART_2041)
+        try:
+            rows, failures, error, _, logs = Passardi().run_crawl('1000002041')
+        finally:
+            Path.read_bytes, m.ocr_tiles = old_read, old_ocr
+        self.assertIsNone(error, failures)
+        html = rows[0]['상세페이지 HTML']
+        self.assertIn('앞밑위길이', html)
+        self.assertIn('27.5', html)
+        self.assertIn('175922.png', html)
+        self.assertNotIn('base64', html)

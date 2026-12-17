@@ -60,7 +60,7 @@
     "detail_page": {
       "supported": true,
       "status": "conditional",
-      "reason": "공식 .detail_explain_box 본문 이미지(색상별 페이지 합침). 본문 내장 base64 이미지는 생략."
+      "reason": "공식 .detail_explain_box 본문 이미지(색상별 페이지 합침) + 본문 내장 사이즈표 이미지를 OCR로 읽어 만든 글자 표. 확인 실패 시 표 생략."
     }
   },
   "guide": {
@@ -81,7 +81,7 @@
     ],
     "validation_note": "입력 형식 검사이며 실제 상품 존재 확인은 실행 시 수행"
   },
-  "notes": "파사디 공식몰(psdg-passardi.com, 고도몰). 자체상품코드가 같은 색상별 상품 페이지를 모두 수집해 색상별 자동 매핑(같은 색상 중복 페이지는 먼저 찾은 것만). 대표이미지=공식 갤러리 확대 원본, 추가이미지=상세 본문 상품컷(규격 통과분, 5칸 채움). 상세 본문에 직접 박힌(base64) 사이즈표 이미지는 주소가 없어 상세에서 생략. 옵션 사이즈/컬러에서 첫 칸=사이즈, 나머지=색상(I/BEIGE 등). 판매가=할인적용가(표시 시), 정상가=정가 또는 할인 전 판매가.",
+  "notes": "파사디 공식몰(psdg-passardi.com, 고도몰). 자체상품코드가 같은 색상별 상품 페이지를 모두 수집해 색상별 자동 매핑(같은 색상 중복 페이지는 먼저 찾은 것만). 대표이미지=공식 갤러리 확대 원본, 추가이미지=상세 본문 상품컷(규격 통과분, 5칸 채움). 상세 본문에 직접 박힌(base64) 사이즈표 이미지는 칸선으로 칸을 찾아 Windows 기본 OCR로 읽어 글자 표(제목·단위·표·소재·안내문)로 다시 만듦. 숫자 칸이 하나라도 확인되지 않으면 틀린 표 대신 생략(Windows가 아니면 생략). 옵션 사이즈/컬러에서 첫 칸=사이즈, 나머지=색상(I/BEIGE 등). 판매가=할인적용가(표시 시), 정상가=정가 또는 할인 전 판매가.",
   "hybrid_mapping": true,
   "additional_image_count": 5,
   "interface": "portal_v1",
@@ -156,7 +156,7 @@
       "label": "상세페이지",
       "supported": true,
       "status": "conditional",
-      "reason": "공식 .detail_explain_box 본문 이미지(색상별 페이지 합침). 본문 내장 base64 이미지는 생략."
+      "reason": "공식 .detail_explain_box 본문 이미지(색상별 페이지 합침) + 본문 내장 사이즈표 이미지를 OCR로 읽어 만든 글자 표. 확인 실패 시 표 생략."
     }
   },
   "column_fields": {
@@ -175,5 +175,5 @@
     "상세페이지 HTML": "detail_page",
     "원본 상품명": null
   },
-  "code_hash": "876fc170db4a73e078cd3ff88bdb9d2c1f83a2e1d51f7a1f7fa10227399f568c"
+  "code_hash": "df55e795c870aa3715fd1ac17d5f6999b99bdeb9cca680c5f7c53c4d405652fe"
 }

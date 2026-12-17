@@ -3,12 +3,18 @@ PORTAL_API_VERSION = 1
 자체상품코드 1개 = 색상별 상품 페이지 여러 개(예: P26WSL553M → BLACK 페이지, BEIGE 페이지).
 색상 페이지마다 그 색의 사진만 있으므로 색상별 자동 매핑. 한 페이지에 색상이 여러 개면 그 페이지 사진만 수동 매핑.
 """
-REVISION = '2026-12-17-passardi-official'
+REVISION = '2026-12-17-passardi-official-2-sizechart'
 
 
 # ───────────────────────── 공통 도우미 (브랜드 파일마다 동일하게 포함) ─────────────────────────
 import hashlib
 import ast
+import base64
+import os
+import subprocess
+import tempfile
+import time
+from pathlib import Path
 import html
 import io
 import json
@@ -383,16 +389,23 @@ def body_images(ctx, page):
     """상세 본문(.detail_explain_box) 이미지 원본 주소. 본문에 직접 박힌 이미지(data:)는 주소가 없어 생략."""
     box = page['doc'].select_one('.detail_explain_box .txt-manual') or page['doc'].select_one('.detail_explain_box') or page['doc'].select_one('#detail')
     urls, inline = [], 0
+    page.setdefault('inline', [])
     for img in box.select('img') if box else []:
         raw = img_src(img)
         if (img.get('src') or '').startswith('data:') and not raw:
             inline += 1
+            match = re.match(r'data:image/(?:png|jpe?g|webp);base64,(.+)$', (img.get('src') or '').strip(), re.S)
+            if match:
+                try:
+                    page['inline'].append(base64.b64decode(match[1], validate=False))
+                except ValueError:
+                    pass
             continue
         url = absolute(page['url'], raw)
         if url and url not in urls and not re.search(r'banner|logo|icon|delivery|배송|교환|반품', url, re.I):
             urls.append(url)
     if inline:
-        ctx.log('상세 본문에 직접 박힌 이미지 ' + str(inline) + '장(사이즈표 등)은 주소가 없어 생략: ' + page['url'], 'WARNING')
+        ctx.log('상세 본문에 직접 박힌 이미지 ' + str(inline) + '장(사이즈표 등): 이미지 주소가 없어 사이즈표면 글자로 다시 만들고, 아니면 생략: ' + page['url'], 'INFO')
     return urls
 
 
@@ -413,6 +426,255 @@ def regular_of(page):
         return value
     sale, listed, discounted = price_of(page)
     return listed if discounted and listed and discounted < listed else None
+
+
+
+# ───────── 사이즈표(본문에 직접 박힌 이미지) → 글자 표로 다시 만들기 ─────────
+# 파사디 사이즈표는 같은 양식: 'SIZE SPEC' 제목, '(단위 : CM)', 검은 선으로 칸이 나뉜 표(머리행·첫 열 회색), 오른쪽 소재, 아래 안내문.
+# 선으로 칸을 찾고 칸마다 Windows 기본 OCR로 읽는다. 숫자 칸이 하나라도 확인되지 않으면 틀린 표를 넣지 않고 생략한다.
+POWERSHELL_OCR = r"""
+param([string]$Manifest)
+$ErrorActionPreference='Stop'
+[Console]::OutputEncoding=New-Object System.Text.UTF8Encoding($false)
+Add-Type -AssemblyName System.Runtime.WindowsRuntime
+$null=[Windows.Storage.StorageFile,Windows.Storage,ContentType=WindowsRuntime]
+$null=[Windows.Storage.Streams.IRandomAccessStream,Windows.Storage.Streams,ContentType=WindowsRuntime]
+$null=[Windows.Graphics.Imaging.BitmapDecoder,Windows.Graphics.Imaging,ContentType=WindowsRuntime]
+$null=[Windows.Graphics.Imaging.SoftwareBitmap,Windows.Graphics.Imaging,ContentType=WindowsRuntime]
+$null=[Windows.Media.Ocr.OcrEngine,Windows.Foundation,ContentType=WindowsRuntime]
+$null=[Windows.Media.Ocr.OcrResult,Windows.Foundation,ContentType=WindowsRuntime]
+$method=([System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object {$_.Name -eq 'AsTask' -and $_.IsGenericMethod -and $_.GetParameters().Count -eq 1 -and $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation`1'})[0]
+function Await($operation,$type){$task=$method.MakeGenericMethod($type).Invoke($null,@($operation));$task.Wait();return $task.Result}
+$engine=[Windows.Media.Ocr.OcrEngine]::TryCreateFromUserProfileLanguages()
+if($null -eq $engine){throw 'Windows OCR language unavailable. Install Korean or English OCR language in Windows Settings.'}
+$items=Get-Content -LiteralPath $Manifest -Raw -Encoding UTF8|ConvertFrom-Json
+$results=@(foreach($item in $items){
+    $stream=$null;$bitmap=$null
+    try {
+        $file=Await ([Windows.Storage.StorageFile]::GetFileFromPathAsync([string]$item.path)) ([Windows.Storage.StorageFile])
+        $stream=Await ($file.OpenAsync([Windows.Storage.FileAccessMode]::Read)) ([Windows.Storage.Streams.IRandomAccessStream])
+        $decoder=Await ([Windows.Graphics.Imaging.BitmapDecoder]::CreateAsync($stream)) ([Windows.Graphics.Imaging.BitmapDecoder])
+        $bitmap=Await ($decoder.GetSoftwareBitmapAsync()) ([Windows.Graphics.Imaging.SoftwareBitmap])
+        $result=Await ($engine.RecognizeAsync($bitmap)) ([Windows.Media.Ocr.OcrResult])
+        $lines=@($result.Lines | ForEach-Object { $_.Text })
+        @{index=$item.index;text=($lines -join ' ');error=''}
+    } catch { @{index=$item.index;text='';error=$_.Exception.Message} }
+    finally {if($null -ne $stream){$stream.Dispose()};if($null -ne $bitmap){$bitmap.Dispose()}}
+})
+ConvertTo-Json -InputObject $results -Depth 5 -Compress
+"""
+MAX_OCR_TILES = 200
+
+
+def ocr_tiles(ctx, tiles, work):
+    """Windows 기본 OCR로 조각 이미지들을 한 번에 읽는다(PowerShell 1회). 윈도우가 아니거나 실패하면 빈 결과."""
+    if not tiles:
+        return {}
+    if os.name != 'nt':
+        ctx.log('Windows가 아니어서 사이즈표 OCR을 건너뜁니다 → 사이즈표 생략', 'INFO')
+        return {}
+    tiles = tiles[:MAX_OCR_TILES]
+    work = Path(work)
+    work.mkdir(parents=True, exist_ok=True)
+    items = []
+    for i, tile in enumerate(tiles):
+        ctx.checkpoint()
+        path = work / ('tile_' + str(i) + '.png')
+        tile.save(path)
+        items.append({'index': i, 'path': str(path.resolve())})
+    script = work / 'recognize.ps1'
+    script.write_text(POWERSHELL_OCR, encoding='utf-8-sig')
+    manifest = work / 'ocr_input.json'
+    manifest.write_text(json.dumps(items, ensure_ascii=False), encoding='utf-8')
+    command = ['powershell.exe', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', str(script.resolve()), '-Manifest', str(manifest.resolve())]
+    texts = {}
+    with tempfile.TemporaryFile() as stdout, tempfile.TemporaryFile() as stderr:
+        process = subprocess.Popen(command, stdout=stdout, stderr=stderr, creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+        deadline = time.monotonic() + min(180, 40 + len(items))
+        try:
+            while process.poll() is None:
+                ctx.checkpoint()
+                if time.monotonic() > deadline:
+                    raise CrawlError('Windows OCR 시간 초과')
+                time.sleep(.1)
+            stdout.seek(0)
+            stderr.seek(0)
+            output = stdout.read().decode('utf-8-sig', errors='replace')
+            if process.returncode:
+                raise CrawlError('Windows OCR 실패: ' + stderr.read().decode('utf-8', errors='replace')[:300])
+            result = json.loads(output)
+            for item in result if isinstance(result, list) else [result]:
+                texts[int(item['index'])] = str(item.get('text') or '')
+                if item.get('error'):
+                    ctx.log('OCR 오류: ' + str(item['error'])[:200], 'WARNING')
+        except (CrawlError, ValueError, OSError, KeyError) as exc:
+            ctx.log(str(exc) + ' → 사이즈표 생략', 'WARNING')
+            return {}
+        finally:
+            if process.poll() is None:
+                process.terminate()
+                process.wait(timeout=5)
+    return texts
+
+
+def flat_gray(blob):
+    with Image.open(io.BytesIO(blob)) as im:
+        im = im.convert('RGBA')
+        bg = Image.new('RGBA', im.size, (255, 255, 255, 255))
+        bg.alpha_composite(im)
+        return bg.convert('L')
+
+
+def runs(flags, min_len=1, gap=0):
+    """True 구간들의 (시작, 끝). gap 이하로 떨어진 구간은 합침."""
+    out, start = [], None
+    for i, f in enumerate(list(flags) + [False]):
+        if f and start is None:
+            start = i
+        elif not f and start is not None:
+            if out and start - out[-1][1] <= gap:
+                out[-1] = (out[-1][0], i)
+            else:
+                out.append((start, i))
+            start = None
+    return [r for r in out if r[1] - r[0] >= min_len]
+
+
+def chart_grid(gray):
+    """검은 칸선으로 표의 가로선·세로선 위치. 표가 아니면 None."""
+    w, h = gray.size
+    px = gray.load()
+    dark = lambda x, y: px[x, y] < 110
+    hrows = []
+    for y in range(h):
+        best = cur = 0
+        for x in range(w):
+            cur = cur + 1 if dark(x, y) else 0
+            best = max(best, cur)
+        hrows.append(best > w * 0.3)
+    hlines = [((a + b - 1) // 2, a, b) for a, b in runs(hrows)]
+    if len(hlines) < 3:
+        return None
+    top, bottom = hlines[0][0], hlines[-1][0]
+    span = bottom - top
+    vcols = [sum(1 for y in range(top, bottom + 1) if dark(x, y)) > span * 0.9 for x in range(w)]
+    vlines = [((a + b - 1) // 2, a, b) for a, b in runs(vcols)]
+    if len(vlines) < 3:
+        return None
+    return hlines, vlines
+
+
+def text_lines(gray, box):
+    """영역 안의 글자 줄(가로 띠)마다 글자가 있는 좌우 범위까지 잘라낸 상자 목록."""
+    x0, y0, x1, y1 = box
+    if x1 - x0 < 5 or y1 - y0 < 5:
+        return []
+    px = gray.load()
+    rows = [any(px[x, y] < 160 for x in range(x0, x1)) for y in range(y0, y1)]
+    boxes = []
+    for a, b in runs(rows, min_len=6, gap=2):
+        cols = [any(px[x, y] < 160 for y in range(y0 + a, y0 + b)) for x in range(x0, x1)]
+        spans = runs(cols, gap=40)
+        if spans:
+            boxes.append((x0 + spans[0][0], y0 + a, x0 + spans[-1][1], y0 + b))
+    return boxes
+
+
+def tile(gray, box, inset=0):
+    x0, y0, x1, y1 = box
+    crop = gray.crop((x0 + inset, y0 + inset, x1 - inset, y1 - inset)).point(lambda v: 255 if v > 185 else v).convert('RGB')  # 회색 칸 배경 → 흰색
+    factor = max(1.0, min(4.0, 140 / max(1, crop.height)))
+    crop = crop.resize((max(1, round(crop.width * factor)), max(1, round(crop.height * factor))), Image.Resampling.LANCZOS)
+    pad = Image.new('RGB', (crop.width + 60, crop.height + 60), 'white')
+    pad.paste(crop, (30, 30))
+    return pad
+
+
+def number_cell(text):
+    value = re.sub(r'\s+', '', text or '').replace(',', '.').replace('·', '.')
+    value = value.translate(str.maketrans({'O': '0', 'o': '0', 'l': '1', 'I': '1', '|': '1'}))
+    return value if re.fullmatch(r'\d{1,3}(?:\.\d{1,2})?', value) else None
+
+
+def size_chart_html(ctx, blob, ocr=None):
+    """사이즈표 이미지 → HTML(제목·단위·표·소재·안내문). 확인 안 되면 빈 문자열."""
+    try:
+        gray = flat_gray(blob)
+    except (UnidentifiedImageError, OSError, ValueError):
+        return ''
+    grid = chart_grid(gray)
+    if not grid:
+        ctx.log('본문 내장 이미지가 칸선 있는 표가 아니어서 생략', 'INFO')
+        return ''
+    hlines, vlines = grid
+    w, h = gray.size
+    cells = [[(vlines[c][2], hlines[r][2], vlines[c + 1][1], hlines[r + 1][1]) for c in range(len(vlines) - 1)] for r in range(len(hlines) - 1)]
+    left, top, right, bottom = vlines[0][1], hlines[0][1], vlines[-1][2], hlines[-1][2]
+    regions = {'above': text_lines(gray, (0, 0, w, top - 2)),
+               'side': text_lines(gray, (right + 8, top, w, bottom)),
+               'below': text_lines(gray, (0, bottom + 3, w, h))}
+    tiles, index = [], {}
+    for r, row in enumerate(cells):
+        for c, box in enumerate(row):
+            index[('cell', r, c)] = len(tiles)
+            tiles.append(tile(gray, box, inset=3))
+    for name, boxes in regions.items():
+        for i, box in enumerate(boxes):
+            index[(name, i)] = len(tiles)
+            tiles.append(tile(gray, box))
+    with tempfile.TemporaryDirectory() as work:
+        texts = (ocr or ocr_tiles)(ctx, tiles, work)
+    if not texts:
+        return ''
+    read = lambda key: re.sub(r'\s+', ' ', texts.get(index[key], '')).strip()
+    table = [[read(('cell', r, c)) for c in range(len(cells[0]))] for r in range(len(cells))]
+    problems = []
+    for c, head in enumerate(table[0]):
+        if not head:
+            problems.append('머리행 ' + str(c + 1) + '칸 빈칸')
+    for r in range(1, len(table)):
+        if not table[r][0]:
+            problems.append(str(r + 1) + '행 사이즈 빈칸')
+        for c in range(1, len(table[r])):
+            value = number_cell(table[r][c])
+            if value is None:
+                problems.append(str(r + 1) + '행 ' + str(c + 1) + '열 "' + table[r][c] + '"')
+            else:
+                table[r][c] = value
+    if not problems:
+        # 소수점을 놓쳐 35.5가 355로 읽히는 경우 등: 같은 열 값이 중앙값의 절반~두 배를 벗어나면 잘못 읽은 것으로 봄
+        for c in range(1, len(table[0])):
+            values = sorted(float(table[r][c]) for r in range(1, len(table)))
+            middle = values[len(values) // 2]
+            for r in range(1, len(table)):
+                v = float(table[r][c])
+                if middle and not (middle / 2 <= v <= middle * 2):
+                    problems.append(str(r + 1) + '행 ' + str(c + 1) + '열 "' + table[r][c] + '"(같은 열 값과 차이 큼)')
+    if problems:
+        ctx.log('사이즈표 글자 확인 실패(틀린 표를 넣지 않기 위해 생략): ' + ', '.join(problems[:8]), 'WARNING')
+        return ''
+    above = [read(('above', i)) for i in range(len(regions['above']))]
+    title = next((t for t in above if re.search(r'SIZE|사이즈', t, re.I)), 'SIZE SPEC')
+    unit = next((t for t in above if '단위' in t), '')
+    side = [t for t in (read(('side', i)) for i in range(len(regions['side']))) if t]
+    notes = [t for t in (read(('below', i)) for i in range(len(regions['below']))) if t]
+    body = ''.join('<tr>' + ''.join(('<th>' if c == 0 else '<td>') + esc(v) + ('</th>' if c == 0 else '</td>') for c, v in enumerate(row)) + '</tr>' for row in table[1:])
+    head = '<tr>' + ''.join('<th>' + esc(v) + '</th>' for v in table[0]) + '</tr>'
+    markup = ('<h3>' + esc(title) + '</h3>' + ('<p>' + esc(unit) + '</p>' if unit else '')
+              + '<table><thead>' + head + '</thead><tbody>' + body + '</tbody></table>'
+              + ''.join('<p>' + esc(t) + '</p>' for t in side) + ''.join('<p>' + esc(t) + '</p>' for t in notes))
+    ctx.log('사이즈표를 글자 표로 다시 만듦: ' + str(len(table) - 1) + '행 x ' + str(len(table[0])) + '열', 'INFO')
+    return markup
+
+
+def detail_with_tables(ctx, images, tables):
+    if not images and not tables:
+        raise CrawlError('상세페이지 수집 실패: 공식 상품 본문 이미지 없음')
+    markup = '<div>' + ''.join('<p><img src="' + html.escape(u, quote=True) + '" alt="상품 상세"></p>' for u in images) + ''.join(tables) + '</div>'
+    compact, overflow = excel_detail(markup)
+    if overflow:
+        raise CrawlError('상세 HTML Excel 셀 한도 초과')
+    return compact
 
 
 def crawl(ctx):
@@ -463,7 +725,17 @@ def crawl(ctx):
             images = []
             for page in pages:  # 색상별 페이지의 본문 사진을 모두 이어 붙임(같은 주소는 1번)
                 images.extend(u for u in bodies[page['number']] if u not in images)
-            shared = build_detail(ctx, detail_images(ctx, images, cache))
+            tables, seen_charts = [], set()
+            for page in pages:
+                for blob in page.get('inline', []):
+                    digest = hashlib.sha256(blob).hexdigest()
+                    if digest in seen_charts:
+                        continue
+                    seen_charts.add(digest)
+                    markup = size_chart_html(ctx, blob)
+                    if markup:
+                        tables.append(markup)
+            shared = detail_with_tables(ctx, detail_images(ctx, images, cache), tables)
 
         def record_of(page, color):
             record = dict(product_code=raw, product_name=clean_name(page['name'], [BRAND, 'PASSARDI'], [raw]),
