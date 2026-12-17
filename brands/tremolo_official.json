@@ -1,0 +1,180 @@
+{
+  "id": "tremolo_official",
+  "name": "트레몰로",
+  "category": "남성 의류",
+  "crawl_source": "공식 홈페이지",
+  "script": "tremolo_official.py",
+  "execution_level": 1,
+  "interface": "portal_v1",
+  "mapping_mode": "manual",
+  "image_mode": "url",
+  "output_headers": [
+    "품번",
+    "상품명",
+    "색상",
+    "상품 링크",
+    "색상명",
+    "색상코드",
+    "사이즈",
+    "판매가",
+    "정상가",
+    "카테고리",
+    "대표이미지",
+    "추가이미지",
+    "상세페이지 HTML",
+    "원본 상품명"
+  ],
+  "extensions": [],
+  "official_color_codes": true,
+  "image_color_mapping": "hybrid",
+  "capabilities": {
+    "size": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 옵션(option_stock_data) 색상별 사이즈(품절 포함, 095 등 표기 그대로). 정장 SET은 \"상의 …/하의 …\"."
+    },
+    "price": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "상품정보 표 판매가(쿠폰 적용 최적할인가는 사용 안 함)."
+    },
+    "regular_price": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "상품정보 표 소비자가. 없으면 빈칸."
+    },
+    "category": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "상품 페이지 분류 경로(홈 제외)."
+    },
+    "main_image": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "갤러리 product/big 대표 사진(1200x1600)."
+    },
+    "additional_images": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "갤러리 extra/big 추가 사진. 5장 미만이면 반복으로 채움."
+    },
+    "detail_page": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "세정 이미지 서버의 품번 폴더 상세컷 + INFO(소재·세탁) + 사이즈표(_S). 상단 브랜드 배너·공지·배송 배너 제외. 고시 표는 상세참조가 아닌 값만."
+    }
+  },
+  "guide": {
+    "example": "TRNFU3Z9411",
+    "examples": [
+      "TRNFU3Z9411",
+      "TGBGA3W9511_SET",
+      "2761"
+    ],
+    "format": "상품명 끝 품번(색상별로 다름). 정장 SET은 품번_SET 또는 상품번호·URL",
+    "notes": "색상마다 품번이 달라 품번 하나에 한 색상이 나옵니다(자동 연결). 정장 SET은 색상 옵션이 없어 상품명의 색상(예: 네이비)을 쓰고 상의/하의 사이즈를 함께 적습니다.",
+    "method": "공식 검색 후 상품명 끝 품번(SET은 상세 이미지 품번 폴더)이 입력과 정확히 일치하는 상품만 수집.",
+    "required_columns": [
+      "품번"
+    ],
+    "invalid_examples": [
+      ""
+    ],
+    "validation_note": "실제 상품 일치는 조회 후 확인.",
+    "pattern": "^([A-Za-z0-9_-]+|https?://.+)$"
+  },
+  "notes": "트레몰로 공식몰(tremoloofficial.com, 세정 Cafe24). 2026-12-17 실사이트 확인: TRNFU3Z9411(2684), TGBFF4F9131(3728), TRNELYWA311(2531, 상세 _D 1장), 정장 SET 2761(TGBGA3W9511_SET). 상세 이미지는 images.sejungglobal.com.",
+  "fields": {
+    "product_code": {
+      "label": "품번",
+      "supported": true,
+      "status": "conditional",
+      "reason": "출력 컬럼 지원 · 상품별 누락 가능"
+    },
+    "product_name": {
+      "label": "상품명",
+      "supported": true,
+      "status": "conditional",
+      "reason": "출력 컬럼 지원 · 상품별 누락 가능"
+    },
+    "color": {
+      "label": "색상",
+      "supported": true,
+      "status": "conditional",
+      "reason": "출력 컬럼 지원 · 상품별 누락 가능"
+    },
+    "product_url": {
+      "label": "상품 링크",
+      "supported": true,
+      "status": "conditional",
+      "reason": "출력 컬럼 지원 · 상품별 누락 가능"
+    },
+    "size": {
+      "label": "사이즈",
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 옵션(option_stock_data) 색상별 사이즈(품절 포함, 095 등 표기 그대로). 정장 SET은 \"상의 …/하의 …\"."
+    },
+    "barcode": {
+      "label": "바코드",
+      "supported": false,
+      "status": "unsupported",
+      "reason": "독립 결과 컬럼 없음"
+    },
+    "price": {
+      "label": "판매가",
+      "supported": true,
+      "status": "conditional",
+      "reason": "상품정보 표 판매가(쿠폰 적용 최적할인가는 사용 안 함)."
+    },
+    "regular_price": {
+      "label": "정상가",
+      "supported": true,
+      "status": "conditional",
+      "reason": "상품정보 표 소비자가. 없으면 빈칸."
+    },
+    "category": {
+      "label": "카테고리",
+      "supported": true,
+      "status": "conditional",
+      "reason": "상품 페이지 분류 경로(홈 제외)."
+    },
+    "main_image": {
+      "label": "대표이미지",
+      "supported": true,
+      "status": "conditional",
+      "reason": "갤러리 product/big 대표 사진(1200x1600)."
+    },
+    "additional_images": {
+      "label": "추가이미지",
+      "supported": true,
+      "status": "conditional",
+      "reason": "갤러리 extra/big 추가 사진. 5장 미만이면 반복으로 채움."
+    },
+    "detail_page": {
+      "label": "상세페이지",
+      "supported": true,
+      "status": "conditional",
+      "reason": "세정 이미지 서버의 품번 폴더 상세컷 + INFO(소재·세탁) + 사이즈표(_S). 상단 브랜드 배너·공지·배송 배너 제외. 고시 표는 상세참조가 아닌 값만."
+    }
+  },
+  "column_fields": {
+    "품번": "product_code",
+    "상품명": "product_name",
+    "색상": "color",
+    "상품 링크": "product_url",
+    "색상명": "color",
+    "색상코드": "color",
+    "사이즈": "size",
+    "판매가": "price",
+    "정상가": "regular_price",
+    "카테고리": "category",
+    "대표이미지": "main_image",
+    "추가이미지": "additional_images",
+    "상세페이지 HTML": "detail_page",
+    "원본 상품명": null
+  },
+  "hybrid_mapping": true,
+  "additional_image_count": 9,
+  "code_hash": "1a3534c221c349bcf5b29a8336a97db969f3ba207f8476ec9728cfb9745678d2"
+}

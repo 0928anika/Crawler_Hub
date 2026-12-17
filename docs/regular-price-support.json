@@ -430,5 +430,11 @@
     "profile": "godomall",
     "supported": true,
     "reason": "공식 정가 hidden set_goods_fixedPrice(예 49,000, 2026-12-17 M2503 확인). 없으면 빈칸, 판매가로 대체하지 않음."
+  },
+  {
+    "id": "tremolo_official",
+    "profile": "custom",
+    "supported": true,
+    "reason": "공식 상품정보 표 소비자가(예 360,000원, 2026-12-17 TRNFU3Z9411 확인). 없으면 빈칸, 판매가로 대체하지 않음."
   }
 ]
