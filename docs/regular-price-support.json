@@ -418,5 +418,17 @@
     "profile": "godomall",
     "supported": true,
     "reason": "공식 정가(set_goods_fixedPrice), 없으면 할인적용가가 따로 표시된 경우의 할인 전 판매가. 둘 다 없으면 빈칸."
+  },
+  {
+    "id": "oneill_official",
+    "profile": "cafe24",
+    "supported": true,
+    "reason": "공식 소비자가 #span_product_price_custom(예 KRW 88,000, 2026-12-17 OUTR63201 확인). 미표시·0은 빈칸, 판매가로 대체하지 않음."
+  },
+  {
+    "id": "smarket_official",
+    "profile": "godomall",
+    "supported": true,
+    "reason": "공식 정가 hidden set_goods_fixedPrice(예 49,000, 2026-12-17 M2503 확인). 없으면 빈칸, 판매가로 대체하지 않음."
   }
 ]

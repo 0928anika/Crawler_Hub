@@ -1,0 +1,178 @@
+{
+  "id": "smarket_official",
+  "name": "에스마켓",
+  "category": "신발·멀티브랜드",
+  "crawl_source": "공식 홈페이지",
+  "script": "smarket_official.py",
+  "execution_level": 1,
+  "interface": "portal_v1",
+  "mapping_mode": "automatic",
+  "image_mode": "url",
+  "output_headers": [
+    "품번",
+    "상품명",
+    "색상",
+    "상품 링크",
+    "색상명",
+    "색상코드",
+    "사이즈",
+    "판매가",
+    "정상가",
+    "카테고리",
+    "대표이미지",
+    "추가이미지",
+    "상세페이지 HTML",
+    "브랜드"
+  ],
+  "extensions": [],
+  "official_color_codes": true,
+  "image_color_mapping": "verified",
+  "capabilities": {
+    "size": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "상품 옵션(optionSnoInput)의 사이즈 표시값. [품절] 표기만 제거하고 품절 사이즈도 포함, F/FF는 FREE."
+    },
+    "price": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 판매가(hidden set_goods_price)."
+    },
+    "regular_price": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 정가(hidden set_goods_fixedPrice). 없으면 빈칸, 판매가로 대체하지 않음."
+    },
+    "category": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "상품의 대표 분류(cateCd)를 메뉴 이름으로 단계별 표시(예 SHOES > 스포츠 > 워킹화). 메뉴에 없는 분류는 빈칸."
+    },
+    "main_image": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "색상마다 독립 상품 페이지 → 그 페이지 갤러리 첫 컷(t50_ 썸네일의 원본 600x600)."
+    },
+    "additional_images": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "같은 페이지 갤러리 나머지 컷. 색상당 1장뿐인 상품이 많아 부족분은 반복(경고 기록)."
+    },
+    "detail_page": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "상세의 상품별 에디터 이미지(공통 상단 배너·이벤트 공통영역·esmplus 공통 가이드·가로형 사은품 배너 제외) + 상품필수 정보 2열 고시표(쇼핑몰 A/S·고객센터 행 제외)."
+    }
+  },
+  "guide": {
+    "example": "M2503",
+    "examples": [
+      "M2503",
+      "CD1515-004",
+      "7855"
+    ],
+    "pattern": "^([A-Za-z0-9]+([-_][A-Za-z0-9]+)?|https?://.+)$",
+    "format": "자체상품코드(예: M2503), 품번-색상(예: CD1515-004), 상품번호(goodsNo) 또는 상품 URL",
+    "notes": "품번으로 검색해 색상별 상품을 모두 수집합니다. 품번-색상은 해당 색상만. 일부 상품(예 아디다스)은 사이트 검색에 품번이 안 잡히므로 상품번호나 URL로 입력하세요.",
+    "method": "공식 검색 결과의 상품 정보 \"자체상품코드\"와 입력 품번이 일치하는 상품만 수집합니다.",
+    "required_columns": [
+      "품번"
+    ],
+    "invalid_examples": [
+      "M 2503!"
+    ],
+    "validation_note": "실제 상품과 색상 존재는 실행 시 확인."
+  },
+  "notes": "에스마켓(www.smarket.co.kr) 고도몰 멀티브랜드 신발·의류몰. 2026-12-17 실사이트 확인: M2503(7853 PINK·7854 BLACK·7855 IVORY), CD1515(8541), KI5248(9079, 검색 미노출 → 상품번호 입력). 색상마다 독립 상품. 브랜드 컬럼 추가.",
+  "fields": {
+    "product_code": {
+      "label": "품번",
+      "supported": true,
+      "status": "conditional",
+      "reason": "출력 컬럼 지원 · 상품별 누락 가능"
+    },
+    "product_name": {
+      "label": "상품명",
+      "supported": true,
+      "status": "conditional",
+      "reason": "출력 컬럼 지원 · 상품별 누락 가능"
+    },
+    "color": {
+      "label": "색상",
+      "supported": true,
+      "status": "conditional",
+      "reason": "출력 컬럼 지원 · 상품별 누락 가능"
+    },
+    "product_url": {
+      "label": "상품 링크",
+      "supported": true,
+      "status": "conditional",
+      "reason": "출력 컬럼 지원 · 상품별 누락 가능"
+    },
+    "size": {
+      "label": "사이즈",
+      "supported": true,
+      "status": "conditional",
+      "reason": "상품 옵션(optionSnoInput)의 사이즈 표시값. [품절] 표기만 제거하고 품절 사이즈도 포함, F/FF는 FREE."
+    },
+    "barcode": {
+      "label": "바코드",
+      "supported": false,
+      "status": "unsupported",
+      "reason": "독립 결과 컬럼 없음"
+    },
+    "price": {
+      "label": "판매가",
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 판매가(hidden set_goods_price)."
+    },
+    "regular_price": {
+      "label": "정상가",
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 정가(hidden set_goods_fixedPrice). 없으면 빈칸, 판매가로 대체하지 않음."
+    },
+    "category": {
+      "label": "카테고리",
+      "supported": true,
+      "status": "conditional",
+      "reason": "상품의 대표 분류(cateCd)를 메뉴 이름으로 단계별 표시(예 SHOES > 스포츠 > 워킹화). 메뉴에 없는 분류는 빈칸."
+    },
+    "main_image": {
+      "label": "대표이미지",
+      "supported": true,
+      "status": "conditional",
+      "reason": "색상마다 독립 상품 페이지 → 그 페이지 갤러리 첫 컷(t50_ 썸네일의 원본 600x600)."
+    },
+    "additional_images": {
+      "label": "추가이미지",
+      "supported": true,
+      "status": "conditional",
+      "reason": "같은 페이지 갤러리 나머지 컷. 색상당 1장뿐인 상품이 많아 부족분은 반복(경고 기록)."
+    },
+    "detail_page": {
+      "label": "상세페이지",
+      "supported": true,
+      "status": "conditional",
+      "reason": "상세의 상품별 에디터 이미지(공통 상단 배너·이벤트 공통영역·esmplus 공통 가이드·가로형 사은품 배너 제외) + 상품필수 정보 2열 고시표(쇼핑몰 A/S·고객센터 행 제외)."
+    }
+  },
+  "column_fields": {
+    "품번": "product_code",
+    "상품명": "product_name",
+    "색상": "color",
+    "상품 링크": "product_url",
+    "색상명": "color",
+    "색상코드": "color",
+    "사이즈": "size",
+    "판매가": "price",
+    "정상가": "regular_price",
+    "카테고리": "category",
+    "대표이미지": "main_image",
+    "추가이미지": "additional_images",
+    "상세페이지 HTML": "detail_page",
+    "브랜드": null
+  },
+  "code_hash": "0cb3fb20222bf4349e58aca29d9816f9cb057974444d7a263259a55bc2328f11"
+}

@@ -14,7 +14,7 @@ from bs4 import BeautifulSoup
 from PIL import Image, UnidentifiedImageError
 
 SITE = 'https://uclakorea.co.kr'
-CRAWLER_REVISION = '2026-11-08-hybrid-r4'
+CRAWLER_REVISION = '2026-12-17-hybrid-r5'
 POLICY = {'checked': '2026-11-08', 'source': 'https://marketplace.coupang.com/mba/listing',
           'route': 'WING 웹/엑셀', 'min_side': 500, 'max_bytes': 10000000,
           'formats': ('JPEG', 'PNG', 'WEBP'), 'max_aspect': 1.8,
@@ -22,6 +22,18 @@ POLICY = {'checked': '2026-11-08', 'source': 'https://marketplace.coupang.com/mb
 # 색상별 독립 상품 페이지의 공식 모델명과 색상 옵션을 대조한다.
 # 검색의 모든 상품 링크를 조회하고 해당 단일 색상 페이지 갤러리만 사용한다.
 # 상세는 원본 상품 이미지로 조립하며 고시/사이즈 표를 따로 생성하지 않는다.
+
+def size_label(value):
+    """공식몰 ERP 옵션은 3자리로 채워져 있다(SSS/MMM/XL./FFF/095) → S/M/XL/FREE/95."""
+    text = str(value).strip().rstrip('.').strip()
+    if len(text) == 3 and len(set(text)) == 1 and text[0].isalpha():
+        text = text[0]
+    if text.upper() == 'F':
+        return 'FREE'
+    if text.isdigit() and len(text) > 1:
+        text = text.lstrip('0') or '0'
+    return text
+
 
 class CrawlError(Exception):
     """현재 입력 행의 수집 오류."""
@@ -340,8 +352,8 @@ def crawl(ctx):
                             values = item.get('option_value_orginal')
                             if not isinstance(values, list) or len(values) != 2:
                                 raise CrawlError('색상/사이즈 옵션 구조 변경')
-                            if str(values[1]) not in sizes:
-                                sizes.append(str(values[1]))
+                            if size_label(values[1]) not in sizes:
+                                sizes.append(size_label(values[1]))
                         record['size'] = ','.join(sizes)
                     if ctx.enabled('price'):
                         prices = [v.get('option_price') for v in matched]

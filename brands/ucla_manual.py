@@ -14,7 +14,7 @@ from bs4 import BeautifulSoup
 from PIL import Image, UnidentifiedImageError
 
 SITE = 'https://uclakorea.co.kr'
-CRAWLER_REVISION = '2026-11-08-manual-v2'
+CRAWLER_REVISION = '2026-12-17-manual-v3'
 POLICY = {'checked': '2026-11-08', 'source': 'https://marketplace.coupang.com/mba/listing',
           'route': 'WING 웹/엑셀', 'min_side': 500, 'max_bytes': 10000000,
           'formats': ('JPEG', 'PNG', 'WEBP'), 'max_aspect': 1.8,
@@ -22,6 +22,18 @@ POLICY = {'checked': '2026-11-08', 'source': 'https://marketplace.coupang.com/mb
 # 수동 색상 매핑이 필요한 상품 전용. 고유 품번_색상 상품명은 제외한다.
 # 공식 옵션 색상과 전체 갤러리를 수집하고 사진 배정은 사용자에게 맡긴다.
 # 상세는 원본 상품 이미지로 조립하며 고시/사이즈 표를 따로 생성하지 않는다.
+
+def size_label(value):
+    """공식몰 ERP 옵션은 3자리로 채워져 있다(SSS/MMM/XL./FFF/095) → S/M/XL/FREE/95."""
+    text = str(value).strip().rstrip('.').strip()
+    if len(text) == 3 and len(set(text)) == 1 and text[0].isalpha():
+        text = text[0]
+    if text.upper() == 'F':
+        return 'FREE'
+    if text.isdigit() and len(text) > 1:
+        text = text.lstrip('0') or '0'
+    return text
+
 
 class CrawlError(Exception):
     """현재 입력 행의 수집 오류."""
@@ -335,8 +347,8 @@ def _crawl(ctx):
                 for variant in stock:
                     value = variant['option_value_orginal']
                     if re.search(r'\(' + re.escape(color['color_code']) + r'\)\s*$', str(value[0]), re.I):
-                        if str(value[1]) not in sizes:
-                            sizes.append(str(value[1]))
+                        if size_label(value[1]) not in sizes:
+                            sizes.append(size_label(value[1]))
                 size_sets.append(sizes)
         if ctx.enabled('price'):
             values = [v.get('option_price') for v in stock]
