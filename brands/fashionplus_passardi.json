@@ -1,0 +1,200 @@
+{
+  "id": "fashionplus_passardi",
+  "name": "패션플러스 파사디",
+  "category": "브랜드 공통",
+  "crawl_source": "품목번호 직접수집",
+  "script": "fashionplus_passardi.py",
+  "execution_level": 1,
+  "mapping_mode": "manual",
+  "image_color_mapping": "hybrid",
+  "official_color_codes": true,
+  "output_headers": [
+    "상위품목ID",
+    "품번",
+    "상품명",
+    "색상",
+    "상품 링크",
+    "색상명",
+    "색상코드",
+    "사이즈",
+    "판매가",
+    "정상가",
+    "카테고리",
+    "대표이미지",
+    "추가이미지",
+    "상세페이지 HTML",
+    "패션플러스 품목번호",
+    "브랜드",
+    "판매자",
+    "판매자 상품번호",
+    "원본 옵션",
+    "상품정보 원문",
+    "전체 상품사진",
+    "입력품목ID",
+    "하위품목ID"
+  ],
+  "extensions": [],
+  "capabilities": {
+    "size": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 옵션 원문에서 분리 가능한 사이즈만 사용. 분리 불가는 원본 옵션 컬럼에 보존."
+    },
+    "price": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 상품의 판매가 행. 하위 입력도 검증한 상위 상품의 판매가를 사용하며 옵션 원문가격은 원본 옵션에 별도 보존."
+    },
+    "regular_price": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "할인내역 독립 희망소비자가 행. 없으면 빈칸."
+    },
+    "category": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "상품 페이지 스크립트의 공식 분류 fullCategory('아웃도어/레저>등산잡화>장갑'), 없으면 1~3차 category_name·분류 링크. 표시가 없는 상품은 빈칸(브랜드로 대체 안 함)."
+    },
+    "main_image": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "등록 갤러리의 첫 이미지. 스튜디오컷/브랜드 제한 없음. 복수 색상은 수동 매핑."
+    },
+    "additional_images": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "등록 상품 사진 전체를 후보 및 전체 상품사진 컬럼에 보존."
+    },
+    "detail_page": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "판매자 표형 상세: 상품 정보·세탁/취급 표 + 상품정보제공고시 표(텍스트). 매장·가격·배송 안내와 AI 연출컷 제외."
+    }
+  },
+  "guide": {
+    "example": "437086990",
+    "examples": [
+      "437086990",
+      "https://www.fashionplus.co.kr/goods/detail/437086990"
+    ],
+    "pattern": "^.+$",
+    "format": "패션플러스 상위·하위 숫자 품목번호 또는 상품 링크",
+    "notes": "파사디 상품의 패션플러스 품목번호나 상품 링크를 넣으세요. 상세가 텍스트 표로만 된 상품도 수집합니다.",
+    "method": "품목번호로 상품/옵션 API/본문 직접 조회. 검색 없음.",
+    "required_columns": [
+      "품번"
+    ],
+    "invalid_examples": [],
+    "validation_note": "상품명과 og:url로 요청 품목번호 검증."
+  },
+  "notes": "패션플러스 파사디(PASSARDI) 전용. 판매자가 이미지 대신 HTML 표로 만든 상세(437086990 노원세이브존점 등)를 수집: PRODUCT INFO·CARE 표 + 상품정보제공고시(상세 NOTICE 표, 페이지 고시의 실제 값 보충). 매장 머리글·홍보 띠·가격 상자·배송/교환 안내·AI 연출컷(cdn.fashn.ai) 제외. 상세 이미지 조회 실패는 그 이미지만 건너뜀. 갤러리 사진이 1장뿐인 상품이 많아 추가이미지는 반복으로 채움. 2026-12-18 실페이지 확인.",
+  "image_mode": "url",
+  "interface": "portal_v1",
+  "group_manual_pending": true,
+  "fields": {
+    "product_code": {
+      "label": "품번",
+      "supported": true,
+      "status": "conditional",
+      "reason": "출력 컬럼 지원 · 상품별 누락 가능"
+    },
+    "product_name": {
+      "label": "상품명",
+      "supported": true,
+      "status": "conditional",
+      "reason": "출력 컬럼 지원 · 상품별 누락 가능"
+    },
+    "color": {
+      "label": "색상",
+      "supported": true,
+      "status": "conditional",
+      "reason": "출력 컬럼 지원 · 상품별 누락 가능"
+    },
+    "product_url": {
+      "label": "상품 링크",
+      "supported": true,
+      "status": "conditional",
+      "reason": "출력 컬럼 지원 · 상품별 누락 가능"
+    },
+    "size": {
+      "label": "사이즈",
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 옵션 원문에서 분리 가능한 사이즈만 사용. 분리 불가는 원본 옵션 컬럼에 보존."
+    },
+    "barcode": {
+      "label": "바코드",
+      "supported": false,
+      "status": "unsupported",
+      "reason": "독립 결과 컬럼 없음"
+    },
+    "price": {
+      "label": "판매가",
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 상품의 판매가 행. 하위 입력도 검증한 상위 상품의 판매가를 사용하며 옵션 원문가격은 원본 옵션에 별도 보존."
+    },
+    "regular_price": {
+      "label": "정상가",
+      "supported": true,
+      "status": "conditional",
+      "reason": "할인내역 독립 희망소비자가 행. 없으면 빈칸."
+    },
+    "category": {
+      "label": "카테고리",
+      "supported": true,
+      "status": "conditional",
+      "reason": "상품 페이지 스크립트의 공식 분류 fullCategory('아웃도어/레저>등산잡화>장갑'), 없으면 1~3차 category_name·분류 링크. 표시가 없는 상품은 빈칸(브랜드로 대체 안 함)."
+    },
+    "main_image": {
+      "label": "대표이미지",
+      "supported": true,
+      "status": "conditional",
+      "reason": "등록 갤러리의 첫 이미지. 스튜디오컷/브랜드 제한 없음. 복수 색상은 수동 매핑."
+    },
+    "additional_images": {
+      "label": "추가이미지",
+      "supported": true,
+      "status": "conditional",
+      "reason": "등록 상품 사진 전체를 후보 및 전체 상품사진 컬럼에 보존."
+    },
+    "detail_page": {
+      "label": "상세페이지",
+      "supported": true,
+      "status": "conditional",
+      "reason": "판매자 표형 상세: 상품 정보·세탁/취급 표 + 상품정보제공고시 표(텍스트). 매장·가격·배송 안내와 AI 연출컷 제외."
+    }
+  },
+  "column_fields": {
+    "상위품목ID": null,
+    "품번": "product_code",
+    "상품명": "product_name",
+    "색상": "color",
+    "상품 링크": "product_url",
+    "색상명": "color",
+    "색상코드": "color",
+    "사이즈": "size",
+    "판매가": "price",
+    "정상가": "regular_price",
+    "카테고리": "category",
+    "대표이미지": "main_image",
+    "추가이미지": "additional_images",
+    "상세페이지 HTML": "detail_page",
+    "패션플러스 품목번호": null,
+    "브랜드": null,
+    "판매자": null,
+    "판매자 상품번호": null,
+    "원본 옵션": null,
+    "상품정보 원문": null,
+    "전체 상품사진": null,
+    "입력품목ID": null,
+    "하위품목ID": null
+  },
+  "hybrid_mapping": true,
+  "mapping_image_order": "source",
+  "export_prefix_headers": [
+    "상위품목ID"
+  ],
+  "export_all_additional_images": true,
+  "code_hash": "70ad69455a270c91acb8dfe47678d2513aabaf59d0ef47ccd832fce3d4e59aa6"
+}
