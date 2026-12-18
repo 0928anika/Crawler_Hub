@@ -8,7 +8,7 @@ const PhotoReview=(()=>{
  let recovery=null;
  function canLeave(){
   if(busy||(dirty&&!confirm('저장하지 않은 사진 제외 변경이 있습니다. 저장하지 않고 나갈까요?')))return false;
-  recovery?.close();return true;
+  closeGallery();return true;
  }
  function isDirty(){return dirty}
  function status(){
@@ -28,44 +28,67 @@ const PhotoReview=(()=>{
  }
  function filter(){
   const q=$('photoReviewSearch').value.trim().toLocaleLowerCase();filters.keep=[];filters.trash=[];
-  for(const p of data?.photos||[])if(!q||(p.code+' '+p.name+' '+p.colors).toLocaleLowerCase().includes(q))filters[excluded.has(p.id)?'trash':'keep'].push(p);
+  for(const p of shown)if(!q||(p.code+' '+p.name+' '+p.colors).toLocaleLowerCase().includes(q))filters[excluded.has(p.id)?'trash':'keep'].push(p);
  }
- function renderPane(side,scrollOnly=false){
+ function renderPane(side,scrollOnly=false,appendOnly=false){
   const host=$(paneIds[side]),list=filters[side],width=host.clientWidth-28,cols=Math.max(1,Math.floor((width+limits.gap)/(limits.min+limits.gap)));
   const rows=Math.ceil(list.length/cols),height=rows*limits.row;
   if(host.scrollTop>height)host.scrollTop=Math.max(0,height-host.clientHeight);
   const start=Math.max(0,Math.floor(host.scrollTop/limits.row)-2),end=Math.min(rows,Math.ceil((host.scrollTop+host.clientHeight)/limits.row)+2);
   const range=start+':'+end+':'+cols;
   if(scrollOnly&&host.dataset.range===range)return;
+  // Grow the existing grid without detaching a card under the pointer.
+  const oldGrid=host.querySelector('.photo-gallery-grid');
+  const extend=appendOnly&&oldGrid?.childElementCount&&host.dataset.range?.startsWith(start+':')&&host.dataset.range.endsWith(':'+cols);
   host.dataset.range=range;
-  const canvas=el('div',undefined,'photo-gallery-canvas');canvas.style.height=Math.max(height,host.clientHeight-28)+'px';
-  if(!list.length){const empty=el('div',undefined,'photo-gallery-empty');empty.append(el('span',side==='keep'?'▧':'♲'),el('b',side==='keep'?'표시할 사진이 없습니다':'쓰레기통이 비어 있습니다'),el('p',side==='keep'?'검색어를 확인하거나 사진을 복원하세요':'왼쪽에서 제외할 사진을 선택해 옮겨주세요'));canvas.append(empty)}
-  const grid=el('div',undefined,'photo-gallery-grid');grid.style.gridTemplateColumns='repeat('+cols+', minmax(0, 1fr))';grid.style.top=start*limits.row+'px';
+  const canvas=extend?oldGrid.parentElement:el('div',undefined,'photo-gallery-canvas');
+  canvas.style.height=Math.max(height,host.clientHeight-28)+'px';
+  if(extend&&start*cols+oldGrid.childElementCount>=Math.min(list.length,end*cols))return;
+  if(!list.length){const empty=el('div',undefined,'photo-gallery-empty');const loading=side==='keep'&&finished<groupCount;empty.append(el('span',side==='keep'?'▧':'♲'),el('b',loading?'사진을 준비하고 있습니다':side==='keep'?'표시할 사진이 없습니다':'쓰레기통이 비어 있습니다'),el('p',loading?'준비가 끝난 품번부터 여기에 표시됩니다':side==='keep'?'검색어를 확인하거나 사진을 복원하세요':'왼쪽에서 제외할 사진을 선택해 옮겨주세요'));canvas.append(empty)}
+  const grid=extend?oldGrid:el('div',undefined,'photo-gallery-grid');grid.style.gridTemplateColumns='repeat('+cols+', minmax(0, 1fr))';grid.style.top=start*limits.row+'px';
   const previous=new Map([...host.querySelectorAll('.photo-review-card')].map(card=>[card.dataset.photoId,card]));
-  for(let index=start*cols;index<Math.min(list.length,end*cols);index++){
+  for(let index=start*cols+(extend?grid.childElementCount:0);index<Math.min(list.length,end*cols);index++){
    const p=list[index];
    const existing=previous.get(p.id);
    if(existing&&(previewFailures.has(p.id)||!existing.querySelector('.photo-thumbnail-error'))){
     const checked=selected[side].has(p.id);
     existing.classList.toggle('selected',checked);existing.setAttribute('aria-pressed',String(checked));
-    existing.querySelector('.photo-review-check').textContent=checked?'✓':'';existing.disabled=busy;
+    existing.querySelector('.photo-review-check').textContent=checked?'✓':'';
     grid.append(existing);continue;
    }
    const card=button('',()=>toggle(side,p.id),'photo-review-card'+(selected[side].has(p.id)?' selected':''));card.dataset.photoId=p.id;card.setAttribute('aria-pressed',String(selected[side].has(p.id)));card.setAttribute('aria-label',p.code+' '+p.colors+' 사진 선택');
-   const shot=el('div',undefined,'photo-review-shot');showPreview(shot,p,index);
-   const check=el('span',selected[side].has(p.id)?'✓':'','photo-review-check');shot.append(check);card.append(shot,el('b',p.code),el('small',p.colors||'색상 미연결'));card.title=p.name+' · '+p.colors;card.disabled=busy;
+   const shot=el('div',undefined,'photo-review-shot');showPreview(shot,p);
+   const check=el('span',selected[side].has(p.id)?'✓':'','photo-review-check');shot.append(check);card.append(shot,el('b',p.code),el('small',p.colors||'색상 미연결'));card.title=p.name+' · '+p.colors;
    card.oncontextmenu=e=>{e.preventDefault();if(!safeUrl(p.url))return;$('largeImage').src=p.url;$('lightboxTitle').textContent=p.code+' · '+p.colors;$('largeOriginal').href=p.url;$('lightbox').showModal()};grid.append(card);
   }
-  canvas.append(grid);host.replaceChildren(canvas);
+  if(!extend){
+   // Off-screen images stay ready, but don't retain old grids and click handlers.
+   for(const img of host.querySelectorAll('.photo-review-shot img'))img.remove();
+   canvas.append(grid);host.replaceChildren(canvas);
+  }
  }
- function render(){filter();renderPane('keep');renderPane('trash');status()}
+ function render(appendOnly=false){filter();renderPane('keep',false,appendOnly);renderPane('trash',false,appendOnly);status()}
  function toggle(side,id){if(busy)return;const set=selected[side];set.has(id)?set.delete(id):set.add(id);const card=$(paneIds[side]).querySelector('[data-photo-id="'+id+'"]');if(card){card.classList.toggle('selected',set.has(id));card.setAttribute('aria-pressed',String(set.has(id)));card.querySelector('.photo-review-check').textContent=set.has(id)?'✓':''}status()}
  function selectAll(side){if(busy)return;const all=filters[side].every(p=>selected[side].has(p.id));for(const p of filters[side])all?selected[side].delete(p.id):selected[side].add(p.id);renderPane(side);status()}
  function move(side){if(busy||!selected[side].size)return;for(const id of selected[side])side==='keep'?excluded.add(id):excluded.delete(id);selected[side].clear();dirty=true;render()}
- function failureStatus(){
+ const prepared=new Map(),waiting=new Set(),shown=[];
+ let groupCount=0,finished=0,paint=0,retrying=false;
+ function closeGallery(){
+  request++;cancelAnimationFrame(paint);paint=0;
+  recovery?.close();
+  for(const host of Object.values(paneIds))$(host).replaceChildren();
+  for(const cancel of waiting)cancel();
+  prepared.clear();shown.length=0;previewFailures.clear();
+  groupCount=finished=0;retrying=false;
+ }
+ function progress(){
   hide('photoPreviewLoading',!previewFailures.size);
   const first=previewFailures.values().next().value;
   $('photoPreviewLabel').textContent=first?'미리보기 '+previewFailures.size+'장 표시 실패 · '+first.slice(0,160)+' · 사진은 수집 목록에 그대로 남아 있습니다.':'';
+  $('photoPreviewRetry').disabled=retrying;
+  if(!data)return;
+  const count=finished<groupCount?finished+' / '+groupCount+'개 품번 준비 완료 · 준비되는 대로 맨 아래에 추가됩니다':groupCount+'개 품번';
+  $('photoReviewName').textContent=(S.job?.name||'')+' · '+count+' · '+data.photos.length+'장'+(data.excluded_tasks?' · 실패·미완료 '+data.excluded_tasks+'건 제외':'');
  }
  // A slow image host must leave local HTTP connections free for saving and navigation.
  // Share each recovery request across cards, including after scrolling or moving a photo.
@@ -114,40 +137,116 @@ const PhotoReview=(()=>{
    }
   };
  }
- function showPreview(shot,p,index){
-  const seq=request,img=el('img'),label=el('span','불러오는 중…','photo-thumbnail-label');
-  if(index>=6)img.loading='lazy';
-  img.decoding='async';img.alt=p.code+' '+p.colors;img.referrerPolicy='no-referrer';
-  shot.append(img,label);
-  const current=()=>seq===request&&S.page==='photos'&&shot.isConnected;
-  function failed(reason){
-   img.hidden=true;label.textContent='미리보기 실패 · 우클릭으로 원본 확인';
-   shot.title=reason;shot.classList.add('photo-thumbnail-error');
-   previewFailures.set(p.id,reason);failureStatus();
-  }
-  async function recover(){
-   label.textContent='다시 불러오는 중…';
-   try{
+ function readImage(url,p){
+  return new Promise((resolve,reject)=>{
+   const img=el('img');
+   img.decoding='async';img.alt=p.code+' '+p.colors;img.referrerPolicy='no-referrer';
+   function finish(error){
+    clearTimeout(timer);waiting.delete(cancel);img.onload=img.onerror=null;
+    if(error){img.removeAttribute('src');reject(error)}else resolve(img);
+   }
+   const cancel=()=>finish(Error('미리보기 취소'));
+   const timer=setTimeout(()=>finish(Error('이미지 응답 시간 초과')),15000);
+   waiting.add(cancel);
+   img.onload=()=>finish();
+   img.onerror=()=>finish(Error('이미지를 표시할 수 없습니다.'));
+   img.src=url;
+  });
+ }
+ async function preparePhoto(p,seq){
+  if(!safeUrl(p.url))return '수집한 사진 주소를 확인할 수 없습니다.';
+  try{
+   let img;
+   if(!recovery.has(p.thumbnail_url)){
+    try{img=await readImage(p.url,p)}catch{ /* Recover only the failed image below. */ }
+   }
+   if(seq!==request)return;
+   if(!img){
     const src=await recovery.get(p.thumbnail_url);
-    if(!src||!current())return;
-    img.onerror=()=>{if(current())failed('서버에서 받은 이미지를 표시할 수 없습니다.')};
-    img.src=src;
-   }catch(error){
-    if(current()&&error.name!=='AbortError')failed(error.message||'미리보기 조회 실패');
+    if(!src||seq!==request)return;
+    img=await readImage(src,p);
+   }
+   if(seq===request)prepared.set(p.id,img);
+  }catch(error){return error.message||'미리보기 조회 실패'}
+ }
+ function showPreview(shot,p){
+  const img=prepared.get(p.id);
+  if(img){shot.append(img);return}
+  shot.title=previewFailures.get(p.id)||'이미지를 표시할 수 없습니다.';
+  shot.classList.add('photo-thumbnail-error');
+  shot.append(el('span','미리보기 실패 · 우클릭으로 원본 확인','photo-thumbnail-label'));
+ }
+ function byCode(photos){
+  const groups=new Map();
+  for(const p of photos){
+   const key=String(p.code||'').trim().toUpperCase()||p.id.split(':')[0];
+   if(!groups.has(key))groups.set(key,[]);
+   groups.get(key).push(p);
+  }
+  return [...groups.values()];
+ }
+ // Only append a complete product. Loading order never changes the collected data
+ // or the order of the photos within that product.
+ async function prepareGroups(groups,seq){
+  const workers=Math.min(4,groups.length);
+  let cursor=0;
+  async function productWorker(){
+   while(seq===request&&cursor<groups.length){
+    const group=groups[cursor++],failures=new Map();
+    let next=0;
+    async function imageWorker(){
+     while(seq===request&&next<group.length){
+      const p=group[next++];
+      if(prepared.has(p.id))continue;
+      const reason=await preparePhoto(p,seq);
+      if(reason)failures.set(p.id,reason);
+     }
+    }
+    await Promise.all(Array.from({length:Math.min(group.length,Math.floor(8/workers))},imageWorker));
+    if(seq!==request)return;
+    for(const [id,reason] of failures)previewFailures.set(id,reason);
+    shown.push(...group);finished++;
+    if(!paint)paint=requestAnimationFrame(()=>{
+     paint=0;
+     if(seq!==request)return;
+     progress();render(true);
+    });
    }
   }
-  if(previewFailures.has(p.id)){failed(previewFailures.get(p.id));return}
-  if(!safeUrl(p.url)){failed('수집한 사진 주소를 확인할 수 없습니다.');return}
-  img.onload=()=>label.remove();
-  if(recovery.has(p.thumbnail_url)){recover();return}
-  img.onerror=()=>{if(current())recover()};
-  img.src=p.url;
+  await Promise.all(Array.from({length:workers},productWorker));
+ }
+ async function retryFailed(){
+  if(retrying||!previewFailures.size)return;
+  const seq=request;
+  const groups=byCode(shown).filter(group=>group.some(p=>previewFailures.has(p.id)));
+  const pending=new Set(groups.flat());
+  const keep=shown.filter(p=>!pending.has(p));
+  shown.length=0;shown.push(...keep);finished-=groups.length;
+  retrying=true;previewFailures.clear();progress();render();
+  try{await prepareGroups(groups,seq)}
+  finally{if(seq===request){retrying=false;progress()}}
  }
  async function load(){
-  const seq=++request;recovery?.close();recovery=createRecovery();previewFailures.clear();failureStatus();reviewJobId=S.jobId;data=null;dirty=false;selected={keep:new Set(),trash:new Set()};excluded=new Set();$('photoReviewName').textContent=S.job?.name||'';$('photoReviewSearch').value='';
-  filters.keep=[];filters.trash=[];drag=null;status();
-  for(const id of Object.values(paneIds))skeleton($(id));$('photoReviewStatus').textContent='수집된 사진을 불러오고 있습니다…';$('photoReviewSave').disabled=true;
-  try{const result=await api('/api/jobs/'+reviewJobId+'/photo-review');if(seq!==request||S.page!=='photos')return;data=result;excluded=new Set(data.photos.filter(p=>p.excluded).map(p=>p.id));$('photoReviewName').textContent=(S.job?.name||'')+' · '+data.products+'개 품번 · '+data.photos.length+'장'+(data.excluded_tasks?' · 실패·미완료 '+data.excluded_tasks+'건 제외':'');for(const id of Object.values(paneIds))$(id).scrollTop=0;render()}catch(e){if(seq!==request||S.page!=='photos')return;for(const id of Object.values(paneIds)){empty($(id),'사진을 불러오지 못했습니다',e.message);$(id).append(button('다시 불러오기',load))}throw e}
+  closeGallery();
+  const seq=request;
+  recovery=createRecovery();reviewJobId=S.jobId;data=null;dirty=false;
+  selected={keep:new Set(),trash:new Set()};excluded=new Set();$('photoReviewName').textContent=S.job?.name||'';$('photoReviewSearch').value='';
+  filters.keep=[];filters.trash=[];drag=null;status();progress();
+  for(const id of Object.values(paneIds))skeleton($(id));
+  $('photoReviewStatus').textContent='수집된 사진을 불러오고 있습니다…';
+  try{
+   const result=await api('/api/jobs/'+reviewJobId+'/photo-review');
+   if(seq!==request||S.page!=='photos')return;
+   data=result;excluded=new Set(data.photos.filter(p=>p.excluded).map(p=>p.id));
+   const groups=byCode(data.photos);groupCount=groups.length;
+   for(const id of Object.values(paneIds))$(id).scrollTop=0;
+   progress();render();
+   void prepareGroups(groups,seq);
+  }catch(e){
+   if(seq!==request||S.page!=='photos')return;
+   for(const id of Object.values(paneIds)){empty($(id),'사진을 불러오지 못했습니다',e.message);$(id).append(button('다시 불러오기',load))}
+   throw e;
+  }
  }
  async function save(draft=false,mapNext=false){
   if(busy||!data)return;busy=true;status();
@@ -165,7 +264,7 @@ const PhotoReview=(()=>{
  document.addEventListener('pointerup',pointerEnd);document.addEventListener('pointercancel',pointerEnd);window.addEventListener('blur',()=>pointerEnd());
  for(const side of ['keep','trash']){let frame=null;$(paneIds[side]).addEventListener('scroll',()=>{if(!data||S.page!=='photos'||frame)return;frame=requestAnimationFrame(()=>{frame=null;if(data&&S.page==='photos')renderPane(side,true)})},{passive:true})}
  let searchFrame=null;$('photoReviewSearch').oninput=()=>{cancelAnimationFrame(searchFrame);searchFrame=requestAnimationFrame(()=>{if(!data||S.page!=='photos')return;for(const id of Object.values(paneIds))$(id).scrollTop=0;render()})};
- $('photoPreviewRetry').onclick=()=>{previewFailures.clear();failureStatus();render()};
+ $('photoPreviewRetry').onclick=run(retryFailed);
  $('photoKeepSelect').onclick=()=>selectAll('keep');$('photoTrashSelect').onclick=()=>selectAll('trash');$('photoTrashMove').onclick=()=>move('keep');$('photoRestore').onclick=()=>move('trash');$('photoReviewSave').onclick=run(()=>save(false));$('photoReviewMap').onclick=run(()=>save(false,true));$('photoReviewDraft').onclick=run(()=>save(true));$('photoReviewExit').onclick=run(()=>navigate('review'));
  new ResizeObserver(()=>{if(S.page==='photos'&&data){renderPane('keep',true);renderPane('trash',true)}}).observe($('photoKeepGallery'));
  window.addEventListener('beforeunload',e=>{if(dirty||busy){e.preventDefault();e.returnValue=''}});

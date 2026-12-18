@@ -17,6 +17,9 @@ class GalleryBrowserTest(unittest.TestCase):
                        url=f'https://images.example.test/photos/{i}.jpg?keep=1',
                        thumbnail_url=f'/api/jobs/{job_id}/photo-thumbnail?image={i}')
                   for i in range(500)]
+        # Non-adjacent rows belong to the same product, even across colors.
+        photos[4].update(code='CODE0', colors='Blue')
+        photos[5].update(code='CODE2', colors='Blue')
         visited, delayed, errors = [], [], []
         image = '<svg xmlns="http://www.w3.org/2000/svg" width="140" height="140"><circle r="80"/></svg>'
 
@@ -25,7 +28,7 @@ class GalleryBrowserTest(unittest.TestCase):
             path = urlsplit(url).path
             visited.append(url)
             if path == review:
-                return route.fulfill(json=dict(photos=photos, products=len(photos), revision=0))
+                return route.fulfill(json=dict(photos=photos, products=498, revision=0))
             if path == '/api/brands':
                 return route.fulfill(json=dict(brands=[], fields={}, required=[], optional=[]))
             if url.endswith(photos[1]['thumbnail_url']):
@@ -75,18 +78,37 @@ class GalleryBrowserTest(unittest.TestCase):
                 self.assertEqual(page.locator('#photoKeepCount').inner_text(), '500')
                 self.assertEqual(len(delayed), 1)
                 self.assertNotIn(photos[-1]['url'], visited)
+                self.assertIn(photos[4]['url'], visited)
+                self.assertEqual(page.locator('[data-photo-id="0"],[data-photo-id="4"]').count(), 0)
+                cards = page.locator('#photoKeepGallery .photo-review-card')
+                ids = cards.evaluate_all('(cards)=>cards.map(c=>c.dataset.photoId)')
+                self.assertEqual(ids[ids.index('2') + 1], '5')
                 self.assertTrue(page.locator('#photoReviewSave').is_enabled())
                 page.locator('[data-photo-id="2"]').click()
                 page.locator('#photoTrashMove').click()
                 self.assertEqual(page.locator('#photoTrashCount').inner_text(), '1')
                 page.locator('#photoPreviewRetry').click()
-                page.wait_for_function("()=>document.querySelector('[data-photo-id=\"1\"] img').naturalWidth>0")
+                page.locator('#photoReviewSearch').fill('CODE1')
+                page.wait_for_function("()=>document.querySelector('[data-photo-id=\"1\"] img')?.naturalWidth>0")
                 self.assertEqual(visited.count(photos[1]['url']), 2)
+                page.locator('#photoReviewSearch').fill('')
+                page.wait_for_function("()=>document.getElementById('photoReviewName').textContent.includes('497 / 498')")
+                page.wait_for_function("()=>document.querySelector('[data-photo-id=\"5\"] img')?.naturalWidth>0")
+                self.assertIn(photos[-1]['url'], visited)
+                self.assertEqual(page.locator('[data-photo-id="0"],[data-photo-id="4"]').count(), 0)
+                first = cards.first.element_handle()
+                before = cards.evaluate_all('(cards)=>cards.map(c=>c.dataset.photoId)')
                 for route in delayed:
                     route.fulfill(content_type='image/svg+xml', body=image)
-                page.locator('#photoReviewSearch').fill('CODE499')
-                page.wait_for_function("()=>document.querySelector('[data-photo-id=\"499\"] img')?.naturalWidth>0")
-                self.assertIn(photos[-1]['url'], visited)
+                page.wait_for_function("()=>!document.getElementById('photoReviewName').textContent.includes(' / ')")
+                self.assertTrue(first.evaluate('(card)=>card.isConnected'))
+                self.assertEqual(before, cards.evaluate_all('(cards)=>cards.map(c=>c.dataset.photoId)'))
+                page.locator('#photoKeepGallery').evaluate('(host)=>host.scrollTop=host.scrollHeight')
+                page.wait_for_function("()=>document.querySelector('[data-photo-id=\"4\"] img')?.naturalWidth>0")
+                self.assertEqual(cards.evaluate_all('(cards)=>cards.slice(-2).map(c=>c.dataset.photoId)'), ['0','4'])
+                self.assertEqual(page.locator('#photoTrashCount').inner_text(), '1')
+                for i in (0, 2, 4, 5):
+                    self.assertEqual(visited.count(photos[i]['url']), 1)
                 fallback = [urlsplit(url).query for url in visited if '/photo-thumbnail?' in url]
                 self.assertCountEqual(fallback, ['image=1', 'image=3'])
                 self.assertTrue(page.locator('#photoPreviewLoading').is_hidden())
