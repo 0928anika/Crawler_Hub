@@ -20,6 +20,8 @@ import admin
 import color_mapping
 import ai_mapping
 import request_list
+import photo_exclusion
+import photo_thumbnails
 import local_images
 import zipfile
 import uuid
@@ -136,11 +138,11 @@ def find_result_item(job, items, item_id, grouped_pending=False):
 
 class Handler(BaseHTTPRequestHandler):
     def log_message(self,*_):pass
-    def send(self,body,mime='application/json',status=200,attachment=None):
+    def send(self,body,mime='application/json',status=200,attachment=None,cache_control='no-store'):
         if not isinstance(body,bytes):body=json.dumps(body,ensure_ascii=False,default=str).encode('utf-8')
         try:
             self.send_response(status);self.send_header('Content-Type',mime);self.send_header('Content-Length',str(len(body)))
-            self.send_header('Cache-Control','no-store');self.send_header('X-Content-Type-Options','nosniff');self.send_header('Referrer-Policy','no-referrer')
+            self.send_header('Cache-Control',cache_control);self.send_header('X-Content-Type-Options','nosniff');self.send_header('Referrer-Policy','no-referrer')
             if attachment:self.send_header('Content-Disposition',disposition(attachment))
             self.end_headers()
             self.wfile.write(body)
@@ -215,6 +217,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.send([j.summary() for k,j in JOBS.items() if k not in seen]+rows)
         if path.startswith('/api/jobs/'):
             parts=path.strip('/').split('/');job=job_for(parts[2]);action=parts[3] if len(parts)>3 else ''
+            if action=='photo-thumbnail':return self.send(photo_thumbnails.thumbnail(job,query.get('image',[''])[0]),'image/jpeg',cache_control='private, max-age=31536000, immutable')
             if action=='image':
                 file=local_images.fs_path(local_images.asset_path(job,query.get('path',[''])[0]))
                 if not file.is_file():return self.send({'error':'이미지 파일이 없습니다'},status=404)
@@ -236,7 +239,11 @@ class Handler(BaseHTTPRequestHandler):
                 job.save();file=job.dir/'result.xlsx'
                 return self.send(file.read_bytes(),'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',attachment=request_list.result_filename(job.brand.get('name','')))
             if action=='mapping' and len(parts)==5 and parts[4]=='ai':return self.send(ai_mapping.status(job))
+            if action=='photo-review':return self.send(photo_exclusion.gallery(job))
             if action=='mapping':
+                # Finalization owns data_lock. Read only its immutable progress snapshot.
+                if parts[4:]==['finish-progress']:
+                    return self.send(getattr(job,'_mapping_finish_progress',None) or {})
                 with job.data_lock:
                     if len(parts)==5 and parts[4]=='detail':return self.send(color_mapping.detail_preview(job,query.get('group_id',[''])[0]))
                     return self.send(color_mapping.snapshot(job))
@@ -246,7 +253,7 @@ class Handler(BaseHTTPRequestHandler):
             if action=='items':
                 with job.data_lock:
                     items=color_mapping.visible_items(job)
-                    manual_pending=color_mapping.is_manual(job) and not color_mapping.snapshot(job)['finalized']
+                    manual_pending=color_mapping.uses_mapping_results(job) and not color_mapping.snapshot(job)['finalized']
                     if len(parts)>4:
                         if not re.fullmatch(r'\d+',parts[4]):raise ValueError('올바른 결과 ID가 필요합니다.')
                         item=find_result_item(job,items,parts[4],manual_pending and job.brand.get('group_manual_pending',False))
@@ -284,7 +291,7 @@ class Handler(BaseHTTPRequestHandler):
             _,_,n,slot=path.split('/');color=['#253448','#e5d9c7','#8fa8d0'][int(n)%3]
             svg=f'<svg xmlns="http://www.w3.org/2000/svg" width="600" height="660"><rect width="600" height="660" fill="#f3f5f8"/><path d="M195 140L110 220 160 290 200 260 200 500 400 500 400 260 440 290 490 220 405 140 350 120Q300 190 250 120Z" fill="{color}"/><text x="300" y="570" text-anchor="middle" font-family="Arial" fill="#64748b" font-size="20">Crawler Hub / SAMPLE {slot}</text></svg>'
             return self.send(svg.encode(),'image/svg+xml')
-        if path in ('/app.js','/am-mapping.js','/mapping-filters.js','/style.css','/image-groups.css'):
+        if path in ('/app.js','/am-mapping.js','/mapping-filters.js','/style.css','/image-groups.css','/photo-review.js','/photo-review.css'):
             return self.send((ROOT/'static'/path[1:]).read_bytes(),'text/javascript; charset=utf-8' if path.endswith('js') else 'text/css; charset=utf-8')
         return self.send({'error':'찾을 수 없습니다'},status=404)
     def remote_login(self):
@@ -342,7 +349,6 @@ class Handler(BaseHTTPRequestHandler):
                 with LOCK:
                     brand=get_brand(data['brand']);check_start(brand['execution_resources'])
                     result,headers,rows=validate_input(data,brand)
-                    if brand.get('mapping_mode')=='manual' and not any(k in result['selected'] for k in ('main_image','additional_images')):raise ValueError('수동 색상 매핑에는 대표 또는 추가이미지 수집을 선택하세요.')
                     if not result['valid']:raise ValueError('입력 검증 실패: '+', '.join(result['missing_columns'])+' / '+str(result['invalid_count'])+'개 입력 오류')
                     if not brand['available']:raise ValueError('브랜드 크롤러 파일이 없습니다.')
                     job=Job(brand,headers,rows,False,result['selected'],data.get('name'));JOBS[job.id]=job
@@ -374,10 +380,12 @@ class Handler(BaseHTTPRequestHandler):
             if action=='targets':
                 result=job.edit_targets(data)
                 return self.send(dict(result,job=job.summary(),rows=job.target_rows()))
+            if action=='photo-review':return self.send(photo_exclusion.save(job,data))
             if action in ('continue','retry-failed'):
                 with LOCK:
-                    check_start(job_resources(job),exclude_id=job.id)
-                    job.prepare_rerun(action)
+                    current=get_brand(job.brand['id'])
+                    check_start(current['execution_resources'],exclude_id=job.id)
+                    job.prepare_rerun(action,brand=current)
                     launch_job(job)
             elif action=='pause' and job.state=='running':
                 job.control.write_text('pause',encoding='utf-8');job.state='pausing';job.checkpoint()

@@ -131,7 +131,7 @@ class FashionplusItemTests(unittest.TestCase):
    for color in group['colors']:
     view=m.save_color(job,dict(expected_revision=view['revision'],group_id=group['id'],color_id=color['id'],image_ids=[im['id'] for im in group['images']]))
    view=m.finalize(job,dict(expected_revision=view['revision']));sheet=m.export_sheet(job)
-   self.assertEqual(sheet[0][:2],['상위품목ID','품번']);self.assertEqual(sheet[1][:2],['446631636',code]);self.assertEqual(len(sheet[1][sheet[0].index('추가이미지')].split(',')),9)
+   self.assertEqual(sheet[0][:2],['상위품목ID','품번']);self.assertEqual(sheet[1][:2],['446631636',code]);self.assertEqual(len(sheet[1][sheet[0].index('추가이미지')].split(',')),5)  # 사진 제외 기능 도입 후 추가이미지는 항상 5칸(develop b6cb4b7)
    path=Path(folder)/'result.xlsx';book=Workbook()
    for row in sheet:book.active.append(row)
    book.save(path);check=load_workbook(path);self.assertEqual(check.active['A2'].value,'446631636');self.assertEqual(check.active['B2'].value,code);check.close()

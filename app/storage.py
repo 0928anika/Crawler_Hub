@@ -5,6 +5,7 @@ import os
 import re
 import tempfile
 import threading
+import time
 from collections import Counter
 from pathlib import Path
 from zipfile import ZipFile
@@ -22,11 +23,23 @@ HOME=user_home()
 HOME.mkdir(parents=True,exist_ok=True)
 
 def atomic_json(path,data):
-    temp=path.with_name(path.name+'.tmp')
-    with temp.open('w',encoding='utf-8') as f:
-        json.dump(data,f,ensure_ascii=False,default=str)
-        f.flush();os.fsync(f.fileno())
-    os.replace(temp,path)
+    # Keep the previous mapping intact while Windows briefly holds the file.
+    f=tempfile.NamedTemporaryFile(mode='w',encoding='utf-8',dir=path.parent,
+                                  prefix=path.name+'.',suffix='.tmp',delete=False)
+    temp=Path(f.name)
+    try:
+        with f:
+            json.dump(data,f,ensure_ascii=False,default=str)
+            f.flush();os.fsync(f.fileno())
+        for attempt in range(5):
+            try:
+                os.replace(temp,path)
+                return
+            except PermissionError as error:
+                if getattr(error,'winerror',None) not in (5,32,33) or attempt==4:raise
+                time.sleep(0.03*2**attempt)
+    finally:
+        temp.unlink(missing_ok=True)
 
 def settings():
     path=HOME/'settings.json'
@@ -110,6 +123,7 @@ def validate_input(data,brand):
                 if match and row[headers.index(match)] in ('',None):errors.append(dict(row=i+2,code=code,message=col+' 값이 비어 있습니다.'))
     if data.get('demo',False):missing=[]
     selected=selection(data.get('selected'))
+    selected=list(dict.fromkeys(selected+[f for f in brand.get('required_optional_fields',[]) if f not in ('main_image','additional_images','detail_page')]))
     unsupported=[k for k in selected if not brand['fields'][k]['supported']]
     selected=[k for k in selected if brand['fields'][k]['supported']]
     for key,dependencies in brand.get('field_dependencies',{}).items():

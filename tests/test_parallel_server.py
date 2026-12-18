@@ -18,10 +18,11 @@ class FakeJob:
     released=None
     def __init__(self,brand,headers,rows,demo,selected,name):
         self.id=uuid.uuid4().hex;self.brand=brand;self.state='running';self.name=name or brand['name'];self.checkpoints=0;self.control=SimpleNamespace(write_text=lambda *a,**kw:None)
+        self.saved_at=None
     def run(self):self.released.wait(10);self.state='completed'
     def summary(self):return dict(id=self.id,name=self.name,state=self.state,brand=self.brand['name'])
     def checkpoint(self):self.checkpoints+=1
-    def prepare_rerun(self,action):self.state='running'
+    def prepare_rerun(self,action,*,brand=None):self.brand=brand or self.brand;self.state='running'
 
 class ServerTests(unittest.TestCase):
     def setUp(self):
@@ -77,13 +78,22 @@ class ServerTests(unittest.TestCase):
         job.state='completed'
         self.assertEqual(self.start('brand0')[0],200)
 
-    def test_retry_uses_frozen_resource_reservation(self):
+    def test_retry_uses_latest_resource_reservation_before_replacing_old_engine(self):
+        self.catalog['brand0']['execution_resources']['browser']=True
+        self.catalog['brand1']['execution_resources']['browser']=True
+        self.assertEqual(self.start('brand0')[0],200)
+        old=FakeJob(dict(self.catalog['brand1'],execution_resources=dict(sites=['old-site'],browser=False,known=True)),[],[],False,[],None)
+        old.state='completed';self.jobs[old.id]=old
+        status,result=self.call('/api/jobs/'+old.id+'/retry-failed',{})
+        self.assertEqual(status,400);self.assertIn('브라우저',result['error']);self.assertEqual(old.state,'completed')
+
+    def test_retry_releases_obsolete_resource_requirements_and_passes_latest_brand(self):
         self.catalog['brand0']['execution_resources']['browser']=True
         self.assertEqual(self.start('brand0')[0],200)
         old=FakeJob(dict(self.catalog['brand1'],execution_resources=dict(sites=['old-site'],browser=True,known=True)),[],[],False,[],None)
         old.state='completed';self.jobs[old.id]=old
         status,result=self.call('/api/jobs/'+old.id+'/retry-failed',{})
-        self.assertEqual(status,400);self.assertIn('브라우저',result['error']);self.assertEqual(old.state,'completed')
+        self.assertEqual(status,200,result);self.assertEqual(old.brand,self.catalog['brand1'])
 
     def test_two_requests_for_same_site_cannot_race_past_guard(self):
         with ThreadPoolExecutor(max_workers=2) as pool:results=list(pool.map(lambda _:self.start('brand0'),range(2)))

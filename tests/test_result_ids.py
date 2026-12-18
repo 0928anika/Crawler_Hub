@@ -8,7 +8,7 @@ class ResultIdTests(unittest.TestCase):
  def setUp(self):
   self.rows=[dict(id='0',task_id='12',code='ANPM27A17',raw={'품번':'ANPM27A17'}),dict(id='4',task_id='13',code='ANPM27A18',raw={'품번':'ANPM27A18'})]
   originals=[dict(id=str(i),task_id='12' if i<4 else '13',code='ANPM27A17' if i<4 else 'ANPM27A18') for i in range(7)]
-  self.job=SimpleNamespace(items=originals,brand=dict(mapping_mode='manual',group_manual_pending=True),selected=[],data_lock=threading.RLock(),queue=[dict(id='12',status='SUCCESS'),dict(id='13',status='SUCCESS')])
+  self.job=SimpleNamespace(items=originals,brand=dict(mapping_mode='manual',group_manual_pending=True),selected=['main_image'],data_lock=threading.RLock(),queue=[dict(id='12',status='SUCCESS'),dict(id='13',status='SUCCESS')])
  def test_sparse_id_is_not_array_offset(self):
   self.assertIs(server.find_result_item(self.job,self.rows,'4',True),self.rows[1])
  def test_hidden_photo_id_resolves_to_correct_model(self):

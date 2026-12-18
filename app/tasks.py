@@ -7,12 +7,14 @@ import subprocess
 import shutil
 import sys
 import threading
+import tempfile
 import time
 import uuid
 from datetime import datetime
 from pathlib import Path
 from openpyxl import Workbook, load_workbook
-from registry import ROOT,brand_root,brand_label
+from registry import ROOT,brand_root,brand_label,get_brand
+from brand_catalog import script_path
 from schema import preview, selection, export_indexes, output_headers, field_for, review_result
 from storage import HOME, VERSION, atomic_json
 from detail_store import excel_detail
@@ -60,7 +62,7 @@ class Job:
             success=sum(x['status']=='SUCCESS' for x in self.queue)
             waiting=sum(x['status']=='WAITING' for x in self.queue)
             skipped=sum(x['status']=='SKIPPED' for x in self.queue)
-            mapping=color_mapping.snapshot(self) if color_mapping.is_manual(self) else None
+            mapping=color_mapping.snapshot(self) if color_mapping.uses_mapping_results(self) else None
             mapped_count=len(color_mapping.visible_items(self)) if mapping and mapping['finalized'] else len(self.items)
             return dict(id=self.id,name=self.name,brand=brand_label(self.brand),brand_name=self.brand['name'],crawl_source=self.brand.get('crawl_source',''),brand_id=self.brand['id'],state=self.state,
                 total=len(self.rows)-skipped,skipped=skipped,done=self.done,failed=self.failed,success=success,waiting=waiting,editable_targets=bool(self.headers) and self.state not in ('stopping','saving'),
@@ -68,7 +70,8 @@ class Job:
                 created_at=self.created_at,elapsed=round(elapsed,1),average=round(elapsed/self.done,1) if self.done else None,
                 eta=round(elapsed/self.done*waiting) if self.done>=3 and self.state in ACTIVE else None,
                 pending=sum(q['status'] in ('WAITING','RUNNING','CANCELLED') for q in self.queue),can_retry=any(q['status']=='FAILED' for q in self.queue),can_continue=any(q['status'] in ('WAITING','RUNNING','CANCELLED') for q in self.queue) and bool(self.headers),count=mapped_count,raw_count=len(self.items),saved_at=self.saved_at,save_error=self.save_error,version=VERSION,
-                mapping_revision=mapping['revision'] if mapping else 0,mapping_mode=self.brand.get('mapping_mode','automatic'),image_mode=self.brand.get('image_mode','url'),mapping_finalized=bool(mapping and mapping['finalized']),
+                photo_exclusion=color_mapping.photo_exclusion.enabled(self),mapping_revision=mapping['revision'] if mapping else 0,
+                color_mapping_required=color_mapping.needs_color_mapping(self,mapping),mapping_mode='manual' if color_mapping.is_manual(self) else 'automatic',image_mode=self.brand.get('image_mode','url'),mapping_finalized=bool(mapping and mapping['finalized']),
                 detail_image_ready=bool(mapping and mapping['finalized'] and any(f.startswith('상세이미지/') for f in color_mapping.read_state(self).get('file_export',{}).get('files',[]))),
                 crawler_hash=self.crawler_hash,revision=self.revision,queue_revision=self.revision+sum(x['status']!='WAITING' for x in self.queue)+self.done)
     def snapshot(self):
@@ -84,26 +87,47 @@ class Job:
         except OSError:
             temp.unlink(missing_ok=True)
             if not (self.dir/'input.xlsx').exists():raise
-    def freeze_engine(self):
-        source=(brand_root()/self.brand['script']).resolve()
+    def freeze_engine(self,*,brand=None,refresh=False):
+        brand=copy.deepcopy(self.brand if brand is None else brand)
+        source=script_path(brand_root(),brand)
         if not source.is_file():raise ValueError('기존 작업의 크롤러 파일이 없습니다.')
-        if self.crawler_hash and hashlib.sha256(source.read_bytes()).hexdigest()!=self.crawler_hash:
-            raise ValueError('기존 작업과 크롤러 버전이 다릅니다. 원래 릴리스에서 이어 실행해주세요.')
-        target=self.dir/'engine';target.mkdir(exist_ok=True)
-        rel=Path(self.brand['script'])
-        if rel.is_absolute():rel=Path(source.name)
-        folder=target/'brands'/rel.parent;folder.mkdir(parents=True,exist_ok=True)
-        for path in source.parent.glob('*.py'):
-            if '__pycache__' in path.parts:continue
-            dest=folder/path.relative_to(source.parent);dest.parent.mkdir(parents=True,exist_ok=True);shutil.copy2(path,dest)
-        for name in ('worker.py','crawler_sdk.py','crawler_rules.py','regular_price.py','schema.py','detail_store.py','color_palette.py','local_images.py'):
-            shutil.copy2(ROOT/name,target/name)
-        self.engine_root=target;self.engine_script='brands/'+rel.as_posix()
-        self.engine_manifest={p.relative_to(target).as_posix():hashlib.sha256(p.read_bytes()).hexdigest() for p in target.rglob('*.py')}
+        digest=hashlib.sha256(source.read_bytes()).hexdigest()
+        expected=brand.get('code_hash') or (self.crawler_hash if not refresh else None)
+        if expected and digest!=expected:raise ValueError('업데이트된 크롤러 파일과 등록 해시가 일치하지 않습니다. 업데이트 완료 후 다시 시도하세요.')
+        # Build a complete snapshot before switching references. Older engines
+        # and every successful result remain untouched, including on failure.
+        with tempfile.TemporaryDirectory(prefix='.engine-',dir=self.dir) as temporary:
+            staged=Path(temporary);folder=staged/'brands';folder.mkdir()
+            for path in source.parent.rglob('*.py'):
+                destination=folder/path.relative_to(source.parent);destination.parent.mkdir(parents=True,exist_ok=True);shutil.copy2(path,destination)
+            # New shared helpers are included automatically for every crawler.
+            for path in ROOT.rglob('*.py'):
+                destination=staged/path.relative_to(ROOT);destination.parent.mkdir(parents=True,exist_ok=True);shutil.copy2(path,destination)
+            script='brands/'+source.name
+            manifest={p.relative_to(staged).as_posix():hashlib.sha256(p.read_bytes()).hexdigest() for p in staged.rglob('*.py')}
+            if manifest.get(script)!=digest or hashlib.sha256(source.read_bytes()).hexdigest()!=digest:
+                raise ValueError('실행 사본 준비 중 크롤러가 변경되었습니다. 업데이트 완료 후 다시 시도하세요.')
+            unchanged=False
+            if refresh and self.engine_root and manifest==self.engine_manifest:
+                try:self.verify_engine();unchanged=True
+                except (ValueError,OSError):pass
+            if unchanged:target=self.engine_root
+            else:
+                target=self.dir/'engine-versions'/uuid.uuid4().hex if refresh else self.dir/'engine'
+                if self.dir.resolve() not in target.resolve().parents:raise ValueError('작업 실행 사본 경로가 작업 폴더 밖입니다.')
+                target.parent.mkdir(parents=True,exist_ok=True)
+                atomic_json(staged/'execution.json',dict(brand_metadata=brand,crawler_hash=digest,engine_manifest=manifest,created_at=datetime.now().astimezone().isoformat()))
+                # Only the just-created staging folder is moved. The final
+                # path is a new directory within this exact job directory.
+                staged.rename(target)
+        self.brand=brand;self.crawler_hash=digest
+        self.engine_root=target;self.engine_script=script;self.engine_manifest=manifest
     def verify_engine(self):
         if self.demo:return
         if not self.engine_root:self.freeze_engine()
-        if self.engine_root.resolve()!=(self.dir/'engine').resolve():raise ValueError('작업 실행 사본 경로가 올바르지 않습니다.')
+        root=self.engine_root.resolve();versions=(self.dir/'engine-versions').resolve()
+        if self.dir.resolve() not in root.parents or (root!=(self.dir/'engine').resolve() and not (root.parent==versions and re.fullmatch('[a-f0-9]{32}',root.name))):
+            raise ValueError('작업 실행 사본 경로가 올바르지 않습니다.')
         for name,digest in self.engine_manifest.items():
             p=(self.engine_root/name).resolve()
             if self.engine_root.resolve() not in p.parents or not p.is_file() or hashlib.sha256(p.read_bytes()).hexdigest()!=digest:
@@ -123,19 +147,38 @@ class Job:
                 self.row_events=[e for e in self.row_events if e.get('task_id')!=tid]
                 self.rebuild()
             self.revision+=1
-    def prepare_rerun(self,mode):
+    def prepare_rerun(self,mode,*,brand=None):
+        with self.save_lock,self.data_lock:return self._prepare_rerun(mode,brand=brand)
+    def _prepare_rerun(self,mode,*,brand=None):
         if self.state in ACTIVE:raise ValueError('진행 중인 작업은 재실행할 수 없습니다.')
+        if mode not in ('retry-failed','continue'):raise ValueError('지원하지 않는 재실행 방식입니다.')
         statuses={'FAILED'} if mode=='retry-failed' else {'WAITING','RUNNING','CANCELLED'}
         targets=[q for q in self.queue if q['status'] in statuses]
         if not targets:raise ValueError('재실행할 품번이 없습니다.')
         if not self.headers or not all(str(self.rows[int(q['id'])][0] or '').strip() for q in targets):
             raise ValueError('이전 버전 작업에 입력 데이터가 없어 이어 실행할 수 없습니다. 입력 엑셀로 새 작업을 만드세요.')
-        self.verify_engine();self.write_input()
-        for q in targets:q.update(status='WAITING',error='')
-        self.stop.clear();self.control.write_text('run',encoding='utf-8')
-        self.current_task=None
-        self.state='running';self.started=time.time();self.ended=None;self.save_error=''
-        self.recount();self.checkpoint()
+        keys=('brand','crawler_hash','engine_root','engine_script','engine_manifest','queue','state','started','ended','save_error','current_task','done','failed','revision')
+        previous={key:copy.deepcopy(getattr(self,key)) for key in keys};stopped=self.stop.is_set();control=self.control.read_text('utf-8') if self.control.is_file() else 'run'
+        try:
+            if not self.demo:
+                current=copy.deepcopy(brand) if brand is not None else get_brand(self.brand['id'])
+                if current.get('id')!=self.brand['id']:raise ValueError('기존 작업과 재실행 크롤러 ID가 다릅니다.')
+                if current.get('available') is False:raise ValueError('최신 크롤러 등록 또는 코드 파일이 올바르지 않습니다. 업데이트 완료 후 다시 시도하세요.')
+                self.freeze_engine(brand=current,refresh=True);self.verify_engine()
+            self.write_input()
+            for q in targets:q.update(status='WAITING',error='')
+            self.stop.clear();self.control.write_text('run',encoding='utf-8')
+            self.current_task=None
+            self.state='running';self.started=time.time();self.ended=None;self.save_error=''
+            self.recount();self.revision+=1;self.checkpoint()
+        except Exception:
+            for key,value in previous.items():setattr(self,key,value)
+            self.stop.set() if stopped else self.stop.clear()
+            try:self.control.write_text(control,encoding='utf-8')
+            except OSError:pass
+            raise
+        if not self.demo:
+            self.log('최신 크롤러 코드로 재실행 준비 완료 · '+self.brand['id']+' · '+self.crawler_hash[:12]+' · 기존 성공 결과 유지')
         self.log(('실패 품번 재실행' if mode=='retry-failed' else '남은 품번 이어하기')+f' · {len(targets)}개 · 완료 품번은 제외')
     def target_rows(self):
         with self.data_lock:
@@ -213,7 +256,8 @@ class Job:
     def checkpoint(self):
         with self.data_lock:
             data=dict(self.summary(),headers=self.headers,rows=self.rows,queue=self.queue,brand_metadata=self.brand,
-                started=self.started,ended=self.ended,engine_root=str(self.engine_root) if self.engine_root else None,engine_script=self.engine_script,engine_manifest=self.engine_manifest)
+                started=self.started,ended=self.ended,engine_root=str(self.engine_root) if self.engine_root else None,engine_script=self.engine_script,engine_manifest=self.engine_manifest,
+                engine_revision=self.engine_root.name if self.engine_root and self.engine_root.parent.resolve()==(self.dir/'engine-versions').resolve() else None)
             atomic_json(self.dir/'progress.json',data)
     def append_event(self,event):
         path=self.dir/'results.jsonl'
@@ -225,7 +269,7 @@ class Job:
             f.write(json.dumps(event,ensure_ascii=False,default=str)+'\n');f.flush();os.fsync(f.fileno())
     def save(self):
         with self.save_lock:
-            manual=color_mapping.is_manual(self)
+            manual=color_mapping.uses_mapping_results(self)
             with self.data_lock:
                 # Manual exports are built from mapped rows, not raw event sheets.
                 sheets={} if manual else copy.deepcopy(self.sheets)
@@ -244,7 +288,7 @@ class Job:
                     if not event['header']:sheet_records.setdefault(title,[]).append(dict(zip(heads,event['row'])))
                 for title,heads in sheet_headers.items():
                     sheets[title]=[heads]+[[record.get(h) for h in heads] for record in sheet_records.get(title,[])]
-            if color_mapping.is_manual(self):sheets={'결과':color_mapping.export_sheet(self)}
+            if manual:sheets={'결과':color_mapping.export_sheet(self)}
             try:
                 for original in (False,):
                     book=Workbook();book.remove(book.active)
@@ -252,19 +296,20 @@ class Job:
                         if not rows:continue
                         is_log=any(x in title for x in ('로그','중복'))
                         ws=book.create_sheet(title[:31])
-                        if original or is_log or color_mapping.is_manual(self):
+                        if original or is_log or manual:
                             output=rows
                         else:
                             indexes=export_indexes(rows[0],self.selected)
                             heads=output_headers(rows[0],self.selected)
                             output=[heads]+[[dict(zip(rows[0],r)).get(h) for h in heads] for r in rows[1:]]
                         for index,row in enumerate(output):
+                            row=color_mapping.photo_exclusion.limit_row(self,output[0],row) if index and not is_log else row
                             ws.append([safe_cell(excel_detail(v)[0] if not mapped_detail and index and i<len(output[0]) and field_for(output[0][i])=='detail_page' else v) for i,v in enumerate(row)])
                     if '작업처리로그' not in book.sheetnames:
                         ws=book.create_sheet('작업처리로그');ws.append(['입력 행','품번','상태','처리 시간(초)','오류/주의'])
-                        manual_state=('완료' if color_mapping.snapshot(self)['finalized'] else '대기') if color_mapping.is_manual(self) else None
+                        manual_state=('완료' if color_mapping.snapshot(self)['finalized'] else '대기') if manual else None
                         for q in self.queue:
-                            notices=[('매핑 결과 제외 · 수집 실패/미완료' if q['status']!='SUCCESS' else '수동 색상 매핑 '+manual_state)] if color_mapping.is_manual(self) else list(dict.fromkeys(message for item in self.items if item.get('task_id')==q['id'] for message in review_result(item,self.selected)[1]))
+                            notices=[('매핑 결과 제외 · 수집 실패/미완료' if q['status']!='SUCCESS' else '수동 색상 매핑 '+manual_state)] if manual else list(dict.fromkeys(message for item in self.items if item.get('task_id')==q['id'] for message in review_result(item,self.selected)[1]))
                             ws.append([q.get('source_row'),safe_cell(q['code']),q['status'],q.get('duration'),safe_cell(' / '.join(filter(None,[q.get('error','')]+notices)))])
                     if len(book.sheetnames)==1 and book.sheetnames[0]=='작업처리로그':book.create_sheet('결과',0).append(output_headers(self.brand.get('output_headers',[]),self.selected))
                     for ws in book.worksheets:
@@ -407,7 +452,7 @@ class Job:
         except Exception as e:
             self.log('AI 색상 자동 매핑을 시작하지 못했습니다: '+str(e),'WARNING')
     def run_demo(self,i,row):
-        if color_mapping.is_manual(self):return self.run_manual_demo(i,row)
+        if color_mapping.is_manual(self) and self.brand.get('mapping_mode')=='manual':return self.run_manual_demo(i,row)
         heads=self.brand.get('output_headers',['품번','상품명','색상','대표이미지','추가이미지','상세페이지 HTML'])
         self.accept(dict(kind='row',sheet='결과',row=heads,header=True),{})
         for stage in ('상품 확인 중','이미지 슬롯 수집 중','상세페이지 확인 중'):
@@ -485,7 +530,10 @@ class Job:
         self.saved_at=data.get('saved_at');self.save_error=data.get('save_error','');self.crawler_hash=data.get('crawler_hash','')
         self.sheets={};self.items=[];self.row_events=[];self.revision=0;self.logs=[];self.process=None;self.item_error=False;self.current_task=None;self.item_failures=[];self.task_warnings=[]
         self.stop=threading.Event();self.data_lock=threading.RLock();self.save_lock=threading.RLock();self.last_export=0;self.last_saved_rows=0
-        self.engine_root=(path/'engine') if (path/'engine').is_dir() else (Path(data['engine_root']) if data.get('engine_root') else None)
+        saved_engine=Path(data['engine_root']) if data.get('engine_root') else None
+        # Keep the selected revision after reopening; legacy jobs still use engine/.
+        revision=data.get('engine_revision') or (saved_engine.name if saved_engine and saved_engine.parent.name=='engine-versions' else '')
+        self.engine_root=path/'engine-versions'/revision if isinstance(revision,str) and re.fullmatch('[a-f0-9]{32}',revision) else (path/'engine') if (path/'engine').is_dir() else saved_engine
         self.engine_script=data.get('engine_script');self.engine_manifest=data.get('engine_manifest',{})
         self.queue=data.get('queue',[dict(id=str(i),code=str(r[0] or ''),status='CANCELLED',duration=0,error='이전 버전 작업',result_ids=[]) for i,r in enumerate(self.rows)])
         skipped={q['id'] for q in self.queue if q.get('status')=='SKIPPED'}
@@ -566,6 +614,13 @@ def history():
             d['pending']=sum(q['status'] in ('WAITING','RUNNING','CANCELLED') for q in queue)
             d['can_continue']=bool(d['pending'] and d.get('headers'))
             d['can_retry']=any(q['status']=='FAILED' for q in queue)
-            records.append({k:d.get(k) for k in ('id','name','brand','brand_id','state','total','done','failed','success','count','created_at','elapsed','selected','directory','demo','saved_at','save_error','pending','can_continue','can_retry','mapping_mode','image_mode','mapping_finalized')})
+            # Older progress files predate separate controls.
+            selected=d.get('selected') or []
+            media=any(f in selected for f in ('main_image','additional_images','detail_page'))
+            if 'color_mapping_required' not in d:
+                meta=d.get('brand_metadata') or {}
+                d['color_mapping_required']=media and meta.get('mapping_mode',d.get('mapping_mode'))=='manual'
+            d['photo_exclusion']=media
+            records.append({k:d.get(k) for k in ('id','name','brand','brand_id','state','total','done','failed','success','count','created_at','elapsed','selected','directory','demo','saved_at','save_error','pending','can_continue','can_retry','mapping_mode','image_mode','mapping_finalized','photo_exclusion','color_mapping_required')})
         except (OSError,ValueError):continue
     return records

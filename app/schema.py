@@ -100,8 +100,9 @@ def preview(headers, row, selected=None, allow_empty_product_name=False, *, prep
         elif f == 'additional_images': extra.extend(urls(value))
         elif f == 'detail_page': markup = str(value or '')
     missing = [FIELDS[k] for k in REQUIRED if not normalized.get(k) and not (k=='product_name' and allow_empty_product_name)]
-    # 매핑 결과처럼 이미 정리한 상세(compact, overflow)를 넘기면 같은 HTML일 때 재사용.
-    if isinstance(prepared_detail,tuple) and len(prepared_detail)==2 and prepared_detail[0]==markup and type(prepared_detail[1]) is bool:
+    # 매핑 결과처럼 이미 정리한 상세(compact, overflow)를 넘기면 재사용. 행 값과 다르면 버그이므로 멈춤(develop 동일).
+    if prepared_detail is not None:
+        if not isinstance(prepared_detail,tuple) or len(prepared_detail)!=2 or prepared_detail[0]!=markup or type(prepared_detail[1]) is not bool:raise ValueError('정리된 상세 HTML과 결과 행이 일치하지 않습니다.')
         compact,overflow=prepared_detail
     else:compact,overflow=excel_detail(markup)
     return dict(code=normalized.get('product_code',''), name=normalized.get('product_name',''),
