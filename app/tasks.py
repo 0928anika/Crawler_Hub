@@ -29,8 +29,10 @@ def safe_cell(value):
     return "'"+value if isinstance(value,str) and value.startswith(('=','+','-','@')) else value
 
 class Job:
-    def __init__(self,brand,headers,rows,demo,selected=None,name=None):
+    def __init__(self,brand,headers,rows,demo,selected=None,name=None,photo_review=True):
         self.id=uuid.uuid4().hex
+        # 사진 제외하기(쓰레기통) 단계 사용 여부. 새 크롤링 화면에서 고름. 끄면 사진 검수 없이 기존 매핑·결과 흐름.
+        self.photo_review=bool(photo_review)
         self.brand,self.headers,self.rows,self.demo=brand,headers,rows,demo
         self.selected=selection(selected)
         self.name=str(name or (brand_label(brand)+' 수집'))[:150]
@@ -70,7 +72,7 @@ class Job:
                 created_at=self.created_at,elapsed=round(elapsed,1),average=round(elapsed/self.done,1) if self.done else None,
                 eta=round(elapsed/self.done*waiting) if self.done>=3 and self.state in ACTIVE else None,
                 pending=sum(q['status'] in ('WAITING','RUNNING','CANCELLED') for q in self.queue),can_retry=any(q['status']=='FAILED' for q in self.queue),can_continue=any(q['status'] in ('WAITING','RUNNING','CANCELLED') for q in self.queue) and bool(self.headers),count=mapped_count,raw_count=len(self.items),saved_at=self.saved_at,save_error=self.save_error,version=VERSION,
-                photo_exclusion=color_mapping.photo_exclusion.enabled(self),mapping_revision=mapping['revision'] if mapping else 0,
+                photo_review=getattr(self,'photo_review',True),photo_exclusion=color_mapping.photo_exclusion.enabled(self),mapping_revision=mapping['revision'] if mapping else 0,
                 color_mapping_required=color_mapping.needs_color_mapping(self,mapping),mapping_mode='manual' if color_mapping.is_manual(self) else 'automatic',image_mode=self.brand.get('image_mode','url'),mapping_finalized=bool(mapping and mapping['finalized']),
                 detail_image_ready=bool(mapping and mapping['finalized'] and any(f.startswith('상세이미지/') for f in color_mapping.read_state(self).get('file_export',{}).get('files',[]))),
                 crawler_hash=self.crawler_hash,revision=self.revision,queue_revision=self.revision+sum(x['status']!='WAITING' for x in self.queue)+self.done)
@@ -523,6 +525,7 @@ class Job:
         self.brand=data.get('brand_metadata') or dict(id=data.get('brand_id','legacy'),name=data.get('brand','이전 작업'),script='')
         self.headers=data.get('headers',[]);self.rows=data.get('rows',[[None]]*data.get('total',0));self.demo=data.get('demo',False)
         self.selected=data.get('selected',selection());self.name=data.get('name',self.brand['name']+' 수집')
+        self.photo_review=bool(data.get('photo_review',True))  # 옵션 생기기 전 작업은 켜진 것으로
         self.state=data.get('state','completed');self.done=data.get('done',0);self.failed=data.get('failed',0)
         self.current=data.get('current','');self.stage=data.get('stage','이전 결과')
         self.started=data.get('started',path.stat().st_mtime);self.ended=data.get('ended') or path.stat().st_mtime
@@ -620,7 +623,7 @@ def history():
             if 'color_mapping_required' not in d:
                 meta=d.get('brand_metadata') or {}
                 d['color_mapping_required']=media and meta.get('mapping_mode',d.get('mapping_mode'))=='manual'
-            d['photo_exclusion']=media
+            d['photo_exclusion']=media and d.get('photo_review',True) is not False
             records.append({k:d.get(k) for k in ('id','name','brand','brand_id','state','total','done','failed','success','count','created_at','elapsed','selected','directory','demo','saved_at','save_error','pending','can_continue','can_retry','mapping_mode','image_mode','mapping_finalized','photo_exclusion','color_mapping_required')})
         except (OSError,ValueError):continue
     return records

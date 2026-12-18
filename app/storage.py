@@ -53,6 +53,7 @@ def save_settings(data):
 def _save_settings(data):
     current=settings()
     current['selected']=selection(data.get('selected',current.get('selected')))
+    if 'photo_review' in data:current['photo_review']=bool(data['photo_review'])  # 새 크롤링 '사진 제외하기 사용' 마지막 선택
     if data.get('last_brand'):
         current['recent_brands']=list(dict.fromkeys([data['last_brand']]+current.get('recent_brands',[])))[:5]
     atomic_json(HOME/'settings.json',current)

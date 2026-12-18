@@ -11,6 +11,7 @@ from schema import field_for,urls,slots
 
 
 def enabled(job):
+    if getattr(job,'photo_review',True) is False:return False  # 새 크롤링에서 사진 제외하기를 끈 작업
     selected=getattr(job,'selected',())
     return isinstance(selected,(list,tuple,set,frozenset)) and any(field in selected for field in ('main_image','additional_images','detail_page'))
 

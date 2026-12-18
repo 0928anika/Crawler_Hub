@@ -75,6 +75,22 @@ def launch_job(job):
         job.state='error';job.checkpoint();raise
 
 
+def set_photo_review(job,data):
+    """사진 제외하기를 끄고 시작한 작업을 나중에 켜기. 색상 매핑을 시작하기 전까지만(매핑 화면 구성이 바뀌므로)."""
+    on=bool(data.get('enabled'))
+    if job.state in ACTIVE:raise ValueError('수집을 마친 뒤 바꿀 수 있습니다.')
+    if on==getattr(job,'photo_review',True):return dict(ok=True,job=job.summary())
+    state=color_mapping.read_state(job)
+    if state.get('groups') or state.get('finalized') or state.get('photo_review_confirmed'):
+        raise ValueError('이미 색상 매핑이나 사진 제외를 저장한 작업이라 바꿀 수 없습니다. 새로 크롤링할 때 사진 제외하기를 켜주세요.')
+    with job.data_lock:
+        job.photo_review=on
+        for name in ('_mapping_view_cache','_mapping_result_cache','_photo_thumbnail_sources','_visible_cache'):
+            if hasattr(job,name):delattr(job,name)
+    job.log('사진 제외하기 '+('켬' if on else '끔'));job.checkpoint()
+    return dict(ok=True,job=job.summary())
+
+
 def request_restart():
     if not self_update.restart_supported():
         raise ValueError('이 방식으로 켠 허브는 자동 재시작을 지원하지 않습니다. 허브 창을 닫고 다시 실행해주세요. (업데이트 BAT로 한 번 다시 켜면 다음부터 버튼으로 재시작됩니다)')
@@ -351,8 +367,10 @@ class Handler(BaseHTTPRequestHandler):
                     result,headers,rows=validate_input(data,brand)
                     if not result['valid']:raise ValueError('입력 검증 실패: '+', '.join(result['missing_columns'])+' / '+str(result['invalid_count'])+'개 입력 오류')
                     if not brand['available']:raise ValueError('브랜드 크롤러 파일이 없습니다.')
-                    job=Job(brand,headers,rows,False,result['selected'],data.get('name'));JOBS[job.id]=job
-                    save_settings(dict(selected=data.get('selected',result['selected']),last_brand=brand['id']))
+                    photo_review=bool(data.get('photo_review',False))
+                    job=Job(brand,headers,rows,False,result['selected'],data.get('name'));job.photo_review=photo_review;JOBS[job.id]=job
+                    if not photo_review and hasattr(job,'log'):job.log('사진 제외하기 사용 안 함으로 시작 · 필요하면 작업 이력에서 켤 수 있습니다(색상 매핑 시작 전까지).');job.checkpoint()
+                    save_settings(dict(selected=data.get('selected',result['selected']),last_brand=brand['id'],photo_review=photo_review))
                     launch_job(job)
                 return self.send({'id':job.id})
             parts=self.path.strip('/').split('/')
@@ -380,6 +398,7 @@ class Handler(BaseHTTPRequestHandler):
             if action=='targets':
                 result=job.edit_targets(data)
                 return self.send(dict(result,job=job.summary(),rows=job.target_rows()))
+            if action=='photo-review-mode':return self.send(set_photo_review(job,data))
             if action=='photo-review':return self.send(photo_exclusion.save(job,data))
             if action in ('continue','retry-failed'):
                 with LOCK:

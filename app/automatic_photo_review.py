@@ -147,6 +147,7 @@ def review_urls(job,item):
 
 
 def enabled(job):
+    if getattr(job,'photo_review',True) is False:return False  # 새 크롤링에서 사진 제외하기를 끈 작업
     selected=getattr(job,'selected',())
     if not isinstance(selected,(list,tuple,set,frozenset)):return False
     if job.brand.get('id')=='fashionplus_item' and any(f in selected for f in ('main_image','additional_images')):return False
