@@ -102,6 +102,43 @@ class Tests(unittest.TestCase):
    for data in (dict(expected_revision=0,excluded_ids=[]),dict(expected_revision=1,excluded_ids=['not-a-photo'])):
     with self.assertRaises(ValueError):photos.save(job,data)
     self.assertEqual((job.dir/'color_mapping.json').read_bytes(),before)
+ def test_busy_job_reports_wait_without_writing_or_leaving_save_locked(self):
+  from unittest.mock import Mock
+  with tempfile.TemporaryDirectory() as folder:
+   job=self.job(folder,1)
+   with patch.object(job,'data_lock',Mock()) as lock:
+    lock.acquire.return_value=False
+    with self.assertRaisesRegex(ValueError,'데이터를 사용 중'):
+     photos.save(job,dict(expected_revision=0,excluded_ids=[],map_next=True))
+    lock.acquire.assert_called_once_with(timeout=10)
+    lock.release.assert_not_called()
+   self.assertIsNone(job._photo_save_progress)
+   self.assertFalse((job.dir/'color_mapping.json').exists())
+   self.assertEqual(photos.save(job,dict(expected_revision=0,excluded_ids=[],map_next=True))['revision'],1)
+
+ def test_save_then_map_skips_final_build_and_workbook_until_finish(self):
+  with tempfile.TemporaryDirectory() as folder:
+   job=self.job(folder);job.revision=1
+   original=job.dir/'result.xlsx'
+   original.write_bytes(b'previous workbook')
+   review=photos.gallery(job)
+   ids=[p['id'] for p in review['photos'] if 'model.jpg' in p['url']]
+   with patch.object(mapping,'final_items',side_effect=AssertionError('매핑 전 결과 생성')),patch.object(job,'save',side_effect=AssertionError('매핑 전 엑셀 저장')):
+    saved=photos.save(job,dict(expected_revision=0,excluded_ids=ids,map_next=True))
+    self.assertFalse(saved['finalized'])
+    self.assertEqual(original.read_bytes(),b'previous workbook')
+    self.assertFalse((Path(saved['backup'])/'result.xlsx').exists())
+    job._mapping_view_cache=None
+    view=mapping.snapshot(job)
+    self.assertFalse(view['finalized'])
+    self.assertEqual(view['saved_colors'],4)
+    self.assertEqual(sum(len(g['images']) for g in view['groups']),8)
+    self.assertEqual(sum(p['excluded'] for p in photos.gallery(job)['photos']),4)
+   result=mapping.finalize(job,dict(expected_revision=saved['revision']))
+   self.assertTrue(result['finalized'])
+   self.assertNotEqual(original.read_bytes(),b'previous workbook')
+   self.assertFalse(any('model.jpg' in row['raw']['상세페이지 HTML'] for row in mapping.visible_items(job)))
+
  def test_failed_export_rolls_back_and_keeps_backup(self):
   with tempfile.TemporaryDirectory() as folder:
    job=self.job(folder,1);job.revision=1;photos.save(job,dict(expected_revision=0,excluded_ids=[]))

@@ -1,4 +1,5 @@
 """Reversible bulk review before or after color mapping. Never edit raw results."""
+from contextlib import contextmanager
 from copy import deepcopy
 from datetime import datetime
 from pathlib import Path
@@ -117,12 +118,33 @@ def gallery(job):
     return dict(revision=state.get('revision',0),photos=photos,products=len(view['groups']),finalized=bool(state.get('photo_review_confirmed') and not isinstance(draft,dict)),draft=isinstance(draft,dict),excluded_tasks=len(view['excluded_tasks']))
 
 
+@contextmanager
+def _save_session(job):
+    # 다른 창의 저장이나 조회가 끝나지 않아도 선택 화면을 계속 잠그지 않는다.
+    if not job.save_lock.acquire(timeout=10):
+        raise ValueError('다른 저장 작업이 진행 중입니다. 완료 후 다시 저장하세요.')
+    def report(message):
+        job._photo_save_progress=message
+    try:
+        report('작업 데이터 사용 대기 중')
+        if not job.data_lock.acquire(timeout=10):
+            raise ValueError('다른 작업이 데이터를 사용 중입니다. 잠시 후 다시 저장하세요.')
+        try:
+            report('제외할 사진 확인 중')
+            yield report
+        finally:
+            job.data_lock.release()
+    finally:
+        job._photo_save_progress=None
+        job.save_lock.release()
+
+
 def save(job,data):
     if not enabled(job):raise ValueError('사진 제외를 지원하지 않는 작업입니다.')
     if job.state in ('running','pausing','paused','stopping','saving'):raise ValueError('수집 완료 후 사진을 제외하세요.')
     excluded=data.get('excluded_ids')
     if not isinstance(excluded,list) or not all(isinstance(i,str) for i in excluded):raise ValueError('제외 사진 목록이 올바르지 않습니다.')
-    with job.save_lock,job.data_lock:
+    with _save_session(job) as report:
         previous=mapping.read_state(job)
         if data.get('expected_revision')!=previous.get('revision',0):raise ValueError('다른 창에서 변경되었습니다. 사진 제외 화면을 다시 열어주세요.')
         view=base_view(job,previous)
@@ -143,7 +165,10 @@ def save(job,data):
                 atomic_json(job.dir/'color_mapping.json',previous);raise
             return dict(revision=state['revision'],draft=True,kept=len(valid)-len(excluded_set),excluded=len(excluded_set))
         state.pop('photo_review_draft',None)
-        state.update(photo_excluded=sorted(set(excluded)),photo_review_confirmed=True,revision=previous.get('revision',0)+1,finalized=True,fingerprint=view['fingerprint'])
+        # '저장 후 색상 매핑'은 제외 목록만 확정한다. 최종 엑셀은 매핑 완료 시 만든다.
+        map_next=data.get('map_next') is True and mapping.needs_color_mapping(job,view)
+        report('색상별 사진 정리 중')
+        state.update(photo_excluded=sorted(excluded_set),photo_review_confirmed=True,revision=previous.get('revision',0)+1,finalized=not map_next,fingerprint=view['fingerprint'])
         new_view=mapping.snapshot(job,groups=mapping.source_groups(job),state=state)
         # Applying a filter is not a color confirmation. Keep the working
         # palette and all saved per-color selections untouched, even on restore.
@@ -163,12 +188,15 @@ def save(job,data):
         state['finalized']=new_view['finalized']
         rows=None
         if new_view['finalized']:
-            rows=mapping.final_items(job,new_view)
+            def building(index,code):
+                report(f'상세페이지 구성 중 · {index}/{len(new_view["groups"])} · {code}')
+            rows=mapping.final_items(job,new_view,on_group=building)
             if mapping.local_images.enabled(job):
                 state['file_export']=mapping.local_images.prepare_export(job,new_view,state['revision'])
         backup=job.dir/'photo-review-backups'/datetime.now().strftime('%Y%m%d-%H%M%S-%f')
         backup.mkdir(parents=True,exist_ok=False)
-        for name in ('color_mapping.json','result.xlsx'):
+        report('사진 제외 목록 저장 중')
+        for name in (('color_mapping.json',) if map_next else ('color_mapping.json','result.xlsx')):
             source=job.dir/name
             if source.is_file():shutil.copy2(source,backup/name)
         atomic_json(job.dir/'color_mapping.json',state)
@@ -179,7 +207,11 @@ def save(job,data):
             job._mapping_view_cache=(stamp,new_view)
             if rows is not None and not mapping.local_images.enabled(job):job._mapping_result_cache=(stamp,rows)
         try:
-            job.save();job.checkpoint()
+            if not map_next:
+                report('결과 엑셀 저장 중')
+                job.save()
+            report('작업 기록 저장 중')
+            job.checkpoint()
         except Exception:
             atomic_json(job.dir/'color_mapping.json',previous)
             original=backup/'result.xlsx'

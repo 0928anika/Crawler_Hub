@@ -20,6 +20,7 @@ class ResultIdTests(unittest.TestCase):
   self.assertIs(server.find_result_item(self.job,[],'1',True),self.job.items[1])
   self.assertIsNone(server.find_result_item(self.job,[],'5',True))
  def test_http_detail_and_raw_for_grouped_ids(self):
+  self.job.selected=['main_image']  # 사진 수집을 선택한 작업에만 수동 매핑 대기 목록이 있다.
   with patch.object(server,'job_for',return_value=self.job),patch.object(server.color_mapping,'visible_items',return_value=self.rows),patch.object(server.color_mapping,'snapshot',return_value=dict(finalized=False)):
    hub=server.ThreadingHTTPServer(('127.0.0.1',0),server.Handler);thread=threading.Thread(target=hub.serve_forever,daemon=True);thread.start()
    try:

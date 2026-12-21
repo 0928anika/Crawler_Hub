@@ -165,14 +165,19 @@ class Handler(BaseHTTPRequestHandler):
             if action in ('download','export','original'):
                 job.save();file=job.dir/'result.xlsx'
                 return self.send(file.read_bytes(),'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',attachment='crawler-result.xlsx')
-            if action=='photo-review':return self.send(photo_exclusion.gallery(job))
+            if action=='photo-review':
+                if parts[4:]==['save-progress']:
+                    return self.send(dict(message=getattr(job,'_photo_save_progress',None)))
+                return self.send(photo_exclusion.gallery(job))
             if action=='mapping':
                 # Finalization owns data_lock. Read only its immutable progress snapshot.
                 if parts[4:]==['finish-progress']:
                     return self.send(getattr(job,'_mapping_finish_progress',None) or {})
                 with job.data_lock:
-                    if len(parts)==5 and parts[4]=='detail':return self.send(color_mapping.detail_preview(job,query.get('group_id',[''])[0]))
-                    return self.send(color_mapping.snapshot(job))
+                    if len(parts)==5 and parts[4]=='detail':
+                        result=color_mapping.detail_preview(job,query.get('group_id',[''])[0])
+                    else:result=color_mapping.snapshot(job)
+                return self.send(result)
             if action=='queue':
                 rows=job.snapshot_queue();search=query.get('search',[''])[0].lower();status=query.get('status',[''])[0]
                 return self.send(page_rows([r for r in rows if search in r['code'].lower() and (not status or r['status']==status)],query))
