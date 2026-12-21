@@ -10,10 +10,10 @@ from urllib.parse import quote, urlencode, urljoin, urlsplit, parse_qs, unquote
 from urllib.request import Request, build_opener
 from urllib.error import HTTPError, URLError
 from bs4 import BeautifulSoup
-from PIL import Image, UnidentifiedImageError
+from PIL import Image, ImageFilter, UnidentifiedImageError
 
 SITE = "https://volvikapparel.com"
-ADAPTER_REVISION = "2026-11-08-r3"
+ADAPTER_REVISION = "r4"
 POLICY = {"checked": "2026-11-08", "source": "https://marketplace.coupang.com/mba/listing",
           "min_side": 500, "max_bytes": 10000000, "max_aspect": 1.8,
           "formats": ("JPEG", "PNG", "WEBP"),
@@ -85,10 +85,14 @@ def content_signal(im):
         if 2 <= area <= 120 and x1-x0 < 32 and y1-y0 < 20:
             small_count += 1
             small_area += area
-    if small_count >= 150 and 0 < total_dark < w*h*.16 and small_area > total_dark*.35:
-        return '작은 글자 성분이 지배적인 라벨/고시/측정 안내 의심'
-    # 밝은 배경 전체가 아닌 내부 구분선 양쪽에 독립 사진 영역이 있는지 확인.
     gray = im.convert('L')
+    if small_count >= 150 and 0 < total_dark < w*h*.16 and small_area > total_dark*.35:
+        # 밝은 퍼·니트의 결도 작은 글자처럼 검출된다. 가는 획을 제거한 뒤에도
+        # 넓은 중간톤 물체가 남으면 글자만 있는 안내문으로 보지 않는다.
+        solid = gray.filter(ImageFilter.MaxFilter(5))
+        if sum(solid.histogram()[:225]) < w*h*.15:
+            return '작은 글자 성분이 지배적인 라벨/고시/측정 안내 의심'
+    # 밝은 배경 전체가 아닌 내부 구분선 양쪽에 독립 사진 영역이 있는지 확인.
     gray.thumbnail((120, 120))
     for g in (gray, gray.transpose(Image.Transpose.ROTATE_90)):
         a, b = g.size
@@ -200,53 +204,62 @@ def photo_url(img, page_url):
     return quote(urljoin(page_url, raw), safe=':/?&=%+#') if raw else ''
 
 
+def gallery_sources(doc, url, full_code):
+    """Group alternative originals by shot number, never by an inferred color."""
+    numbered = re.compile(r'/' + re.escape(full_code) + r'_(\d+)\.(?:jpe?g|png|webp)$', re.I)
+    shots = {}
+    # Cafe24 may replace all gallery filenames with hashes and serve 360px
+    # thumbnails. The same color's full-size cuts are then in the product body.
+    for selector, body in (('.xans-product-addimage.prdImg img', False), ('#wivis_detail img', True)):
+        for img in doc.select(selector):
+            link = photo_url(img, url)
+            path = unquote(urlsplit(link).path)
+            match = numbered.search(path)
+            if not match:
+                continue
+            if body and ('/goods/S004/' not in path or img.find_parent(class_=['prodSize', 'procEssInfo'])):
+                continue
+            shots.setdefault(int(match[1]), {}).setdefault(link, img)
+
+    # Use the official cover when shot 01 is missing or invalid. A resized
+    # copy of the same cover must not occupy an additional image slot.
+    for img in doc.select('.xans-product-image.imgArea .bigImage[data-src]'):
+        link = photo_url(img, url)
+        parsed = urlsplit(link)
+        if parsed.hostname in ('volvikapparel.com', 'www.volvikapparel.com') and parsed.path.startswith('/web/product/big/'):
+            shots.setdefault(1, {}).setdefault(link, img)
+    return [shots[n] for n in sorted(shots)]
+
+
 def gallery(ctx, doc, url, full_code, cache):
     accepted, hashes = [], set()
     if identity(doc)[2] != full_code:
         raise CrawlError('갤러리 페이지의 공식 품번/색상 불일치')
-    candidates = []
-    for img in doc.select('.xans-product-addimage.prdImg img'):
-        ctx.checkpoint()
-        link = photo_url(img, url)
-        # 실제 공식 갤러리 + 공식 자체상품코드가 명시된 CDN 개별컷만 연결.
-        # 파일명으로 색을 추측하지 않고, 별도 페이지의 자체상품코드를 대조한다.
-        path = unquote(urlsplit(link).path)
-        if not re.search(r'/' + re.escape(full_code) + r'_\d+\.(jpg|jpeg|png|webp)$', path, re.I):
-            continue
-        candidates.append((img, link))
-    if not candidates:
-        # 품번 없는 해시 파일명 상품은 해당 색상 페이지가 직접 지정한
-        # .bigImage[data-src]의 공개 원본만 사용한다. URL을 추측하지 않는다.
-        # JSON-LD 공통 image 배열이나 다른 색상 페이지 사진은 사용하지 않는다.
-        for img in doc.select('.xans-product-image.imgArea .bigImage[data-src]'):
+    for alternatives in gallery_sources(doc, url, full_code):
+        for link, img in alternatives.items():
             ctx.checkpoint()
-            link = photo_url(img, url)
-            parsed = urlsplit(link)
-            if parsed.hostname in ('volvikapparel.com', 'www.volvikapparel.com') and parsed.path.startswith('/web/product/big/'):
-                candidates.append((img, link))
-                ctx.log('색상별 공식 페이지 bigImage 원본 사용: ' + full_code + ': ' + link, 'INFO')
-    for img, link in candidates:
-        ctx.checkpoint()
-        path = unquote(urlsplit(link).path)
-        info = image_info(ctx, link, cache, gallery=True)
-        if not info:
-            continue
-        fmt, w, h, animated, digest, signal = info
-        reasons = []
-        if fmt not in POLICY['formats'] or animated:
-            reasons.append('미지원 형식/애니메이션')
-        if min(w, h) < 500 or max(w, h) / min(w, h) > 1.8:
-            reasons.append('크기/통짜 의심 비율')
-        if re.search(r'size|measure|collage|banner|chart|notice|wash|logo', img.get('alt', '') + ' ' + path, re.I):
-            reasons.append('측정/고시/합성/배너 역할 신호')
-        if signal:
-            reasons.append(signal)
-        if reasons:
-            ctx.log('갤러리 제외: ' + ', '.join(reasons) + ': ' + link, 'WARNING')
-        elif digest not in hashes:
-            hashes.add(digest)
-            accepted.append(link)
-            ctx.log('개별컷 채택: 공식 페이지/자체품번 일치, 규격 및 부정 신호 검사 통과: ' + link, 'INFO')
+            path = unquote(urlsplit(link).path)
+            info = image_info(ctx, link, cache, gallery=True)
+            if not info:
+                continue
+            fmt, w, h, animated, digest, signal = info
+            reasons = []
+            if fmt not in POLICY['formats'] or animated:
+                reasons.append('미지원 형식/애니메이션')
+            if min(w, h) < POLICY['min_side'] or max(w, h) / min(w, h) > POLICY['max_aspect']:
+                reasons.append('크기/통짜 의심 비율')
+            if re.search(r'size|measure|collage|banner|chart|notice|wash|logo', img.get('alt', '') + ' ' + path, re.I):
+                reasons.append('측정/고시/합성/배너 역할 신호')
+            if signal:
+                reasons.append(signal)
+            if reasons:
+                ctx.log('갤러리 제외: ' + ', '.join(reasons) + ': ' + link, 'WARNING')
+                continue
+            if digest not in hashes:
+                hashes.add(digest)
+                accepted.append(link)
+                ctx.log('개별컷 채택: 공식 페이지/자체품번 일치, 규격 및 부정 신호 검사 통과: ' + link, 'INFO')
+            break
     if not accepted:
         ctx.log('유효한 갤러리 0장: 이미지 검수 필요', 'WARNING')
         return '', ''

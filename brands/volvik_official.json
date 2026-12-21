@@ -71,7 +71,7 @@
     "pattern": "^[A-Za-z0-9]+(?:[-_][A-Za-z0-9]+)*$",
     "format": "기본 품번 또는 기본품번_색상코드. 색상 구분자는 하이픈도 허용",
     "notes": "VMBSQ991은 OW/BK 전체, VMBSQ991_OW 또는 VMBSQ991-OW는 오프화이트만. 공식 자체상품코드와 Color 옵션으로 확인하며 품절도 포함",
-    "method": "/product/search.html?keyword=품번 검색. #detail_ma_product_code의 공식 품번_색상과 해당 페이지 CDN 갤러리를 대조. 공통 JSON-LD image는 사용하지 않음",
+    "method": "/product/search.html?keyword=품번 검색. #detail_ma_product_code와 일치하는 품번·색상별 갤러리 및 본문 원본을 번호순으로 수집. 첫 컷이 없으면 해당 페이지의 bigImage 사용. 공통 JSON-LD image는 사용하지 않음",
     "required_columns": [
       "품번"
     ],
@@ -81,7 +81,7 @@
     ],
     "validation_note": "입력 문법만 검사하며 상품 존재와 색상 연결은 실행 시 검증"
   },
-  "notes": "2026-11-08 확인. 정지 WebP는 사용자 WING 등록 환경의 허용 형식. VMBSQ991 OW/BK는 고시 11항목, 실측 사이즈표 없음. VMMSP991_MG는 측정 그림 및 HTML 실측 표 확인. 상품정보고시 내 취급주의 텍스트는 유지하고 care 아이콘/공통 배너/배송 안내는 제외. Hub 최종 정제·재실행 및 WING 업로드는 사용자 환경에서 확인 필요. VMKTQA02: 해시 파일명 갤러리는 색상별 공식 bigImage 원본으로 처리. ul형 및 select형 색상 옵션 모두 지원. r3: VMBSQA92 BK/OW/CG 전체 항목 실사이트 수집 확인. 실행 버전/요청 URL/실패 단계 진단 로그 추가. 옵션의 미확인 색상은 기존 실패 기준 유지.",
+  "notes": "2026-11-08 확인. 정지 WebP는 사용자 WING 등록 환경의 허용 형식. VMBSQ991 OW/BK는 고시 11항목, 실측 사이즈표 없음. VMMSP991_MG는 측정 그림 및 HTML 실측 표 확인. 상품정보고시 내 취급주의 텍스트는 유지하고 care 아이콘/공통 배너/배송 안내는 제외. Hub 최종 정제·재실행 및 WING 업로드는 사용자 환경에서 확인 필요. VMKTQA02: 해시 파일명 갤러리는 색상별 공식 bigImage 원본으로 처리. ul형 및 select형 색상 옵션 모두 지원. r3: VMBSQA92 BK/OW/CG 전체 항목 실사이트 수집 확인. 실행 버전/요청 URL/실패 단계 진단 로그 추가. 옵션의 미확인 색상은 기존 실패 기준 유지. r4: 해시 썸네일 상품도 본문의 동일 품번·색상 원본을 사용하며 밝은 퍼 원단의 글자 오인식을 보정.",
   "mapping_mode": "automatic",
   "image_mode": "url",
   "interface": "portal_v1",
@@ -168,5 +168,5 @@
     "상세페이지 HTML": "detail_page",
     "정상가": "regular_price"
   },
-  "code_hash": "99682549e01ae424c765c7d2ef4cd2c7971c768d8044d6b81f14400cf7ebce5d"
+  "code_hash": "ea74a07511c3ab8e58a811c7a17d5f844ae4f01389f96289921fb6bc75108759"
 }
