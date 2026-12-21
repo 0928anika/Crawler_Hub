@@ -351,7 +351,7 @@ def gallery(ctx, main, cache):
         if not info:
             continue
         fmt, w, h, animated, digest, signal, plain = info
-        if str(main['lowerVendNo']) != VENDOR and not plain:
+        if str(main['lowerVendNo']) not in (VENDOR, getattr(ctx, 'eland_vendor_no', None)) and not plain:
             ctx.log('비균일 배경 셀러 사진 제외: '+url, 'INFO')
             continue
         if signal:
@@ -530,7 +530,7 @@ def crawl(ctx):
             d, final = found
             main = d['itemMain']
             matched += 1
-            if str(main['lowerVendNo']) != VENDOR and not studio_product(ctx,main,cache):
+            if str(main['lowerVendNo']) not in (VENDOR, getattr(ctx, 'eland_vendor_no', None)) and not studio_product(ctx,main,cache):
                 rejected += 1
                 ctx.log('스튜디오컷 없음(상품 제외): '+code+' / '+final,'INFO')
                 continue

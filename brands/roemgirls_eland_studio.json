@@ -2,6 +2,7 @@
   "id": "roemgirls_eland_studio",
   "name": "로엠걸즈",
   "category": "아동복",
+  "eland_vendor_input": true,
   "crawl_source": "이랜드몰 스튜디오컷",
   "script": "roemgirls_eland_studio.py",
   "execution_level": 1,
@@ -165,5 +166,5 @@
     "상세페이지 HTML": "detail_page",
     "정상가": "regular_price"
   },
-  "code_hash": "03d7d8992b5e7ced8f66d4ab82a4efe0d6aba9136b3b3c1d07be395d067b6aa9"
+  "code_hash": "cbca619de506a09341c41d34f094148cdbe5fe61c864a8cd7d89cfbf2844d562"
 }

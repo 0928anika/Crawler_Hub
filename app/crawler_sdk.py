@@ -36,6 +36,7 @@ class CrawlContext:
                 self.item=dict(zip(heads,values))
             finally:wb.close()
         self.product_code=str(self.item.get('품번') or '')
+        self.eland_vendor_no=str(self.item.get('이랜드몰 예외 판매자번호') or '').strip().upper() or None
         self._book=Workbook();self._sheet=self._book.active;self._sheet.title='결과'
         self._sheet.append(self.headers)
         self._emit('row',sheet='결과',row=list(self.headers),header=True)

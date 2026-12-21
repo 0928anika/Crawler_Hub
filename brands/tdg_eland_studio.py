@@ -477,6 +477,7 @@ class GalleryPhotos(list):
 
 
 def gallery(ctx, main, cache):
+    allow_seller = str(main.get('lowerVendNo')) == getattr(ctx, 'eland_vendor_no', None)
     result, white, complex_count = GalleryPhotos(),0,0
     trusted_official=False
     if str(main.get('lowerVendNo'))==VENDOR_NO:
@@ -497,7 +498,7 @@ def gallery(ctx, main, cache):
             continue
         url = image_url(urljoin('https://item.elandrs.com/',item['imagePath']))
         label = ' '.join(str(item.get(k) or '') for k in ('imageName','imageFileName'))+' '+unquote(urlsplit(url).path)
-        if SELLER_PHOTO.search(label):
+        if not allow_seller and SELLER_PHOTO.search(label):
             result.detail_safe = False
             result.rejected_urls.add(url)
             ctx.log('명시적 셀러컷 제외 및 해당 링크 상세 사용 금지: '+url,'WARNING')
@@ -517,7 +518,7 @@ def gallery(ctx, main, cache):
             continue
         if not plain and trusted_official:
             ctx.log('공식 판매자 갤러리 원본 착용/확대컷 보존: '+url,'INFO')
-        if not plain and not trusted_official:
+        if not plain and not trusted_official and not allow_seller:
             complex_count += 1
             result.detail_safe = False
             result.rejected_urls.add(url)
@@ -693,7 +694,7 @@ def crawl_impl(ctx):
             record[field]=(','.join(dict.fromkeys(v for p in products for v in str(p.get(field) or '').split(',') if v)) or None) if field=='size' else common([p.get(field) for p in products])
     if ctx.enabled('detail_page'):
         link,data,images=selected[0]
-        body=detail_images(ctx,data,code,cache,original_only=str(data['itemMain'].get('lowerVendNo'))!=VENDOR_NO or (not images.detail_safe and has_original_body(data,code)))
+        body=detail_images(ctx,data,code,cache,original_only=str(data['itemMain'].get('lowerVendNo')) not in (VENDOR_NO, getattr(ctx, 'eland_vendor_no', None)) or (not images.detail_safe and has_original_body(data,code)))
         record['detail_page']=''.join('<img src="'+html.escape(u,quote=True)+'" alt="상품 상세">' for u in body)
         if len(record['detail_page'].encode('utf-16-le'))//2>32767:raise CollectionError('상세 HTML 셀 한도 초과')
         ctx.log('상세 공통 기준: 한 상품 링크만 사용 / '+link,'INFO')

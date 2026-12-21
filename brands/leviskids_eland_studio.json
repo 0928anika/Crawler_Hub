@@ -2,6 +2,7 @@
   "id": "leviskids_eland_studio",
   "name": "리바이스키즈",
   "category": "아동복",
+  "eland_vendor_input": true,
   "crawl_source": "이랜드몰 스튜디오컷",
   "script": "leviskids_eland_studio.py",
   "execution_level": 1,
@@ -173,7 +174,7 @@
     "판매자번호": null,
     "원본 옵션": null
   },
-  "code_hash": "beebfccdbd88c7f819f1c4723d319c33eae3a38aa35724da22ebdd421ecdc2dc",
+  "code_hash": "0e19d24f83c1420606d830f3014cfc183d8fe92924d1ed222d6f93a1642193f9",
   "mapping_detail_mode": "selected_images_with_tail",
   "mapping_image_order": "source"
 }

@@ -2,6 +2,7 @@
   "id": "izmelbon_eland_studio",
   "name": "이즈멜본",
   "category": "여성복",
+  "eland_vendor_input": true,
   "crawl_source": "이랜드몰 스튜디오컷",
   "script": "izmelbon_eland_studio.py",
   "execution_level": 1,
@@ -167,6 +168,6 @@
     "상세페이지 HTML": "detail_page",
     "정상가": "regular_price"
   },
-  "code_hash": "d9bc937ad4e9e9e2bfb24be1b989f33f3d10fd46e772117cae6d1e97a3bcbc7f",
+  "code_hash": "fc83e9ce80fa07b4ee50d7eae47d0f36004c25305e018c58e1a303cd0734fe49",
   "additional_image_count": 5
 }

@@ -2,6 +2,7 @@
   "id": "perimitz_eland",
   "name": "페리미츠",
   "category": "아동복",
+  "eland_vendor_input": true,
   "crawl_source": "이랜드몰 스튜디오컷",
   "script": "perimitz_eland.py",
   "execution_level": 1,
@@ -173,5 +174,5 @@
     "판매자번호": null,
     "원본 옵션": null
   },
-  "code_hash": "c9a54733ca406b66db64a439a9113f22cd41b96ccc000489c882a59ce22889d0"
+  "code_hash": "acabc7962005ca2ce779b3983489132f2ee0e5ea4f936604a829028a1f78dff4"
 }

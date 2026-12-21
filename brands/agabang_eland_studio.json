@@ -2,6 +2,7 @@
   "id": "agabang_eland_studio",
   "name": "아가방",
   "category": "유아동복",
+  "eland_vendor_input": true,
   "crawl_source": "이랜드몰 스튜디오컷",
   "script": "agabang_eland_studio.py",
   "execution_level": 1,
@@ -164,6 +165,6 @@
     "상세페이지 HTML": "detail_page",
     "정상가": "regular_price"
   },
-  "code_hash": "6012550ec992399dd1c8be5f02c14fa037f514100665ea74acb59123aaa5dccd",
+  "code_hash": "a68946c6675844ff8ce96b960808a2320ac3c38b9ab08c4e6c4a5310b9dee15c",
   "additional_image_count": 9
 }

@@ -437,7 +437,7 @@ def crawl(ctx):
                 continue
             d, final = found
             main = d['itemMain']
-            if not studio_gate(ctx, main, cache):
+            if str(main.get('lowerVendNo')) != getattr(ctx, 'eland_vendor_no', None) and not studio_gate(ctx, main, cache):
                 continue
             opts = options(ctx, main)
             cs = color_rows(opts)

@@ -2,6 +2,7 @@
   "id": "roem_eland_studio",
   "name": "로엠",
   "category": "여성복",
+  "eland_vendor_input": true,
   "crawl_source": "이랜드몰 스튜디오컷",
   "script": "roem_eland_studio.py",
   "execution_level": 1,
@@ -167,6 +168,6 @@
     "상세페이지 HTML": "detail_page",
     "정상가": "regular_price"
   },
-  "code_hash": "7118d96c1f721c75294de0be8fba6e033a161105fc0e1f1dd39ca18ea5cf3525",
+  "code_hash": "5099f5da21b0da1b8f3c316b9c10b39f50b76006dff74d032b0ea1001b7672a3",
   "additional_image_count": 5
 }

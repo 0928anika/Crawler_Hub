@@ -2,6 +2,7 @@
   "id": "clovis_eland_studio",
   "name": "클라비스",
   "category": "여성복",
+  "eland_vendor_input": true,
   "crawl_source": "이랜드몰 스튜디오컷",
   "script": "clovis_eland_studio.py",
   "execution_level": 1,
@@ -165,5 +166,5 @@
     "상세페이지 HTML": "detail_page",
     "정상가": "regular_price"
   },
-  "code_hash": "3891bfac729390b23c38eb822fe544362789c963906f0f572d1ac22737ec036d"
+  "code_hash": "d56a4c898f2bb08cb33494ca847bd6d38ab8932145797da0462f8b8d82666a6f"
 }

@@ -352,6 +352,7 @@ SELLER_PHOTO = re.compile(r'매장.?촬영|직접.?촬영|셀러.?컷|매장.?�
 
 
 def gallery(ctx, main, cache):
+    allow_seller = str(main.get('lowerVendNo')) == getattr(ctx, 'eland_vendor_no', None)
     result, white, complex_count = [],0,0
     for item in main.get('itemImage',[]):
         ctx.checkpoint()
@@ -359,7 +360,7 @@ def gallery(ctx, main, cache):
             continue
         url = urljoin('https://item.elandrs.com/',item['imagePath'])
         label = ' '.join(str(item.get(k) or '') for k in ('imageName','imageFileName'))+' '+urlsplit(url).path
-        if NEGATIVE.search(label) or SELLER_PHOTO.search(label) or re.search(r'사이즈표|실측표|size.?chart|size.?guide|collage|콜라주',label,re.I):
+        if NEGATIVE.search(label) or (not allow_seller and SELLER_PHOTO.search(label)) or re.search(r'사이즈표|실측표|size.?chart|size.?guide|collage|콜라주',label,re.I):
             ctx.log('공통 안내/명시적 셀러 촬영/표 이미지 제외: '+url,'WARNING')
             continue
         try:
@@ -397,7 +398,7 @@ def detail_images(ctx, detail, code, cache):
         parsed = urlsplit(url)
         name = parsed.path.rsplit('/',1)[-1]
         context = name+' '+str(image.get('alt') or '')+' '+str(image.get('title') or '')
-        if NEGATIVE.search(context) or SELLER_PHOTO.search(context):
+        if NEGATIVE.search(context) or (str((detail.get('itemMain') or {}).get('lowerVendNo')) != getattr(ctx, 'eland_vendor_no', None) and SELLER_PHOTO.search(context)):
             ctx.log('공통 배너/저작권/셀러 안내 제외 (요청 안 함): '+url,'INFO')
             continue
         studio = parsed.hostname=='img-studio.elandmall.com' and parsed.path.startswith('/Winstudio/')

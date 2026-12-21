@@ -2,6 +2,7 @@
   "id": "anybody_eland_official",
   "name": "애니바디",
   "category": "여성의류",
+  "eland_vendor_input": true,
   "crawl_source": "이랜드몰 스튜디오컷",
   "script": "anybody_eland_official.py",
   "execution_level": 1,
@@ -86,7 +87,7 @@
   "image_mode": "url",
   "interface": "portal_v1",
   "additional_image_count": 5,
-  "code_hash": "984a7ed1e02f867538ce7dd27e24daab402088edaf9a8cee1ed50d12106b7cbf",
+  "code_hash": "6daf8cea3e965e86d66a282572282e474e2c710bad5ce2e3b2fa7ae794c9df4d",
   "group_manual_pending": true,
   "fields": {
     "product_code": {

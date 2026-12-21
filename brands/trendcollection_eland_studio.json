@@ -2,6 +2,7 @@
   "id": "trendcollection_eland_studio",
   "name": "트렌드컬렉션",
   "category": "여성의류",
+  "eland_vendor_input": true,
   "crawl_source": "이랜드몰 스튜디오컷",
   "script": "trendcollection_eland_studio.py",
   "execution_level": 1,
@@ -166,5 +167,5 @@
     "상세페이지 HTML": "detail_page",
     "정상가": "regular_price"
   },
-  "code_hash": "d248694802ab49c9b7d9fc06d08a25acf049fd822003d994fd2c0d4bf32ef26a"
+  "code_hash": "77f965b8cd79bead9130dcc81e8442e7878cf8f732c23a31bdf35117c3f986c1"
 }

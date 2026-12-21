@@ -2,6 +2,7 @@
   "id": "pat_eland_studio",
   "name": "피에이티",
   "category": "남녀 의류",
+  "eland_vendor_input": true,
   "crawl_source": "이랜드몰 스튜디오컷",
   "script": "pat_eland_studio.py",
   "execution_level": 1,
@@ -165,5 +166,5 @@
     "상세페이지 HTML": "detail_page",
     "정상가": "regular_price"
   },
-  "code_hash": "e0e197ebc8aaa6b3ffb0b638ab7451b398b8dfbefdec50d6e300331f18cfa157"
+  "code_hash": "28c2d355d631a3b58141894327c017c0af416d280db477575ea71d5124e2b99c"
 }

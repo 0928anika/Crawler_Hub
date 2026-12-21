@@ -360,7 +360,7 @@ def gallery(ctx, main, cache):
         if not info:
             continue
         fmt, w, h, animated, digest, signal, plain = info
-        if not plain:
+        if not plain and str(main.get('lowerVendNo')) != getattr(ctx, 'eland_vendor_no', None):
             ctx.log('비균일 배경 셀러 사진 제외: '+url, 'INFO')
             continue
         if signal:
@@ -501,7 +501,7 @@ def detail(ctx,d,code,cache):
         for (url,image),text in zip(batch,texts):
             if isinstance(text,Exception) or BANNER.search(re.sub(r'\s+','',text)):
                 ctx.log('셀러 안내/검사 실패 상세 이미지 제외: '+url,'INFO');continue
-            if trusted and not (re.search(r'(?<![A-Z0-9])'+re.escape(code)+r'(?![A-Z0-9])',text,re.I) and studio_background(image)[0]):
+            if trusted and not (re.search(r'(?<![A-Z0-9])'+re.escape(code)+r'(?![A-Z0-9])',text,re.I) and (str(d['itemMain'].get('lowerVendNo')) == getattr(ctx, 'eland_vendor_no', None) or studio_background(image)[0])):
                 ctx.log('본사 원본 외 추가 이미지의 품번/스튜디오 근거 미확인: '+url,'INFO');continue
             parts.append(('photo','<img src="'+html.escape(url,quote=True)+'">'))
     parts.sort(key=lambda pair:order[html.unescape(BeautifulSoup(pair[1],'html.parser').img['src'])])
@@ -539,7 +539,7 @@ def crawl(ctx):
             d, final = found
             main = d['itemMain']
             matched += 1
-            if not studio_product(ctx,main,cache):
+            if str(main.get('lowerVendNo')) != getattr(ctx, 'eland_vendor_no', None) and not studio_product(ctx,main,cache):
                 rejected += 1
                 ctx.log('스튜디오컷 없음(상품 제외): '+code+' / '+final,'INFO')
                 continue

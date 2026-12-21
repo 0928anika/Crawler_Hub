@@ -456,9 +456,12 @@ def detail_image_host(host):
     return host in ('file1.partnerbk.com','cmcrftp.godohosting.com','image.style24.com','image.istyle24.com','sitem.ssgcdn.com') or bool(re.fullmatch(r'(?:image|thumbnail)\d*\.coupangcdn\.com',host or ''))
 
 
-def image_info(ctx, url, cache, detail=False):
+def image_info(ctx, url, cache, detail=False, *, seller_photo=False):
     if urlsplit(url).hostname not in ('item.elandrs.com','img-studio.elandmall.com','item-imghub.eland.co.kr') and not (detail and detail_image_host(urlsplit(url).hostname)):
-        raise CollectionError('확인되지 않은 이미지 호스트: '+url)
+        if not (detail and seller_photo):
+            raise CollectionError('확인되지 않은 이미지 호스트: '+url)
+        if urlsplit(url).hostname != 'shop-phinf.pstatic.net':
+            raise ImageRejected('허용된 판매자 상품 이미지 호스트가 아닙니다: '+url)
     key=('detail',url) if detail else url
     if key in cache:
         return cache[key]
@@ -511,6 +514,7 @@ def gallery(ctx,main,cache):
 
 
 def body_photos(ctx,data,cache):
+    allow_seller = str((data.get('itemMain') or {}).get('lowerVendNo')) == getattr(ctx, 'eland_vendor_no', None)
     markup=(data.get('itemDesc') or {}).get('itemDescdocumentCon') or ''
     doc=BeautifulSoup(html.unescape(markup),'html.parser');result=[];seen=set()
     for node in doc.select('img'):
@@ -522,7 +526,11 @@ def body_photos(ctx,data,cache):
         if url in seen:continue
         seen.add(url)
         if url.startswith('http:'):url='https:'+url[5:]
-        try:info=image_info(ctx,url,cache,detail=True)
+        try:
+            if allow_seller:
+                info=image_info(ctx,url,cache,detail=True,seller_photo=True)
+            else:
+                info=image_info(ctx,url,cache,detail=True)
         except (MissingResource,AccessDenied,ImageRejected) as exc:
             ctx.log('상세 후보 원본 제외: '+str(exc),'WARNING');continue
         if len(info)>5 and info[5]:continue
@@ -568,7 +576,7 @@ def crawl(ctx):
                 if data is None:continue
                 main=data['itemMain']
                 if direct:code=actual_code(main)
-                if not primary_studio(ctx,main,cache):
+                if str(main.get('lowerVendNo')) != getattr(ctx, 'eland_vendor_no', None) and not primary_studio(ctx,main,cache):
                     ctx.log('대표사진 배경 스튜디오컷 조건 미통과: 해당 링크 제외 / '+link,'INFO');continue
                 main_photos=gallery(ctx,main,cache)
                 detail_photos=body_photos(ctx,data,cache)

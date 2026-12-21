@@ -101,6 +101,20 @@ def parse_input(data,brand):
         else:
             headers.append('스토어 주소')
             for row in clean:row.append(store)
+    if brand.get('eland_vendor_input'):
+        vendor=str(data.get('eland_vendor_no') or '').strip().upper()
+        vendor=re.sub(r'^(?:LOWER)?VENDNO\s*=\s*','',vendor)
+        if vendor and not re.fullmatch(r'[A-Z0-9]{1,32}',vendor):
+            raise ValueError('이랜드몰 판매자번호 한 개를 영문과 숫자로 입력하세요. 예) LV19015810')
+        # Only the job form can opt in. An old spreadsheet must never enable an exception.
+        header='이랜드몰 예외 판매자번호'
+        if header in headers:
+            for index,name in enumerate(headers):
+                if name==header:
+                    for row in clean:row[index]=vendor
+        elif vendor:
+            headers.append(header)
+            for row in clean:row.append(vendor)
     return headers,clean
 
 def validate_input(data,brand):

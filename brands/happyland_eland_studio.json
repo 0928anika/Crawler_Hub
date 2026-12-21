@@ -2,6 +2,7 @@
   "id": "happyland_eland_studio",
   "name": "해피랜드",
   "category": "유아동복",
+  "eland_vendor_input": true,
   "crawl_source": "이랜드몰 스튜디오컷",
   "script": "happyland_eland_studio.py",
   "execution_level": 1,
@@ -164,6 +165,6 @@
     "상세페이지 HTML": "detail_page",
     "정상가": "regular_price"
   },
-  "code_hash": "3e12cdc1fff5a78dfb50acced0f892b97c08c6eacbe7e391296c6336466211ba",
+  "code_hash": "c0e5dcc8321f22ab7e8a6816aeaaa6b1e907792ff8aab731b2e8c83301617012",
   "additional_image_count": 9
 }

@@ -2,6 +2,7 @@
   "id": "littlebren_eland_studio",
   "name": "리틀브렌",
   "category": "아동복",
+  "eland_vendor_input": true,
   "crawl_source": "이랜드몰 스튜디오컷",
   "script": "littlebren_eland_studio.py",
   "execution_level": 1,
@@ -165,5 +166,5 @@
     "상세페이지 HTML": "detail_page",
     "정상가": "regular_price"
   },
-  "code_hash": "9682cfd5ca0b4b3c0b735409a18808981509374248bbc44a7a885295afcbd87e"
+  "code_hash": "ae2400499c2153f393637e52fb4534d4fc5dcff8196485e4b203bf1af9681640"
 }

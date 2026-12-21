@@ -505,6 +505,7 @@ SELLER_PHOTO = re.compile(r'매장.?촬영|직접.?촬영|셀러.?컷|매장.?�
 
 
 def gallery(ctx, main, cache):
+    allow_seller = str(main.get('lowerVendNo')) == getattr(ctx, 'eland_vendor_no', None)
     result, white, complex_count = [],0,0
     for item in main.get('itemImage',[]):
         ctx.checkpoint()
@@ -512,7 +513,7 @@ def gallery(ctx, main, cache):
             continue
         url = urljoin('https://item.elandrs.com/',item['imagePath'])
         label = ' '.join(str(item.get(k) or '') for k in ('imageName','imageFileName'))+' '+urlsplit(url).path
-        if NEGATIVE.search(label) or SELLER_PHOTO.search(label) or re.search(r'사이즈표|실측표|size.?chart|size.?guide|collage|콜라주',label,re.I):
+        if NEGATIVE.search(label) or (not allow_seller and SELLER_PHOTO.search(label)) or re.search(r'사이즈표|실측표|size.?chart|size.?guide|collage|콜라주',label,re.I):
             ctx.log('공통 안내/명시적 셀러 촬영/표 이미지 제외: '+url,'WARNING')
             continue
         try:
@@ -526,7 +527,7 @@ def gallery(ctx, main, cache):
         if min(w,h)<500 or max(w,h)/min(w,h)>1.8:
             ctx.log('개별 사진 픽셀/비율 기준 제외: %sx%s / %s'%(w,h,url),'WARNING')
             continue
-        if str(main['lowerVendNo'])!=VENDOR_NO and not plain:
+        if str(main['lowerVendNo']) != VENDOR_NO and not allow_seller and not plain:
             ctx.log('비균일 배경 판매처 사진 제외: '+url,'INFO');continue
         white += bool(plain)
         complex_count += not plain
@@ -561,7 +562,7 @@ def detail_images(ctx, detail, code, cache, fallback_images=()):
         parsed = urlsplit(url)
         name = parsed.path.rsplit('/',1)[-1]
         context = name+' '+str(image.get('alt') or '')+' '+str(image.get('title') or '')
-        if NEGATIVE.search(context) or SELLER_PHOTO.search(context):
+        if NEGATIVE.search(context) or (str((detail.get('itemMain') or {}).get('lowerVendNo')) != getattr(ctx, 'eland_vendor_no', None) and SELLER_PHOTO.search(context)):
             ctx.log('공통 배너/저작권/셀러 안내 제외 (요청 안 함): '+url,'INFO')
             continue
         studio = parsed.hostname=='img-studio.elandmall.com' and parsed.path.startswith('/Winstudio/')
@@ -631,7 +632,7 @@ def crawl(ctx):
             main = data['itemMain']
             matched+=1
             if str(main['lowerVendNo'])==VENDOR_NO:official_matched=True
-            if str(main['lowerVendNo'])!=VENDOR_NO:
+            if str(main['lowerVendNo']) not in (VENDOR_NO, getattr(ctx, 'eland_vendor_no', None)):
                 primary=next((i for i in main.get('itemImage',[]) if str(i.get('imageDcode'))=='010' and i.get('imagePath')),None)
                 if not primary:raise CollectionError('대표 이미지 주소 없음: '+link)
                 info=image_info(ctx,urljoin('https://item.elandrs.com/',primary['imagePath']),cache)

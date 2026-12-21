@@ -2,6 +2,7 @@
   "id": "entetee_eland",
   "name": "앙떼떼",
   "category": "유아동 내의·실내복",
+  "eland_vendor_input": true,
   "crawl_source": "이랜드몰",
   "script": "entetee_eland.py",
   "execution_level": 1,
@@ -167,5 +168,5 @@
     "추가이미지": "additional_images",
     "상세페이지 HTML": "detail_page"
   },
-  "code_hash": "ed236ae5c1b844baf48c63360cfd3029dde288182c5632294678b84517dc13c6"
+  "code_hash": "88a24f0584166e0eda8fed0d09ddc588fac8bd5a1ce52205ebb0e85593e8802d"
 }

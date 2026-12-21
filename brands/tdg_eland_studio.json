@@ -2,6 +2,7 @@
   "id": "tdg_eland_studio",
   "name": "더데이걸",
   "category": "아동복",
+  "eland_vendor_input": true,
   "crawl_source": "이랜드몰 스튜디오컷",
   "script": "tdg_eland_studio.py",
   "execution_level": 1,
@@ -174,5 +175,5 @@
     "판매자번호": null,
     "원본 옵션": null
   },
-  "code_hash": "71dc7ab112a975639ba144e503b32c8900b174a77e78b86be4370df88d05e1cc"
+  "code_hash": "4e2a7b2494aa0a931e66006669f2f5a0da84c1861fe322b9489030a83dfefbfd"
 }

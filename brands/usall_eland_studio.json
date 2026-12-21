@@ -2,6 +2,7 @@
   "id": "usall_eland_studio",
   "name": "유솔",
   "category": "주니어복",
+  "eland_vendor_input": true,
   "crawl_source": "이랜드몰 스튜디오컷",
   "script": "usall_eland_studio.py",
   "execution_level": 1,
@@ -166,5 +167,5 @@
     "상세페이지 HTML": "detail_page",
     "정상가": "regular_price"
   },
-  "code_hash": "60137f81c62d31c52be4c8320fe735dd42bb806a0d781758382be4482ba2ab31"
+  "code_hash": "481e3ec4221c8691c083c63e9b46020906c25ac39008206fef7f2d3013ad9db9"
 }

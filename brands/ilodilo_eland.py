@@ -477,6 +477,7 @@ class GalleryPhotos(list):
 
 
 def gallery(ctx, main, cache):
+    allow_seller = str(main.get('lowerVendNo')) == getattr(ctx, 'eland_vendor_no', None)
     result, white, complex_count = GalleryPhotos(),0,0
     trusted_official=False
     if str(main.get('lowerVendNo'))==VENDOR_NO:
@@ -497,7 +498,7 @@ def gallery(ctx, main, cache):
             continue
         url = image_url(urljoin('https://item.elandrs.com/',item['imagePath']))
         label = ' '.join(str(item.get(k) or '') for k in ('imageName','imageFileName'))+' '+unquote(urlsplit(url).path)
-        if SELLER_PHOTO.search(label):
+        if not allow_seller and SELLER_PHOTO.search(label):
             result.detail_safe = False
             result.rejected_urls.add(url)
             ctx.log('명시적 셀러컷 제외 및 해당 링크 상세 사용 금지: '+url,'WARNING')
@@ -517,7 +518,7 @@ def gallery(ctx, main, cache):
             continue
         if not plain and trusted_official:
             ctx.log('공식 판매자 갤러리 원본 착용/확대컷 보존: '+url,'INFO')
-        if not plain and not trusted_official:
+        if not plain and not trusted_official and not allow_seller:
             complex_count += 1
             result.detail_safe = False
             result.rejected_urls.add(url)

@@ -2,6 +2,7 @@
   "id": "cindykids_eland_studio",
   "name": "신디키즈",
   "category": "아동복",
+  "eland_vendor_input": true,
   "crawl_source": "이랜드몰 스튜디오컷",
   "script": "cindykids_eland_studio.py",
   "execution_level": 1,
@@ -165,5 +166,5 @@
     "상세페이지 HTML": "detail_page",
     "정상가": "regular_price"
   },
-  "code_hash": "ecfd834a1b19429ebba987cb4022018de6c7f8c6117b125006c1aebfa94ba13f"
+  "code_hash": "4a7c84fb30e65972a8c0695943b8b60102e764d995c0276e22d16eedc0a5d6ed"
 }

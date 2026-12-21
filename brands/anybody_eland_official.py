@@ -538,7 +538,7 @@ def crawl(ctx):
             if data is None:
                 continue
             main = data['itemMain']
-            if str(main['lowerVendNo']) != VENDOR_NO and not studio_product(ctx, main, cache):
+            if str(main['lowerVendNo']) not in (VENDOR_NO, getattr(ctx, 'eland_vendor_no', None)) and not studio_product(ctx, main, cache):
                 rejected += 1
                 continue
             name = clean_name(main['itemName'],code)
