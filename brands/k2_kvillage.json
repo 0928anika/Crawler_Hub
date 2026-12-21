@@ -1,0 +1,187 @@
+{
+  "id": "k2_kvillage",
+  "name": "K2 (케이빌리지)",
+  "category": "아웃도어",
+  "crawl_source": "공식 홈페이지",
+  "script": "k2_kvillage.py",
+  "execution_level": 1,
+  "interface": "portal_v1",
+  "mapping_mode": "manual",
+  "image_mode": "url",
+  "hybrid_mapping": true,
+  "image_color_mapping": "hybrid",
+  "official_color_codes": true,
+  "output_headers": [
+    "품번",
+    "상품명",
+    "색상",
+    "상품 링크",
+    "색상명",
+    "색상코드",
+    "사이즈",
+    "판매가",
+    "정상가",
+    "카테고리",
+    "대표이미지",
+    "추가이미지",
+    "상세페이지 HTML",
+    "원본 상품명",
+    "공식 상품코드",
+    "사이트 브랜드",
+    "쿠폰 적용가",
+    "색상별 사이즈 재고"
+  ],
+  "extensions": [],
+  "capabilities": {
+    "size": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 사이즈 API(/goods/api/order/size) 전 사이즈. 재고(온라인+매장)는 '색상별 사이즈 재고' 칸."
+    },
+    "price": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "상품할인 반영 판매가(쿠폰 제외). 쿠폰 적용가는 별도 칸."
+    },
+    "regular_price": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 정상가(tag-price)."
+    },
+    "category": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "사이트 분류 대>중>소(예: OUTDOOR > 아우터 > 미들/헤비다운). 분류 없는 상품은 빈칸."
+    },
+    "main_image": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 갤러리 첫 사진 원본(1500x2000)."
+    },
+    "additional_images": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 갤러리 나머지 원본. 5칸 채움."
+    },
+    "detail_page": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "상품 상세 이미지 원본 + MD COMMENT + 실측 사이즈표 + 상품정보제공고시(세탁 안내 포함). 유튜브·리뷰·배송 안내 제외."
+    }
+  },
+  "guide": {
+    "example": "KWW26576",
+    "examples": [
+      "KWW26576",
+      "KWW26576Z5",
+      "https://www.k-village.co.kr/goods/KWW26576Z5"
+    ],
+    "pattern": "^([A-Za-z][A-Za-z0-9]{7}|[A-Za-z][A-Za-z0-9]{9}|https?://.+)$",
+    "format": "K2 스타일 품번 8자리(예: KWW26576), 상품코드 10자리(예: KWW26576Z5) 또는 케이빌리지 상품 URL",
+    "notes": "8자리면 사이트가 묶은 전 색상, 10자리면 그 색상만.",
+    "method": "공식 검색 API(스타일) → 색상별 상품 페이지 + 사이즈/고시 API.",
+    "required_columns": [
+      "품번"
+    ],
+    "invalid_examples": [
+      ""
+    ],
+    "validation_note": "입력 형식 검사이며 실제 상품 존재 확인은 실행 시 수행"
+  },
+  "notes": "K2 공식몰 케이빌리지(k-village.co.kr). 상품코드 10자리 = 스타일 8 + 색상코드 2, 색상마다 별도 상품 → 자동 완료. 품번=스타일 8자리(입력이 스타일이면 입력값), 색상코드=끝 2자리, 공식 상품코드=10자리. 사진=갤러리 원본. 상세=상세 이미지+MD COMMENT+실측 사이즈+고시. 판매가=상품할인 반영(쿠폰 제외), 쿠폰가는 별도 칸.",
+  "fields": {
+    "product_code": {
+      "label": "품번",
+      "supported": true,
+      "status": "conditional",
+      "reason": "출력 컬럼 지원 · 상품별 누락 가능"
+    },
+    "product_name": {
+      "label": "상품명",
+      "supported": true,
+      "status": "conditional",
+      "reason": "출력 컬럼 지원 · 상품별 누락 가능"
+    },
+    "color": {
+      "label": "색상",
+      "supported": true,
+      "status": "conditional",
+      "reason": "출력 컬럼 지원 · 상품별 누락 가능"
+    },
+    "product_url": {
+      "label": "상품 링크",
+      "supported": true,
+      "status": "conditional",
+      "reason": "출력 컬럼 지원 · 상품별 누락 가능"
+    },
+    "size": {
+      "label": "사이즈",
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 사이즈 API(/goods/api/order/size) 전 사이즈. 재고(온라인+매장)는 '색상별 사이즈 재고' 칸."
+    },
+    "barcode": {
+      "label": "바코드",
+      "supported": false,
+      "status": "unsupported",
+      "reason": "독립 결과 컬럼 없음"
+    },
+    "price": {
+      "label": "판매가",
+      "supported": true,
+      "status": "conditional",
+      "reason": "상품할인 반영 판매가(쿠폰 제외). 쿠폰 적용가는 별도 칸."
+    },
+    "regular_price": {
+      "label": "정상가",
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 정상가(tag-price)."
+    },
+    "category": {
+      "label": "카테고리",
+      "supported": true,
+      "status": "conditional",
+      "reason": "사이트 분류 대>중>소(예: OUTDOOR > 아우터 > 미들/헤비다운). 분류 없는 상품은 빈칸."
+    },
+    "main_image": {
+      "label": "대표이미지",
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 갤러리 첫 사진 원본(1500x2000)."
+    },
+    "additional_images": {
+      "label": "추가이미지",
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 갤러리 나머지 원본. 5칸 채움."
+    },
+    "detail_page": {
+      "label": "상세페이지",
+      "supported": true,
+      "status": "conditional",
+      "reason": "상품 상세 이미지 원본 + MD COMMENT + 실측 사이즈표 + 상품정보제공고시(세탁 안내 포함). 유튜브·리뷰·배송 안내 제외."
+    }
+  },
+  "column_fields": {
+    "품번": "product_code",
+    "상품명": "product_name",
+    "색상": "color",
+    "상품 링크": "product_url",
+    "색상명": "color",
+    "색상코드": "color",
+    "사이즈": "size",
+    "판매가": "price",
+    "정상가": "regular_price",
+    "카테고리": "category",
+    "대표이미지": "main_image",
+    "추가이미지": "additional_images",
+    "상세페이지 HTML": "detail_page",
+    "원본 상품명": null,
+    "공식 상품코드": null,
+    "사이트 브랜드": null,
+    "쿠폰 적용가": null,
+    "색상별 사이즈 재고": null
+  },
+  "code_hash": "c67b5fc5215daa3e9c0b0f80b170aecf3ebb56b60723a4e47621976d0cde5855"
+}
