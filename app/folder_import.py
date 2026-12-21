@@ -151,12 +151,21 @@ def before_edit(job, data):
         raise ValueError('자동 저장을 정리하고 있습니다. 선택을 유지한 채 잠시 후 다시 저장하세요.')
 
 
+def detail_images(group):
+    """Use each selected source once, in palette order then click order."""
+    photos={}
+    for color in group['colors']:
+        for image in local_images.ordered_images(group,color['id']):
+            photos.setdefault(image['asset_path'],image)
+    return list(photos.values())
+
+
 def export(job):
-    """Build independent color details in a small, bounded pool."""
+    """Build one detail per product in a small, bounded pool."""
     from concurrent.futures import ThreadPoolExecutor
     import color_mapping
     import threading
-    job.stage='사진 분류 완료 · 색상별 상세이미지 준비 중'
+    job.stage='사진 분류 완료 · 품번별 상세이미지 준비 중'
     view=color_mapping.snapshot(job)
     if not view['groups'] or not all(g['complete'] for g in view['groups']):return
     state=color_mapping.read_state(job)
@@ -164,10 +173,9 @@ def export(job):
     state.update(finalized=True,fingerprint=view['fingerprint'])
     work=[]
     for group in view['groups']:
-        for color in group['colors']:
-            images=local_images.ordered_images(group,color['id'])
-            if images:work.append((group,color,images))
-    total=sum(len(images) for _,_,images in work)
+        images=detail_images(group)
+        if images:work.append((group,images))
+    total=sum(len(images) for _,images in work)
     done=0
     lock=threading.Lock()
 
@@ -183,8 +191,8 @@ def export(job):
             job.stage=f'상세이미지 병합 · {done}/{total}장 · {code}'
     def build(args):
         check()
-        group,color,images=args
-        return composite(job,group,color,images,advance=advance)
+        group,images=args
+        return composite(job,group,images,advance=advance)
 
     def copying(index,total):
         check()
@@ -194,7 +202,7 @@ def export(job):
     job.folder_progress=dict(index=0,total=total)
     job.stage=f'상세이미지 병합 · 0/{total}장'
     # One very tall panel can already use hundreds of MB.
-    workers=1 if any(len(images)>16 for _,_,images in work) else 2
+    workers=1 if any(len(images)>16 for _,images in work) else 2
     with ThreadPoolExecutor(max_workers=workers) as pool:
         details=list(pool.map(build,work))
     check()
@@ -269,8 +277,10 @@ def merge(paths,split,advance=None):
             yield from encode_panel(canvas,edges)
 
 
-def composite(job,group,color,images,*,advance=None,cached_only=False):
+def composite(job,group,images=None,*,advance=None,cached_only=False):
     """Use unpadded originals and reuse compressed files on workbook saves."""
+    if images is None:images=detail_images(group)
+    if not images:return None
     split=bool(job.brand.get('split_details'))
     sources=[(i['asset_path'],i.get('source_index')) for i in images]
     key=hashlib.sha256(json.dumps([DETAIL_WIDTH,DETAIL_BYTES,split,sources]).encode()).hexdigest()
@@ -291,10 +301,21 @@ def composite(job,group,color,images,*,advance=None,cached_only=False):
         atomic_json(cache,saved)
     elif advance:
         for _ in sources:advance(group['code'])
-    base=local_images.image_base(group,color)+'_detail'
+    base=local_images.token(group['code'])+'_detail'
     entries=[dict(filename=base+(f'_{i:02}' if len(saved)>1 else '')+'.jpg',asset_path=path)
              for i,path in enumerate(saved,1)]
     return dict(filename=','.join(item['filename'] for item in entries),parts=entries)
+
+
+def exported_details(exported):
+    """Read the published parts in ZIP order, including legacy per-color exports."""
+    by_base={}
+    for path in exported['files']:
+        if path.startswith('상세이미지/'):
+            name=path.split('/',1)[1]
+            by_base.setdefault(name.rsplit('_detail',1)[0],[]).append(dict(filename=name))
+    return {base:dict(filename=','.join(p['filename'] for p in parts),parts=parts)
+            for base,parts in by_base.items()}
 
 
 def review_detail(job,item):
@@ -313,20 +334,13 @@ def review_detail(job,item):
         names=[part.strip() for part in name.split(',') if part.strip()]
         if folder and names and all('상세이미지/'+part in valid for part in names):
             return [preview(folder+'/상세이미지/'+part,part) for part in names],''
-    # A pending row is an individual source photo. Resolve its current color
-    # instead of trusting a file belonging to a previous review or another color.
+    # Pending rows belong to individual photos, but share the current SKU selection.
     group=next((g for g in snapshot(job)['groups'] if g['code']==item['code']),None)
-    if group:
-        selected=next((photo for photo in group['images'] if photo['item_id']==item['id']),None)
-        if selected:
-            cid=selected.get('assigned_to')
-            color=next((c for c in group['colors'] if c['id']==cid),None)
-            if color:
-                photos=local_images.ordered_images(group,cid)
-                entry=composite(job,group,color,photos,cached_only=True)
-                if entry:
-                    return [preview(p['asset_path'],p['filename']) for p in entry['parts']],'현재 선택으로 만든 상세이미지입니다.'
-                note='상세이미지 생성 전입니다. 현재 색상에 선택한 사진을 순서대로 표시합니다.'
-                return [preview(p['asset_path'],'') for p in photos],note
-            return [preview(selected['asset_path'],'')],'아직 색상에 연결되지 않은 사진입니다.'
+    photos=detail_images(group) if group else []
+    if photos:
+        entry=composite(job,group,photos,cached_only=True)
+        if entry:
+            return [preview(p['asset_path'],p['filename']) for p in entry['parts']],'이 품번의 모든 색상에 같은 상세이미지를 사용합니다.'
+        note='상세이미지 생성 전입니다. 이 품번에서 선택한 사진을 색상 순서대로 표시합니다.'
+        return [preview(p['asset_path'],'') for p in photos],note
     return [],'이 품번에 선택된 상세이미지가 없습니다.'

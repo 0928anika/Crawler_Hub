@@ -190,7 +190,7 @@ def save(job,data):
         if new_view['finalized']:
             def building(index,code):
                 report(f'상세페이지 구성 중 · {index}/{len(new_view["groups"])} · {code}')
-            rows=mapping.final_items(job,new_view,on_group=building)
+            rows=mapping.final_items(job,new_view,on_group=building,rebuilding=True)
             if mapping.local_images.enabled(job):
                 state['file_export']=mapping.local_images.prepare_export(job,new_view,state['revision'])
         backup=job.dir/'photo-review-backups'/datetime.now().strftime('%Y%m%d-%H%M%S-%f')
@@ -240,8 +240,5 @@ def rebuild_detail(job,group,color,images,items,*,lookups=None):
 
 
 def local_detail_entry(job,group,color,images,items):
-    if group.get('folder_import'):
-        import folder_import
-        return folder_import.composite(job,group,color,images)
     import detail_information
     return detail_information.local_composite(job,group,color,images,rebuild_detail(job,group,color,images,items))

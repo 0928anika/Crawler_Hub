@@ -26,7 +26,7 @@ class FolderBrowser(unittest.TestCase):
             home=Path(tmp.removeprefix('\\\\?\\'))
             source=home/'상품사진'
             source.mkdir()
-            for name,tint in [('AB12345_BK_01','red'),('AB12345_BK_02','blue'),('CD12_WH_01','green')]:
+            for name,tint in [('AB12345_BK_01','red'),('AB12345_BK_02','blue'),('AB12345_WH_01','yellow'),('CD12_WH_01','green')]:
                 Image.new('RGB',(200,260),tint).save(source/(name+'.jpg'))
             release=threading.Event()
             export=folder_import.export
@@ -94,7 +94,7 @@ class FolderBrowser(unittest.TestCase):
                                 self.assertNotIn('상세 HTML이 없습니다',page.locator('#reviewContent').inner_text())
                             finally:release.set()
                             page.wait_for_function("()=>S.job.state==='completed' && document.querySelector('.folder-detail-stack img')?.naturalWidth===780")
-                            self.assertIn('AB12345_BK_detail.jpg',page.locator('#reviewContent').inner_text())
+                            self.assertIn('AB12345_detail.jpg',page.locator('#reviewContent').inner_text())
                             self.assertEqual(page.locator('.folder-detail-stack img').count(),1)
                             page.locator('#navigation button[data-page="folder"]').click()
                             link=page.locator('#fi-result a')
@@ -102,11 +102,20 @@ class FolderBrowser(unittest.TestCase):
                             with page.expect_download() as download:link.click()
                             with zipfile.ZipFile(download.value.path()) as bundle:
                                 self.assertIn('images/대표이미지/AB12345_BK.jpg',bundle.namelist())
-                                self.assertIn('images/상세이미지/CD12_WH_detail.jpg',bundle.namelist())
+                                self.assertIn('images/대표이미지/AB12345_WH.jpg',bundle.namelist())
+                                self.assertIn('images/상세이미지/AB12345_detail.jpg',bundle.namelist())
+                                self.assertIn('images/상세이미지/CD12_detail.jpg',bundle.namelist())
                                 self.assertIn('result.xlsx',bundle.namelist())
-                                self.assertEqual(len(bundle.namelist()),15)
+                                self.assertEqual(len(bundle.namelist()),21)
                             page.locator('#fi-result button').last.click()
                             page.wait_for_function("()=>S.page==='mapping' && S.mapping?.groups.length===2")
+                            self.assertIn('결과 다시 저장',page.locator('#mappingFinish').inner_text())
+                            revision=page.evaluate('S.mapping.revision')
+                            page.locator('#mappingFinish').click()
+                            page.wait_for_function("rev=>S.page==='review' && S.job.mapping_revision>rev && S.item?.code==='AB12345'",arg=revision)
+                            page.locator('#detailTab').click()
+                            page.wait_for_function("()=>document.querySelector('.folder-detail-stack img')?.naturalHeight===3042")
+                            self.assertIn('AB12345_detail.jpg',page.locator('#reviewContent').inner_text())
                             self.assertFalse(errors,errors)
                         finally:browser.close()
                 finally:

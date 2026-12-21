@@ -8,6 +8,7 @@ from detail_store import excel_detail, registration_layout, verified_original_im
 from storage import atomic_json
 from color_palette import normalize_palette
 import local_images
+import folder_import
 import am_requests
 import photo_exclusion
 import automatic_photo_review
@@ -486,7 +487,7 @@ def detail_preview(job,group_id):
     items=[item for item in successful_items(job) if str(item.get('code','')).strip().upper()==code]
     if group.get('folder_import'):
         markup=''.join('<img alt="폴더 사진" src="'+html.escape(i['url'],quote=True)+'">' for i in group['images'])
-        return dict(code=code,name=group['name'],html=markup,notice='색상 확인용 폴더 사진입니다. 결과에는 색상별로 선택한 사진만 들어갑니다.',product_url='')
+        return dict(code=code,name=group['name'],html=markup,notice='색상 확인용 폴더 사진입니다. 결과를 저장하면 선택한 사진을 품번별로 모아 모든 색상에 같은 상세이미지를 사용합니다.',product_url='')
     link=first_product_link(job,code,items)
     markup=''
     if 'detail_page' not in job.selected:
@@ -528,7 +529,7 @@ def first_product_link(job,code,items=None):
     return ''
 
 
-def final_items(job,view,*,on_group=None):
+def final_items(job,view,*,on_group=None,rebuilding=False):
     if view.get('passive_automatic'):
         return photo_exclusion.limit_items(job,deepcopy(successful_items(job)))
     by_id={item['id']:item for item in job.items};result=deepcopy(automatic_items(job))
@@ -538,7 +539,12 @@ def final_items(job,view,*,on_group=None):
     headers=result_headers(job)
     count=local_images.additional_count(job)
     local_plan=local_images.plan(view,job.selected,count) if local_images.enabled(job) else None
-    state=read_state(job)
+    # During a rebuild the previous export may still point to per-color files.
+    # Use the new assets for validation and the published manifest for review.
+    is_folder=job.brand.get('id')==folder_import.ID
+    state={} if is_folder and rebuilding else read_state(job)
+    folder_export=state.get('file_export') if is_folder and state.get('finalized') else None
+    saved_details=folder_import.exported_details(folder_export) if folder_export else None
     grouped={}
     for item in successful_items(job):grouped.setdefault(str(item.get('code','')).strip().upper(),[]).append(item)
     lookups={}
@@ -549,10 +555,17 @@ def final_items(job,view,*,on_group=None):
         detail=local_images.detail_entry(job,group['code']) if local_images.enabled(job) and not view.get('photo_review_confirmed') else None
         compact,overflow=('',False) if view.get('photo_review_confirmed') or automatic_photo_review.enabled(job) or job.brand.get('mapping_detail_mode')=='selected_images_with_tail' else (detail['filename'],False) if detail else excel_detail(selected_detail(job,group) if manual_detail(job) else shared_detail(job,group,group_items)) if 'detail_page' in job.selected else ('',False)
         if overflow:raise ValueError(group['code']+': 공통 상세 HTML이 셀 한도를 초과합니다.')
+        if group.get('folder_import') and saved_details is None:
+            detail=folder_import.composite(job,group)
         for color in group['colors']:
             images=local_images.ordered_images(group,color['id'])
             if not images:continue  # Explicitly saved empty colors are omitted.
-            if view.get('photo_review_confirmed') and 'detail_page' in job.selected and job.brand.get('id')!='fila_official':
+            if group.get('folder_import'):
+                if saved_details is not None:
+                    detail_key=local_images.token(group['code']) if folder_export.get('detail_scope')=='product' else local_images.image_base(group,color)
+                    detail=saved_details[detail_key]
+                compact,overflow=detail['filename'],False
+            elif view.get('photo_review_confirmed') and 'detail_page' in job.selected and job.brand.get('id')!='fila_official':
                 if local_images.enabled(job):
                     detail=photo_exclusion.local_detail_entry(job,group,color,images,group_items)
                     compact,overflow=detail['filename'],False
@@ -673,7 +686,7 @@ def finalize(job,data):
         def report(index,code):
             job._mapping_finish_progress=dict(stage='building',index=index,total=len(view['groups']),code=code)
         try:
-            rows=final_items(job,view,on_group=report)
+            rows=final_items(job,view,on_group=report,rebuilding=True)
             job._mapping_finish_progress=dict(stage='saving')
             previous=read_state(job);state=dict(previous,finalized=True,color_finalized=True,fingerprint=view['fingerprint'],revision=view['revision']+1)
             if local_images.enabled(job):state['file_export']=local_images.prepare_export(job,view,state['revision'])

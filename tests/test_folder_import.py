@@ -57,7 +57,10 @@ class FolderTests(unittest.TestCase):
         self.assertIsNone(rows['B.jpg'][1])
         self.assertEqual(rows['A_002.jpg'][1],'002')
         location,files=local_images.export_folder(job)
-        self.assertEqual(len(files),3*7)
+        self.assertEqual(len(files),3*6+2)
+        self.assertEqual(rows['A_BK.jpg'][-1],rows['A_002.jpg'][-1])
+        self.assertEqual(rows['A_002.jpg'][-1],'A_detail.jpg')
+        self.assertEqual(rows['B.jpg'][-1],'B_detail.jpg')
         for row in rows.values():
             extras=row[4].split(',')
             self.assertEqual(len(extras),5)
@@ -66,12 +69,70 @@ class FolderTests(unittest.TestCase):
             self.assertEqual(img.size,(1000,1000))
             self.assertGreater(min(img.getpixel((20,20))),240)
             self.assertGreater(img.getpixel((500,500))[0],240)
-        with Image.open(location/'상세이미지'/'A_BK_detail.jpg') as detail:
-            self.assertEqual(detail.size,(780,1170*8))
-            self.assertGreater(detail.getpixel((20,50))[0],240)
-            self.assertGreater(detail.getpixel((20,1200))[2],240)
+        with Image.open(location/'상세이미지'/'A_detail.jpg') as detail:
+            self.assertEqual(detail.size,(780,1170*9))
+            self.assertGreater(min(detail.getpixel((20,50))[:2]),240)
+            self.assertGreater(detail.getpixel((20,1200))[0],240)
+            self.assertGreater(detail.getpixel((20,2400))[2],240)
         self.assertEqual(mapping.export_sheet(tasks.Job.load(job.dir)),mapping.export_sheet(job))
         self.assertFalse(any(item['missing'] for item in mapping.visible_items(job)))
+
+    def test_resave_legacy_mapping_shares_selected_photos_without_remapping(self):
+        job=self.make([('X_'+str(i),'X',color,tint) for i,(color,tint) in enumerate([
+            ('BK','red'),('BK','blue'),('BK','yellow'),('WH','green'),('WH','white')])])
+        view=mapping.snapshot(job)
+        group=view['groups'][0]
+        # One shared photo, a tag selected for just BK and one unselected photo.
+        entries=[dict(group_id=group['id'],color_id=color['id'],image_ids=[group['images'][i]['id'] for i in order])
+                 for color,order in zip(group['colors'],[[1,0,2],[3,0]])]
+        view=mapping.save_colors(job,dict(expected_revision=view['revision'],entries=entries),compact=False)
+        group=view['groups'][0]
+        pending,note=folder.review_detail(job,job.items[-1])
+        self.assertEqual([p['url'] for p in pending],[group['images'][i]['url'] for i in [1,0,2,3]])
+        self.assertIn('품번',note)
+
+        # Reproduce the pre-change manifest with real, distinct per-color JPGs.
+        state=mapping.read_state(job)
+        parts=[]
+        for color in group['colors']:
+            detail=folder.composite(job,group,local_images.ordered_images(group,color['id']))
+            detail['parts'][0]['filename']=local_images.image_base(group,color)+'_detail.jpg'
+            parts.append(detail)
+        legacy=local_images.prepare_export(job,view,view['revision'],details=parts)
+        legacy.pop('detail_scope')
+        state.update(finalized=True,color_finalized=True,file_export=legacy)
+        mapping.atomic_json(job.dir/'color_mapping.json',state)
+        job=tasks.Job.load(job.dir)
+        rows=mapping.visible_items(job)
+        self.assertEqual([r['detail_image_file'] for r in rows],['X_BK_detail.jpg','X_WH_detail.jpg'])
+        self.assertNotEqual(rows[0]['html'],rows[1]['html'])
+        self.assertTrue(mapping.snapshot(job)['finalized'])
+        mapping.finalize(job,dict(expected_revision=view['revision']))
+        job=tasks.Job.load(job.dir)
+        self.assertEqual(mapping.read_state(job)['groups'],state['groups'])
+        rows=mapping.visible_items(job)
+        self.assertEqual([r['image_files']['main'] for r in rows],['X_BK.jpg','X_WH.jpg'])
+        self.assertEqual(rows[0]['html'],rows[1]['html'])
+        self.assertEqual(folder.review_detail(job,rows[0]),folder.review_detail(job,rows[1]))
+        root,files=local_images.export_folder(job)
+        self.assertEqual([f for f in files if f.startswith('상세이미지/')],['상세이미지/X_detail.jpg'])
+        with Image.open(root/'상세이미지'/'X_detail.jpg') as detail:
+            self.assertEqual(detail.size,(780,780*4))
+            self.assertGreater(detail.getpixel((50,50))[2],240)
+            self.assertGreater(detail.getpixel((50,830))[0],240)
+            self.assertGreater(min(detail.getpixel((50,1610))[:2]),240)
+            self.assertGreater(detail.getpixel((50,2390))[1],110)
+        book=load_workbook(job.dir/'result.xlsx')
+        self.assertEqual([r[-1] for r in list(book['결과'].values)[1:]],['X_detail.jpg']*2)
+        book.close()
+        with patch.object(folder,'merge',side_effect=AssertionError('unchanged sources should be cached')):
+            mapping.finalize(job,dict(expected_revision=mapping.snapshot(job)['revision']))
+        gallery=photos.gallery(job)
+        photos.save(job,dict(expected_revision=gallery['revision'],excluded_ids=[gallery['photos'][2]['id']]))
+        root,_=local_images.export_folder(job)
+        with Image.open(root/'상세이미지'/'X_detail.jpg') as detail:
+            self.assertEqual(detail.size,(780,780*3))
+        self.assertEqual([r[-1] for r in mapping.export_sheet(job)[1:]],['X_detail.jpg']*2)
 
     def test_exclusion_rebuild_and_am_after_reload(self):
         job=self.make([('AB12345_1','AB12345','','red'),('AB12345_2','AB12345','','blue')])
@@ -90,14 +151,16 @@ class FolderTests(unittest.TestCase):
             color_id=group['colors'][0]['id'],image_ids=[group['images'][0]['id']]))
         mapping.finalize(job,dict(expected_revision=view['revision']))
         self.assertEqual(mapping.export_sheet(job)[1][1],'BK')
-        self.assertIn('상세이미지/AB12345_BK_detail.jpg',local_images.export_folder(job)[1])
+        self.assertIn('상세이미지/AB12345_detail.jpg',local_images.export_folder(job)[1])
 
     def test_split_and_bad_input_do_not_discard_valid_images(self):
-        job=self.make([('S_'+str(n),'S','01',tint) for n,tint in enumerate(['red','black','blue','yellow'])],
+        job=self.make([('S_'+str(n),'S','01' if n<3 else '02',tint) for n,tint in enumerate(['red','black','blue','yellow'])],
                       split=True,size=(260,800))
         location,_=local_images.export_folder(job)
         names=mapping.export_sheet(job)[1][-1].split(',')
-        self.assertEqual(names,['S_01_detail_01.jpg','S_01_detail_02.jpg'])
+        self.assertEqual(names,['S_detail_01.jpg','S_detail_02.jpg'])
+        self.assertEqual(mapping.export_sheet(job)[2][-1].split(','),names)
+        self.assertEqual(mapping.visible_items(job)[0]['html'],mapping.visible_items(job)[1]['html'])
         self.assertTrue(any('S_1.png' in line['text'] for line in job.logs))
         resumed=tasks.Job.load(job.dir)
         item=mapping.visible_items(resumed)[0]

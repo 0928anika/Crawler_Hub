@@ -195,10 +195,13 @@ def prepare_export(job,view,revision,*,details=None,copying=None):
     detail_entries=[] if details is None else details
     for group in (view['groups'] if details is None else ()):
         if not any(i.get('assigned_to') for i in group['images']):continue
-        if view.get('photo_review_confirmed'):
+        if group.get('folder_import'):
+            import folder_import
+            entries=[folder_import.composite(job,group)]
+        elif view.get('photo_review_confirmed'):
             from photo_exclusion import local_detail_entry
             from color_mapping import successful_items
-            items=[] if group.get('folder_import') else [item for item in successful_items(job) if str(item.get('code','')).strip().upper()==group['code']]
+            items=[item for item in successful_items(job) if str(item.get('code','')).strip().upper()==group['code']]
             entries=[local_detail_entry(job,group,color,ordered_images(group,color['id']),items) for color in group['colors'] if ordered_images(group,color['id'])]
         else:entries=[detail_entry(job,group['code'])]
         detail_entries.extend(entries)
@@ -226,7 +229,9 @@ def prepare_export(job,view,revision,*,details=None,copying=None):
         fs_path(staging).rename(fs_path(folder))
     except Exception:
         shutil.rmtree(fs_path(staging),ignore_errors=True);raise
-    return dict(folder=folder.relative_to(job.dir).as_posix(),files=list(roles),layout='roles-v1')
+    exported=dict(folder=folder.relative_to(job.dir).as_posix(),files=list(roles),layout='roles-v1')
+    if job.brand.get('id')=='local_image_folder':exported['detail_scope']='product'
+    return exported
 
 
 def decorate(job,item,main,extras,paths,additional_paths=None):
