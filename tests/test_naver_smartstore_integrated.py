@@ -108,6 +108,45 @@ class Tests(unittest.TestCase):
   with self.assertRaisesRegex(ValueError,'품번.*TEST456'):c.option_palette(product)
   product['optionCombinations'][0]['optionName1']='TEST456'
   with self.assertRaisesRegex(ValueError,'품번'):c.option_palette(product)
+ def test_nc8425_unreadable_options_keep_photos_in_export_without_mapping(self):
+  import io,tempfile
+  from crawler_sdk import CrawlContext
+  from openpyxl import load_workbook
+  number='13825218134'
+  main,extra=['https://shop-phinf.pstatic.net/'+name+'.jpg' for name in ('main','extra')]
+  product={'id':int(number),'name':'아디다스 테스트 상품','channel':{'url':'nc8425'},
+           'options':[{'groupName':'판매자 선택'}],'optionCombinations':[{'optionName1':'세트 A','price':500}],
+           'representativeImageUrl':main,'optionalImageUrls':[extra],'salePrice':80000}
+  def image(url,**kwargs):
+   buf=io.BytesIO();c.Image.new('RGB',(600,600),'blue' if url==main else 'red').save(buf,'JPEG')
+   return {'status':'accessible','data':buf.getvalue()}
+  headers=['품번','상품명','색상','상품 링크','색상명','색상코드','사이즈','판매가','대표이미지','추가이미지','상세페이지 HTML']
+  with tempfile.TemporaryDirectory() as folder,patch.object(c,'STORE','nc8425'),patch.object(c,'check_public_image',side_effect=image),patch.object(c,'broker_collect',return_value=[{'product':product,'source':'<p>상품 본문</p>'}]):
+   events=[];out=Path(folder)/'out.xlsx'
+   ctx=CrawlContext('unused',out,0,['main_image','additional_images','detail_page','size','price'],headers,lambda:None,lambda kind,**data:events.append((kind,data)),input_item={'품번':number,'스토어 주소':'nc8425'},mapping_mode='manual')
+   c.crawl(ctx);ctx.finish()
+   records=[data for kind,data in events if kind=='row' and not data.get('header')]
+   self.assertEqual(len(records),1);self.assertNotIn('unmapped',records[0])
+   self.assertTrue(any(k=='log' and d['level']=='WARNING' and '판매자 선택' in d['message'] and '미수집' in d['message'] for k,d in events))
+   book=load_workbook(out,read_only=True)
+   try:columns,values=book['결과'].values
+   finally:book.close()
+   row=dict(zip(columns,values))
+   self.assertEqual([row[k] for k in ('색상','색상명','색상코드','사이즈')],[None]*4)
+   self.assertEqual(row['대표이미지'],main);self.assertEqual(row['추가이미지'].split(','),[extra]*5)
+   self.assertEqual(row['판매가'],80000);self.assertIn('상품 본문',row['상세페이지 HTML'])
+ def test_missing_color_allows_photos_but_not_wrong_product_or_failed_images(self):
+  ctx=Mock(product_code='13825218134',snapshot_collected_at=None)
+  ctx.enabled.side_effect=lambda k:k=='main_image'
+  product={'id':int(ctx.product_code),'name':'테스트','options':[{'groupName':'사이즈'}],'optionCombinations':[{'optionName1':'245'}]}
+  with patch.object(c,'photo_candidates',return_value=['https://shop-phinf.pstatic.net/main.jpg']) as photos:
+   with self.assertRaisesRegex(ValueError,'불일치'):c.collect_one(ctx,'99999999',(product,'',''))
+   photos.assert_not_called()
+   c.collect_one(ctx,ctx.product_code,(product,'',''))
+   self.assertEqual(ctx.emit_result.call_args.args[0]['color_name'],'')
+   ctx.emit_unmapped.assert_not_called()
+  with self.assertRaisesRegex(ValueError,'상품컷 없음'):c.collect_one(ctx,ctx.product_code,(product,'',''))
+  ctx.emit_result.assert_called_once()
  def test_store_and_identifiers(self):
   self.assertEqual(c.store_slug('https://smartstore.naver.com/ncsongpa269/products/13885830324'),'ncsongpa269')
   for value in ['https://evil.com/shop','https://smartstore.naver.com.evil.com/shop','https://user@smartstore.naver.com/shop']:

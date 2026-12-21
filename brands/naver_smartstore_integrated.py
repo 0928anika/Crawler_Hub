@@ -1100,11 +1100,21 @@ def collect_one(ctx,number,loaded):
     ctx.allow_automatic_results=True
     try:
         product,source,url=loaded;verify_product(product,number)
-        palette,deltas=option_palette(product,source);name=str(product['name']).strip()
+        name=str(product['name']).strip()
+        option_issue=None
+        try:
+            palette,deltas=option_palette(product,source)
+        except ValueError as exc:
+            if not any(ctx.enabled(k) for k in ('main_image','additional_images','detail_page')):raise
+            # An unknown option must not assign a color, size or surcharge to the whole gallery.
+            option_issue=str(exc)
+            palette,deltas=[dict(color_name='',color_code='',size='',size_scope='옵션 해석 불가로 색상·사이즈 미수집')],[]
         blank_options=all(not color['color_name'] and not color['color_code'] for color in palette)
         ctx.allow_empty_color=blank_options
         size_scope=next((c.get('size_scope') for c in palette if c.get('size_scope') and c['size_scope']!='색상별 옵션'),'')
-        if size_scope:ctx.log(size_scope+' / 실제 상품 옵션·고시 원문을 보존합니다.','WARNING')
+        if option_issue is not None:
+            ctx.log(f'{number} / {size_scope} · 사진과 상세페이지는 선택한 항목대로 계속 수집합니다. / {option_issue}','WARNING')
+        elif size_scope:ctx.log(size_scope+' / 실제 상품 옵션·고시 원문을 보존합니다.','WARNING')
         model=str((product.get('naverShoppingSearchInfo') or {}).get('modelName') or '').strip()
         record=dict(product_code=model or number,product_name=name,product_url=url,**{'입력값':ctx.product_code,'상품번호':number,'스토어 주소':SITE+'/'+STORE},**{'원본 품번':str((product.get('naverShoppingSearchInfo') or {}).get('modelName') or '')})
         if product.get('_sourceUnavailable'):record['공식 페이지 상태']=product['_sourceUnavailable']
