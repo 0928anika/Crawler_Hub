@@ -3,7 +3,7 @@ PORTAL_API_VERSION = 1
 자체상품코드 1개 = 색상별 상품 페이지 여러 개(예: P26WSL553M → BLACK 페이지, BEIGE 페이지).
 색상 페이지마다 그 색의 사진만 있으므로 색상별 자동 매핑. 한 페이지에 색상이 여러 개면 그 페이지 사진만 수동 매핑.
 """
-REVISION = '2026-12-21-passardi-side-material'
+REVISION = '2026-12-21-passardi-full-table-ocr'
 
 
 # ───────────────────────── 공통 도우미 (브랜드 파일마다 동일하게 포함) ─────────────────────────
@@ -457,11 +457,12 @@ $results=@(foreach($item in $items){
         $bitmap=Await ($decoder.GetSoftwareBitmapAsync()) ([Windows.Graphics.Imaging.SoftwareBitmap])
         $result=Await ($engine.RecognizeAsync($bitmap)) ([Windows.Media.Ocr.OcrResult])
         $lines=@($result.Lines | ForEach-Object { $_.Text })
-        @{index=$item.index;text=($lines -join ' ');error=''}
+        $words=@(foreach($line in $result.Lines){foreach($w in $line.Words){@{t=$w.Text;x=$w.BoundingRect.X;y=$w.BoundingRect.Y;w=$w.BoundingRect.Width;h=$w.BoundingRect.Height}}})
+        @{index=$item.index;text=($lines -join ' ');words=$words;error=''}
     } catch { @{index=$item.index;text='';error=$_.Exception.Message} }
     finally {if($null -ne $stream){$stream.Dispose()};if($null -ne $bitmap){$bitmap.Dispose()}}
 })
-ConvertTo-Json -InputObject $results -Depth 5 -Compress
+ConvertTo-Json -InputObject $results -Depth 6 -Compress
 """
 MAX_OCR_TILES = 200
 
@@ -504,7 +505,9 @@ def ocr_tiles(ctx, tiles, work):
                 raise CrawlError('Windows OCR 실패: ' + stderr.read().decode('utf-8', errors='replace')[:300])
             result = json.loads(output)
             for item in result if isinstance(result, list) else [result]:
-                texts[int(item['index'])] = str(item.get('text') or '')
+                words = item.get('words') or []
+                words = [words] if isinstance(words, dict) else words
+                texts[int(item['index'])] = {'text': str(item.get('text') or ''), 'words': [w for w in words if isinstance(w, dict)]}
                 if item.get('error'):
                     ctx.log('OCR 오류: ' + str(item['error'])[:200], 'WARNING')
         except (CrawlError, ValueError, OSError, KeyError) as exc:
@@ -592,8 +595,54 @@ def tile(gray, box, inset=0):
 
 def number_cell(text):
     value = re.sub(r'\s+', '', text or '').replace(',', '.').replace('·', '.')
-    value = value.translate(str.maketrans({'O': '0', 'o': '0', 'l': '1', 'I': '1', '|': '1'}))
+    value = value.translate(str.maketrans({'O': '0', 'o': '0', 'D': '0', 'l': '1', 'I': '1', '|': '1', 'S': '5', 's': '5',
+                                           'B': '8', 'Z': '2', 'z': '2', '_': '.', ':': '.'}))
+    value = value.strip('.')
     return value if re.fullmatch(r'\d{1,3}(?:\.\d{1,2})?', value) else None
+
+
+FULL_OCR_MAX = 2500  # Windows OCR 최대 이미지 변(2600px) 이내
+
+
+def full_chart_image(gray, hlines, vlines):
+    """칸선을 지운 표 전체 이미지(확대). Windows OCR은 칸 하나보다 줄 전체를 훨씬 잘 읽는다. → (이미지, 배율)."""
+    clean = gray.copy()
+    px = clean.load()
+    w, h = clean.size
+    left, right = max(0, vlines[0][1] - 1), min(w, vlines[-1][2] + 2)
+    top, bottom = max(0, hlines[0][1] - 1), min(h, hlines[-1][2] + 2)
+    for _, a, b in hlines:  # 표 안의 칸선만 지움(표 밖 글자는 그대로)
+        for y in range(max(0, a - 1), min(h, b + 2)):
+            for x in range(left, right):
+                if px[x, y] < 160:
+                    px[x, y] = 255
+    for _, a, b in vlines:
+        for x in range(max(0, a - 1), min(w, b + 2)):
+            for y in range(top, bottom):
+                if px[x, y] < 160:
+                    px[x, y] = 255
+    clean = clean.point(lambda v: 255 if v > 185 else v)  # 회색 칸 배경 → 흰색
+    factor = max(1.0, min(2.5, FULL_OCR_MAX / max(w, h)))
+    return clean.resize((round(w * factor), round(h * factor)), Image.Resampling.LANCZOS).convert('RGB'), factor
+
+
+def words_by_cell(words, cells, factor):
+    """전체 표 OCR 단어(위치 포함)를 칸 상자에 배정 → {(행, 열): 글자}."""
+    found = {}
+    for word in words or []:
+        try:
+            text = str(word.get('t') or '').strip()
+            cx = (float(word['x']) + float(word['w']) / 2) / factor
+            cy = (float(word['y']) + float(word['h']) / 2) / factor
+        except (KeyError, TypeError, ValueError):
+            continue
+        if not text:
+            continue
+        for r, row in enumerate(cells):
+            for c, (x0, y0, x1, y1) in enumerate(row):
+                if x0 - 2 <= cx <= x1 + 2 and y0 - 2 <= cy <= y1 + 2:
+                    found.setdefault((r, c), []).append((cx, text))
+    return {key: ' '.join(t for _, t in sorted(parts)) for key, parts in found.items()}
 
 
 def size_chart_html(ctx, blob, ocr=None):
@@ -619,7 +668,8 @@ def size_chart_html(ctx, blob, ocr=None):
         side = [box for box in text_lines(gray, (column - 4, top, w, h)) if box[0] <= column + 20]
         below = text_lines(gray, (0, bottom + 3, column - 12, h))
     regions = {'above': text_lines(gray, (0, 0, w, top - 2)), 'side': side, 'below': below}
-    tiles, index = [], {}
+    full, factor = full_chart_image(gray, hlines, vlines)
+    tiles, index = [full], {('full',): 0}
     for r, row in enumerate(cells):
         for c, box in enumerate(row):
             index[('cell', r, c)] = len(tiles)
@@ -632,21 +682,27 @@ def size_chart_html(ctx, blob, ocr=None):
         texts = (ocr or ocr_tiles)(ctx, tiles, work)
     if not texts:
         return ''
-    read = lambda key: re.sub(r'\s+', ' ', texts.get(index[key], '')).strip()
-    table = [[read(('cell', r, c)) for c in range(len(cells[0]))] for r in range(len(cells))]
-    problems = []
-    for c, head in enumerate(table[0]):
-        if not head:
-            problems.append('머리행 ' + str(c + 1) + '칸 빈칸')
-    for r in range(1, len(table)):
-        if not table[r][0]:
-            problems.append(str(r + 1) + '행 사이즈 빈칸')
-        for c in range(1, len(table[r])):
-            value = number_cell(table[r][c])
-            if value is None:
-                problems.append(str(r + 1) + '행 ' + str(c + 1) + '열 "' + table[r][c] + '"')
+    text_of = lambda v: str(v.get('text') or '') if isinstance(v, dict) else str(v or '')
+    read = lambda key: re.sub(r'\s+', ' ', text_of(texts.get(index[key], ''))).strip()
+    full_words = texts.get(0, {}).get('words', []) if isinstance(texts.get(0), dict) else []
+    by_words = words_by_cell(full_words, cells, factor)
+    # 칸마다 후보 2개: ① 표 전체 OCR의 단어 위치 ② 칸 하나만 OCR. 숫자 칸은 숫자로 확인되는 쪽, 글자 칸은 비어 있지 않은 쪽.
+    table, problems = [], []
+    for r in range(len(cells)):
+        row = []
+        for c in range(len(cells[0])):
+            options = [re.sub(r'\s+', ' ', by_words.get((r, c), '')).strip(), read(('cell', r, c))]
+            if r and c:
+                value = next((number_cell(o) for o in options if number_cell(o) is not None), None)
+                if value is None:
+                    problems.append(str(r + 1) + '행 ' + str(c + 1) + '열 "' + ' | '.join(o for o in options if o) + '"')
+                row.append(value if value is not None else options[0] or options[1])
             else:
-                table[r][c] = value
+                value = next((o for o in options if o), '')
+                if not value:
+                    problems.append(('머리행 ' + str(c + 1) + '칸' if r == 0 else str(r + 1) + '행 사이즈') + ' 빈칸')
+                row.append(value)
+        table.append(row)
     if not problems:
         # 소수점을 놓쳐 35.5가 355로 읽히는 경우 등: 같은 열 값이 중앙값의 절반~두 배를 벗어나면 잘못 읽은 것으로 봄
         for c in range(1, len(table[0])):
@@ -657,7 +713,8 @@ def size_chart_html(ctx, blob, ocr=None):
                 if middle and not (middle / 2 <= v <= middle * 2):
                     problems.append(str(r + 1) + '행 ' + str(c + 1) + '열 "' + table[r][c] + '"(같은 열 값과 차이 큼)')
     if problems:
-        ctx.log('사이즈표 글자 확인 실패(틀린 표를 넣지 않기 위해 생략): ' + ', '.join(problems[:8]), 'WARNING')
+        ctx.log('사이즈표 글자 확인 실패(틀린 표를 넣지 않기 위해 생략): ' + ', '.join(problems[:12])
+                + ' / 표 전체 OCR 단어 ' + str(len(full_words)) + '개: ' + ' '.join(str(w.get('t')) for w in full_words[:40]), 'WARNING')
         return ''
     above = [read(('above', i)) for i in range(len(regions['above']))]
     title = next((t for t in above if re.search(r'SIZE|사이즈', t, re.I)), 'SIZE SPEC')

@@ -131,12 +131,29 @@ CHART_2041 = (['사이즈', '총장', '허리둘레', '엉덩이둘레', '앞밑
                '-모니터 및 컴퓨터 사양에 따라 보이는 컬러가 실제와 다를 수 있습니다.'])
 
 
-def fake_ocr(cells, above, side, below):
+def fake_ocr(cells, above, side, below, full_words=None):
+    """tiles[0] = 칸선 지운 표 전체 이미지(단어 위치로 칸 배정), 그 뒤 칸 하나씩, 위·옆·아래 글 줄."""
     def ocr(ctx, tiles, work):
-        texts = cells + above + side + below
+        texts = [{'text': '', 'words': full_words or []}] + cells + above + side + below
         assert len(tiles) == len(texts), (len(tiles), len(texts))
         return dict(enumerate(texts))
     return ocr
+
+
+def words_for(blob, cells):
+    """실제 Windows OCR이 표 전체 이미지에서 돌려줄 단어 위치를 흉내: 칸 가운데에 그 칸 글자."""
+    gray = m.flat_gray(blob)
+    hlines, vlines = m.chart_grid(gray)
+    _, factor = m.full_chart_image(gray, hlines, vlines)
+    cols = len(vlines) - 1
+    words = []
+    for i, text in enumerate(cells):
+        r, c = divmod(i, cols)
+        x0, x1 = vlines[c][2], vlines[c + 1][1]
+        y0, y1 = hlines[r][2], hlines[r + 1][1]
+        if text:
+            words.append({'t': text, 'x': (x0 + 10) * factor, 'y': (y0 + 8) * factor, 'w': (x1 - x0 - 20) * factor, 'h': (y1 - y0 - 16) * factor})
+    return words
 
 
 class PassardiSizeChart(unittest.TestCase):
@@ -171,6 +188,26 @@ class PassardiSizeChart(unittest.TestCase):
                                  ocr=fake_ocr(cells, ['SIZE SPEC', '(단위 : CM)'], side, below))
         self.assertIn(''.join('<p>' + t + '</p>' for t in side + below), html)
         self.assertIn('<tr><th>MEDIUM</th><td>58</td><td>60.4</td><td>114</td><td>102</td><td>48</td></tr>', html)
+
+    def test_whole_table_ocr_fills_cells_windows_could_not_read_alone(self):
+        """회사 PC 증상: 칸 하나씩 OCR하면 짧은 숫자가 빈칸 → 표 전체 OCR 단어 위치로 채움."""
+        blob = (FIX / 'sizechart_1000002041.png').read_bytes()
+        cells = CHART_2041[0]
+        blank = [''] * len(cells)
+        words = words_for(blob, [c.replace('27,5', '27.5') for c in cells])
+        html = m.size_chart_html(self.ctx(), blob, ocr=fake_ocr(blank, *CHART_2041[1:], full_words=words))
+        self.assertIn('<tr><th>SMALL</th><td>102</td><td>70</td><td>94</td><td>27.5</td><td>64</td></tr>', html)
+        self.assertIn('<th>엉덩이둘레</th>', html)
+        # 한쪽만 읽혀도 됨: 전체 OCR이 놓친 칸은 칸 하나 OCR 결과로
+        partial = words_for(blob, [c if i % 2 else '' for i, c in enumerate(cells)])
+        html = m.size_chart_html(self.ctx(), blob, ocr=fake_ocr([c if not i % 2 else '' for i, c in enumerate(cells)], *CHART_2041[1:], full_words=partial))
+        self.assertIn('<tr><th>LARGE</th><td>104</td><td>80</td><td>104</td><td>28.9</td><td>69</td></tr>', html)
+
+    def test_common_number_misreads(self):
+        self.assertEqual(m.number_cell('6S'), '65')
+        self.assertEqual(m.number_cell('2B.5'), '28.5')
+        self.assertEqual(m.number_cell('104.'), '104')
+        self.assertIsNone(m.number_cell('SMALL'))
 
     def test_unreadable_number_drops_table(self):
         cells = list(CHART_2041[0]); cells[9] = '9A'
