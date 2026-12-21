@@ -8,6 +8,7 @@ from urllib.request import build_opener
 from urllib.error import URLError
 from urllib.parse import urlsplit, unquote, urlencode, urljoin
 from bs4 import BeautifulSoup
+from naver_brand_search import search_results
 from PIL import Image
 from crawler_rules import check_public_image, gallery_slots
 SITE = 'https://brand.naver.com'
@@ -368,7 +369,7 @@ def resolve_numbers(ctx,browser,identifier):
     if re.fullmatch(r'[1-9][0-9]{5,19}',identifier):return [identifier]
     page=existing_product_tab(browser);numbers=[];seen=set();total=None
     for index in range(1,31):
-        ctx.checkpoint();url=SITE+'/'+STORE+'/search?'+urlencode({'q':identifier,'page':index})
+        ctx.checkpoint();url=SITE+'/'+STORE+'/search?'+urlencode({'q':identifier,'page':index,'ignoreExp':1})
         response=page.goto(url,wait_until='domcontentloaded',timeout=30000)
         if response and response.status>=400:raise ValueError('[검색 접근 제한] 네이버 HTTP '+str(response.status)+' / 상품 없음이 아닙니다.')
         page.wait_for_timeout(700)
@@ -377,7 +378,8 @@ def resolve_numbers(ctx,browser,identifier):
             raise ValueError('[검색 접근 실패] 공식 검색 페이지가 아닙니다. 로그인·접근 인증을 확인하세요.')
         deadline=time.monotonic()+10
         while True:
-            ctx.checkpoint();source=page.content();state=state_from(source);search=state.get('keywordSearch') or {}
+            ctx.checkpoint();source=page.content();state=state_from(source)
+            search=search_results(source,state,identifier,url)
             if not isinstance(search.get('simpleProducts'),list):
                 keyword=str((state.get('keywordSearchCondition') or {}).get('keyword') or '')
                 if keyword.upper()!=identifier.upper():raise ValueError('공식 검색어와 응답 불일치')
@@ -757,7 +759,7 @@ def broker_folder():
     return home/'browser-profiles/superior_naver_official/existing-connection'
 
 
-def broker_version():return 'superior-naver-v2'
+def broker_version():return 'superior-naver-v3'
 
 def compatible_broker_versions():return {broker_version()}
 

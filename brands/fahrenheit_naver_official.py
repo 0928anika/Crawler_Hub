@@ -9,12 +9,13 @@ import time
 from urllib.parse import parse_qs, quote, urlencode, urljoin, urlsplit
 
 from bs4 import BeautifulSoup
+from naver_brand_search import search_results
 from PIL import Image
 from crawler_rules import check_public_image
 
 SITE = 'https://brand.naver.com'
 STORE = 'fahrenheit'
-REVISION = '2026-11-20-fahrenheit-419-retry-v3'
+REVISION = 'fahrenheit-naver-query-state-1'
 POLICY = dict(checked_on='2026-11-12', source='https://marketplace.coupang.com/mba/listing',
               min_side=500, max_bytes=10000000, max_aspect=1.8, formats=['JPEG','PNG','WEBP'],
               note='정지 WebP는 사용자 등록 환경 정책. 비율은 프로젝트 보조 기준.')
@@ -65,7 +66,9 @@ def discover(ctx,page,code):
         if url in visited:continue
         if len(visited)>=30:raise ValueError('검색 페이지 안전 한도 초과')
         visited.add(url);navigate(ctx,page,url)
-        state = state_from(page.content());search = state.get('keywordSearch') or {}
+        source = page.content()
+        state = state_from(source)
+        search = search_results(source,state,code,url)
         channel_uid = (state.get('channel') or {}).get('channelUid')
         if not channel_uid:raise ValueError('공식 스토어 채널 식별자 누락')
         rows = search.get('simpleProducts')

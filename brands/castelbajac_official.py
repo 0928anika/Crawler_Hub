@@ -14,6 +14,7 @@ from email.utils import parsedate_to_datetime
 from urllib.parse import parse_qs,urlencode,urlsplit,urljoin,unquote
 from urllib.request import build_opener
 from bs4 import BeautifulSoup
+from naver_brand_search import search_results
 from PIL import Image
 from crawler_rules import check_public_image,gallery_slots
 SITE='https://brand.naver.com'
@@ -156,14 +157,15 @@ def matches(model,code):
 
 
 def discover(ctx,page,code):
-    pending=[SITE+'/'+STORE+'/search?'+urlencode({'q':code})];visited=set();found={};seen=set();total=None
+    pending=[SITE+'/'+STORE+'/search?'+urlencode({'q':code,'ignoreExp':1})];visited=set();found={};seen=set();total=None
     while pending:
         url=pending.pop(0)
         if url in visited:continue
         if len(visited)>=30:raise ValueError('공식 검색 페이지 한도 초과')
-        visited.add(url);navigate(ctx,page,url);state=state_from(page.content())
+        visited.add(url);navigate(ctx,page,url)
+        source=page.content();state=state_from(source)
         if (state.get('channel') or {}).get('channelUid')!=CHANNEL_UID:raise ValueError('공식 스토어 채널 불일치')
-        data=state.get('keywordSearch') or {};rows=data.get('simpleProducts')
+        data=search_results(source,state,code,url);rows=data.get('simpleProducts')
         if str(data.get('keyword','')).upper()!=code or not isinstance(rows,list) or not isinstance(data.get('totalCount'),int):
             # CSR search can leave the initial inline state empty or stale.
             # Read declared product links, then verify each actual product model.
