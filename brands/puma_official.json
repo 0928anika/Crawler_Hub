@@ -1,0 +1,184 @@
+{
+  "id": "puma_official",
+  "name": "푸마",
+  "category": "스포츠",
+  "crawl_source": "공식 홈페이지",
+  "script": "puma_official.py",
+  "execution_level": 1,
+  "interface": "portal_v1",
+  "mapping_mode": "manual",
+  "image_mode": "url",
+  "hybrid_mapping": true,
+  "image_color_mapping": "hybrid",
+  "official_color_codes": true,
+  "output_headers": [
+    "품번",
+    "상품명",
+    "색상",
+    "상품 링크",
+    "색상명",
+    "색상코드",
+    "사이즈",
+    "판매가",
+    "정상가",
+    "카테고리",
+    "대표이미지",
+    "추가이미지",
+    "상세페이지 HTML",
+    "공식 품번",
+    "사이즈 재고"
+  ],
+  "extensions": [],
+  "capabilities": {
+    "size": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 사이즈 옵션(Product-Variation) 전 사이즈. 재고 여부는 '사이즈 재고' 칸."
+    },
+    "price": {
+      "supported": true,
+      "status": "supported",
+      "reason": "공식 판매가(price.sales)."
+    },
+    "regular_price": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "할인 상품만 공식 정상가(price.list) 표시. 할인 없는 상품은 빈칸."
+    },
+    "category": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "사이트 분류(예: 라이프스타일 > 컬래버레이션 > A$AP ROCKY)."
+    },
+    "main_image": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 색상 사진(/global/스타일/색상/) 첫 컷, JPEG 1500px."
+    },
+    "additional_images": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "같은 색상의 나머지 공식 사진. 5칸 채움."
+    },
+    "detail_page": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "색상 사진 + 상품정보고시(공식 제공 소재) + 공식 사이즈표(cm). 상세 이미지·제조국 등 고시는 공홈에 없음."
+    }
+  },
+  "guide": {
+    "example": "408735",
+    "examples": [
+      "408735",
+      "408735-04",
+      "408735_04",
+      "40873504",
+      "https://kr.puma.com/kr/ko/pd/x/408735.html?dwvar_408735_color=04"
+    ],
+    "pattern": "^(\\d{6}([\\s_-]?\\d{2})?|https?://.+)$",
+    "format": "푸마 스타일 6자리(예: 408735), 색상 지정은 408735-04 / 408735_04 / 40873504, 또는 푸마 상품 URL",
+    "notes": "6자리면 전 색상, 색상코드까지 넣으면 그 색상만.",
+    "method": "공식 상품 페이지(색상코드·색상별 사진) + Product-Variation JSON(색상·사이즈·가격·분류·소재·사이즈표).",
+    "required_columns": [
+      "품번"
+    ],
+    "invalid_examples": [
+      "40873",
+      "PUMA408735"
+    ],
+    "validation_note": "입력 형식 검사이며 실제 상품 존재 확인은 실행 시 수행"
+  },
+  "notes": "푸마 공식 온라인몰(kr.puma.com). 품번=스타일 6자리, 색상코드 2자리(408735-04). 색상별 공식 사진 경로(/global/스타일/색상/)로 자동 완료. 사진=JPEG 1500px. 상세=색상 사진+고시(소재)+사이즈표. 판매가=sales, 정상가=할인 시 list.",
+  "column_fields": {
+    "품번": "product_code",
+    "상품명": "product_name",
+    "색상": "color",
+    "상품 링크": "product_url",
+    "색상명": "color",
+    "색상코드": "color",
+    "사이즈": "size",
+    "판매가": "price",
+    "정상가": "regular_price",
+    "카테고리": "category",
+    "대표이미지": "main_image",
+    "추가이미지": "additional_images",
+    "상세페이지 HTML": "detail_page",
+    "공식 품번": null,
+    "사이즈 재고": null
+  },
+  "fields": {
+    "product_code": {
+      "label": "품번",
+      "supported": true,
+      "status": "conditional",
+      "reason": "출력 컬럼 지원 · 상품별 누락 가능"
+    },
+    "product_name": {
+      "label": "상품명",
+      "supported": true,
+      "status": "conditional",
+      "reason": "출력 컬럼 지원 · 상품별 누락 가능"
+    },
+    "color": {
+      "label": "색상",
+      "supported": true,
+      "status": "conditional",
+      "reason": "출력 컬럼 지원 · 상품별 누락 가능"
+    },
+    "product_url": {
+      "label": "상품 링크",
+      "supported": true,
+      "status": "conditional",
+      "reason": "출력 컬럼 지원 · 상품별 누락 가능"
+    },
+    "size": {
+      "label": "사이즈",
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 사이즈 옵션(Product-Variation) 전 사이즈. 재고 여부는 '사이즈 재고' 칸."
+    },
+    "barcode": {
+      "label": "바코드",
+      "supported": false,
+      "status": "unsupported",
+      "reason": "독립 결과 컬럼 없음"
+    },
+    "price": {
+      "label": "판매가",
+      "supported": true,
+      "status": "supported",
+      "reason": "공식 판매가(price.sales)."
+    },
+    "regular_price": {
+      "label": "정상가",
+      "supported": true,
+      "status": "conditional",
+      "reason": "할인 상품만 공식 정상가(price.list) 표시. 할인 없는 상품은 빈칸."
+    },
+    "category": {
+      "label": "카테고리",
+      "supported": true,
+      "status": "conditional",
+      "reason": "사이트 분류(예: 라이프스타일 > 컬래버레이션 > A$AP ROCKY)."
+    },
+    "main_image": {
+      "label": "대표이미지",
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 색상 사진(/global/스타일/색상/) 첫 컷, JPEG 1500px."
+    },
+    "additional_images": {
+      "label": "추가이미지",
+      "supported": true,
+      "status": "conditional",
+      "reason": "같은 색상의 나머지 공식 사진. 5칸 채움."
+    },
+    "detail_page": {
+      "label": "상세페이지",
+      "supported": true,
+      "status": "conditional",
+      "reason": "색상 사진 + 상품정보고시(공식 제공 소재) + 공식 사이즈표(cm). 상세 이미지·제조국 등 고시는 공홈에 없음."
+    }
+  },
+  "code_hash": "0833705b5fed100b9c7840e88dcf01bbfb6e0abd5c11a7288566299a8847cf9d"
+}

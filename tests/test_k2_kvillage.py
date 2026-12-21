@@ -86,10 +86,10 @@ class K2Village(unittest.TestCase):
         self.assertEqual(len(extras), 10)
         self.assertTrue(all('/KWW26576Z5/' in u and 'k2dims' not in u for u in extras))
         html = r['상세페이지 HTML']
-        for keep in ('KWW26576Z5_DM_02.jpg"', 'KWW26576Z5_DF_10.JPG"', 'MD COMMENT', '트렌치 코트 스타일', '실측 사이즈', '가슴둘레',
+        for keep in ('KWW26576Z5_DM_02.jpg"', 'KWW26576Z5_DF_10.JPG"', '실측 사이즈', '가슴둘레',
                      '상품정보제공고시', '케이투코리아', '인도네시아', '단시간(10분미만)'):
             self.assertIn(keep, html)
-        for gone in ('k2dims', 'youtube', 'benefit', '리뷰'):
+        for gone in ('k2dims', 'youtube', 'benefit', '리뷰', 'MD COMMENT', '트렌치 코트 스타일'):
             self.assertNotIn(gone, html)
         search = [c for c in calls if c[0].endswith('/search/result')]
         self.assertEqual(len(search), 1)

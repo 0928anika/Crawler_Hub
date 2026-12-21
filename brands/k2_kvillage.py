@@ -35,7 +35,7 @@ from detail_store import excel_detail
 
 # ───────────────────────── 사이트 설정 ─────────────────────────
 BRAND = 'K2'
-REVISION = '2026-12-21-k2-kvillage-1'
+REVISION = '2026-12-21-k2-kvillage-2'
 SITE = 'https://www.k-village.co.kr'
 SITE_HOSTS = ('www.k-village.co.kr', 'k-village.co.kr', 'm.k-village.co.kr')
 IMAGE_HOSTS = ('contents.k-village.co.kr',)
@@ -403,7 +403,7 @@ def detail_html(ctx, product, cache):
             raise CrawlError('상세 이미지 확인 중 일시 오류: ' + url + ': ' + '; '.join(check['reasons']))
         else:
             ctx.log('상세 이미지 제외(inaccessible): ' + url + ': ' + '; '.join(check['reasons']), 'WARNING')
-    for block in (product['md'], product['size_table'], notice_table(product['notice'])):
+    for block in (product['size_table'], notice_table(product['notice'])):  # 상세 = 상품 이미지 + 사이즈표 + 고시만(MD COMMENT 등 설명문 제외)
         if block:
             parts.append(block)
     if not parts:
