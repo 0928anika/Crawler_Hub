@@ -1,0 +1,175 @@
+{
+  "id": "dennisgolf_official",
+  "name": "데니스골프",
+  "category": "골프웨어",
+  "crawl_source": "공식 홈페이지",
+  "execution_level": 1,
+  "mapping_mode": "manual",
+  "image_mode": "url",
+  "image_color_mapping": "hybrid",
+  "hybrid_mapping": true,
+  "official_color_codes": true,
+  "photo_exclusion": true,
+  "additional_image_count": 5,
+  "output_headers": [
+    "품번",
+    "상품명",
+    "색상",
+    "상품 링크",
+    "색상명",
+    "색상코드",
+    "사이즈",
+    "판매가",
+    "정상가",
+    "대표이미지",
+    "추가이미지",
+    "상세페이지 HTML"
+  ],
+  "capabilities": {
+    "price": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 상품 상세의 sale_price 판매가입니다."
+    },
+    "regular_price": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식몰에서 별도로 표시한 del.del-price 정상가가 있는 경우에 수집합니다."
+    },
+    "size": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 색상별 사이즈 선택 목록에서 품절을 포함해 표시 순서대로 수집합니다."
+    },
+    "main_image": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 색상코드와 파일명이 일치하는 단독 상품 사진을 우선 사용합니다. 구분이 어려운 상품은 색상 매핑으로 보냅니다."
+    },
+    "additional_images": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "색상별 추가 사진을 최대 5장까지 사용하고 부족하면 마지막 사진으로 채웁니다."
+    },
+    "detail_page": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 상품설명 본문과 이미지에 포함된 고시·사이즈표를 유지하고 공통 공지와 배송 안내를 제외합니다."
+    }
+  },
+  "guide": {
+    "example": "NARFMTS014",
+    "examples": [
+      "NARFMTS014",
+      "NARFMTS014_DN",
+      "RARFLSP154",
+      "https://www.dennismall.co.kr/goods/goods_detail.html?cate1=120&gidx=2846"
+    ],
+    "pattern": "(?i)(?:[a-z0-9]{5,24}(?:[_-][a-z0-9]{1,4})?|https?://(?:www\\.)?dennismall\\.co\\.kr/goods/goods_detail\\.html\\?(?:[^#\\s]*&)?gidx=[0-9]+(?:[&#]\\S*)?)",
+    "format": "데니스골프 품번, 품번_색상코드 또는 공식몰 상품 링크",
+    "notes": "한 줄에 하나씩 입력하세요. 품번만 입력하면 전체 색상을 수집합니다. 코드가 없는 사진은 직접 매핑할 수 있습니다.",
+    "method": "공식몰 검색 결과와 상세 품번을 확인한 후 색상별 옵션 및 상품 이미지를 수집합니다.",
+    "required_columns": [
+      "품번"
+    ],
+    "invalid_examples": [
+      " ",
+      "123",
+      "https://www.dennismall.co.kr/"
+    ],
+    "validation_note": "형식 검사이며 실제 상품과 색상은 수집 시 확인합니다."
+  },
+  "notes": "",
+  "script": "dennisgolf_official.py",
+  "interface": "portal_v1",
+  "extensions": [],
+  "fields": {
+    "product_code": {
+      "label": "품번",
+      "supported": true,
+      "status": "conditional",
+      "reason": "출력 컬럼 지원 · 상품별 누락 가능"
+    },
+    "product_name": {
+      "label": "상품명",
+      "supported": true,
+      "status": "conditional",
+      "reason": "출력 컬럼 지원 · 상품별 누락 가능"
+    },
+    "color": {
+      "label": "색상",
+      "supported": true,
+      "status": "conditional",
+      "reason": "출력 컬럼 지원 · 상품별 누락 가능"
+    },
+    "product_url": {
+      "label": "상품 링크",
+      "supported": true,
+      "status": "conditional",
+      "reason": "출력 컬럼 지원 · 상품별 누락 가능"
+    },
+    "size": {
+      "label": "사이즈",
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 색상별 사이즈 선택 목록에서 품절을 포함해 표시 순서대로 수집합니다."
+    },
+    "barcode": {
+      "label": "바코드",
+      "supported": false,
+      "status": "unsupported",
+      "reason": "독립 결과 컬럼 없음"
+    },
+    "price": {
+      "label": "판매가",
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 상품 상세의 sale_price 판매가입니다."
+    },
+    "regular_price": {
+      "label": "정상가",
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식몰에서 별도로 표시한 del.del-price 정상가가 있는 경우에 수집합니다."
+    },
+    "category": {
+      "label": "카테고리",
+      "supported": false,
+      "status": "unsupported",
+      "reason": "독립 결과 컬럼 없음"
+    },
+    "main_image": {
+      "label": "대표이미지",
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 색상코드와 파일명이 일치하는 단독 상품 사진을 우선 사용합니다. 구분이 어려운 상품은 색상 매핑으로 보냅니다."
+    },
+    "additional_images": {
+      "label": "추가이미지",
+      "supported": true,
+      "status": "conditional",
+      "reason": "색상별 추가 사진을 최대 5장까지 사용하고 부족하면 마지막 사진으로 채웁니다."
+    },
+    "detail_page": {
+      "label": "상세페이지",
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 상품설명 본문과 이미지에 포함된 고시·사이즈표를 유지하고 공통 공지와 배송 안내를 제외합니다."
+    }
+  },
+  "column_fields": {
+    "품번": "product_code",
+    "상품명": "product_name",
+    "색상": "color",
+    "상품 링크": "product_url",
+    "색상명": "color",
+    "색상코드": "color",
+    "사이즈": "size",
+    "판매가": "price",
+    "정상가": "regular_price",
+    "대표이미지": "main_image",
+    "추가이미지": "additional_images",
+    "상세페이지 HTML": "detail_page"
+  },
+  "code_hash": "b3dfbac19773ec75ad0e74a05554116ff9e366b726fc5d50f237567e63bf0715"
+}
