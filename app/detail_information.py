@@ -181,13 +181,44 @@ def original_markup(item):
     markup=next((str(v or '') for h,v in item.get('raw',{}).items() if field_for(h)=='detail_page'),'')
     return markup or str((item.get('unmapped') or {}).get('shared_detail_html') or '')
 
+def _phantom_sections(items,omit):
+    """팬텀은 색상별 고시와 실측 자료를 수집 시 이미 검증해 HTML로 저장한다."""
+    parts={'notice':[],'size':[]}
+    # 같은 색상 사진마다 같은 HTML이 반복된다. 본문 사진은 갤러리에서만 가져온다.
+    for markup in dict.fromkeys(original_markup(item) for item in items):
+        if not markup:continue
+        doc=BeautifulSoup(markup,'html.parser')
+        heading=None
+        for node in doc.find_all(['h2','h3','h4','table','img','p']):
+            if node.find_parent('table'):continue
+            if node.name in ('h2','h3','h4'):
+                heading=kind(re.sub(r'\s+','',node.get_text()))
+            elif node.name=='table':
+                # 고시 안의 '사이즈정보 참고' 문구보다 크롤러가 붙인 제목을 우선한다.
+                role=heading or kind(node.get_text(' ',strip=True))
+                if role in parts:
+                    table=table_markup(node)
+                    if table:parts[role].append(table)
+            elif heading=='size' and node.name=='img':
+                url=public_url(node.get('src') or '','')
+                if url and url not in omit and len(url)<=MAX_URL and '/size/' in urlsplit(url).path:
+                    parts['size'].append('<img src="'+html.escape(url,quote=True)+'" alt="사이즈 측정 안내">')
+            elif heading=='size' and node.name=='p' and node.get_text(strip=True)=='단위: cm':
+                parts['size'].append('<p>단위: cm</p>')
+    return ''.join('<section><h3>'+title+'</h3>'+''.join(dict.fromkeys(parts[role]))+'</section>'
+                   for role,title in [('size','사이즈 정보'),('notice','상품정보고시')] if parts[role])
+
 def sections(job,items,blocked=(),kept=(),*,lookups=None):
     # Reuse evidence, including failed requests, only within this build.
     # Each color still applies its own exclusions and product selection.
     if lookups is None:lookups={}
     seen_sources=set()
     sources={}
-    blocked=set(blocked)|{public_url(url,'') for url in blocked};kept=set(kept)|{public_url(url,'') for url in kept};texts={'size':[],'notice':[]};images={'size':[],'notice':[],'diagram':[]};visited=set()
+    blocked=set(blocked)|{public_url(url,'') for url in blocked}
+    kept=set(kept)|{public_url(url,'') for url in kept}
+    if job.brand.get('id') in ('phantom_official','phantom_official_no_model'):
+        return _phantom_sections(items,blocked|kept)
+    texts={'size':[],'notice':[]};images={'size':[],'notice':[],'diagram':[]};visited=set()
     for item in items:
         if job.brand.get('image_mode')=='local':
             for evidence in local_information(job,item,blocked):

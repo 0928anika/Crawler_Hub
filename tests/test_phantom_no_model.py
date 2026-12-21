@@ -62,6 +62,64 @@ class Tests(unittest.TestCase):
    self.assertNotIn('shared.jpg',original)
    self.assertIn('60 notice',original)
    self.assertIn('AC notice',original)
+ def test_photo_save_reuses_collected_tables_without_product_or_image_requests(self):
+  import json
+  from unittest.mock import patch
+  from bs4 import BeautifulSoup
+  import photo_exclusion as photos
+  import detail_information as info
+  diagram='https://cdn.bucketstore.com/size/bag.png'
+  for brand in ('phantom_official_no_model','phantom_official'):
+   with self.subTest(brand=brand),tempfile.TemporaryDirectory() as folder:
+    routes=OfficialTests().routes()
+    goods=fixture('product')
+    goods['imageList']=['https://cdn.bucketstore.com/'+name+'.jpg' for name in ('product','model','back')]
+    routes['https://bucketstore.com/goods/detail/211F3CB201_TQ']='1:'+json.dumps({
+     'goodsDetail':goods,'actualMeasurementSizeList':fixture('measure'),
+     'figure':dict(src=diagram,alt='사이즈 측정 안내')},ensure_ascii=False,separators=(',',':'))
+    rows,fail,error,_=run(load(brand),brand,'211F3CB201',ALL,routes)
+    self.assertIsNone(error,fail)
+    items=[]
+    for index,row in enumerate(rows):
+     raw={k:v for k,v in row.items() if k!='_unmapped'}
+     item=preview(list(raw),list(raw.values()),ALL)
+     item.update(id=str(index),task_id='0',raw=raw,unmapped=row.get('_unmapped'))
+     items.append(item)
+    job=HybridMappingTests().job(folder,items)
+    job.brand.update(json.loads((ROOT/'brands'/(brand+'.json')).read_text('utf-8')))
+    job.selected=list(ALL)
+    with patch('automatic_photo_review.prepare_detail_photos'):
+     gallery=photos.gallery(job)
+    removed=[p['id'] for p in gallery['photos'] if 'model.jpg' in p['url']]
+    self.assertEqual(len(removed),1)
+    with patch.object(info,'source_text_sections',return_value={}) as source,patch.object(info,'image_information',return_value=[]) as image:
+     saved=photos.save(job,dict(expected_revision=gallery['revision'],excluded_ids=removed))
+     self.assertEqual(saved['rows'],1)
+     self.assertTrue(mapping.snapshot(job)['finalized'])
+     raw=mapping.visible_items(job)[0]['raw']
+     self.assertEqual((source.call_count,image.call_count),(0,0))
+    markup=raw['상세페이지 HTML']
+    doc=BeautifulSoup(markup,'html.parser')
+    self.assertNotIn('model.jpg',raw['대표이미지']+raw['추가이미지']+markup)
+    self.assertEqual([n['src'] for n in doc.select('img')],[goods['imageList'][0],goods['imageList'][2],diagram])
+    self.assertEqual(len(doc.select('table')),2)
+    tables={n.get_text():n.find_next('table').get_text() for n in doc.select('h3')}
+    self.assertIn('제품소재',tables['상품정보고시'])
+    self.assertIn('127',tables['사이즈 정보'])
+    self.assertIn('단위: cm',markup)
+
+ def test_missing_phantom_tables_do_not_trigger_network_or_restore_photos(self):
+  from unittest.mock import patch
+  from types import SimpleNamespace
+  import detail_information as info
+  job=SimpleNamespace(brand={'id':'phantom_official_no_model'})
+  diagram='https://cdn.bucketstore.com/size/guide.jpg'
+  raw='<img src="https://cdn.bucketstore.com/model.jpg"><h3>사이즈 정보</h3><p><img src="'+diagram+'"></p>'
+  with patch.object(info,'source_text_sections',return_value={}) as source,patch.object(info,'image_information',return_value=[]) as image:
+   for markup in ('',raw):
+    self.assertEqual(info.sections(job,[dict(unmapped=dict(shared_detail_html=markup))],blocked=[diagram]),'')
+   self.assertEqual((source.call_count,image.call_count),(0,0))
+
  def test_transient_cdn_reset_recovers_with_public_get(self):
   from unittest.mock import patch
   from test_oberon_brands import image
