@@ -1,0 +1,189 @@
+{
+  "id": "debecmall_integrated",
+  "name": "대백몰 통합",
+  "category": "브랜드 공통",
+  "crawl_source": "대백몰",
+  "execution_level": 1,
+  "mapping_mode": "manual",
+  "image_mode": "url",
+  "image_color_mapping": "hybrid",
+  "hybrid_mapping": true,
+  "official_color_codes": false,
+  "photo_exclusion": true,
+  "additional_image_count": 5,
+  "output_headers": [
+    "품번",
+    "상품명",
+    "색상",
+    "상품 링크",
+    "색상명",
+    "색상코드",
+    "사이즈",
+    "판매가",
+    "정상가",
+    "카테고리",
+    "대표이미지",
+    "추가이미지",
+    "상세페이지 HTML",
+    "대백몰 상품코드",
+    "브랜드",
+    "원본 상품명",
+    "원본 옵션",
+    "고시 색상"
+  ],
+  "extensions": [],
+  "capabilities": {
+    "price": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "상품 상세에서 판매가로 표시되는 기본 판매가(SALE_PRICE)입니다. 할인적용가 및 옵션별 추가금액은 제외합니다."
+    },
+    "regular_price": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "상품 정보에 정상가 또는 소비자가가 별도로 명시된 경우에만 수집합니다. 일반 상품은 빈칸입니다."
+    },
+    "category": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "대백몰 상품의 상위 카테고리입니다."
+    },
+    "size": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "판매 옵션에서 색상별 치수를 구분하고 미표시 시 상품 고시의 치수를 사용합니다."
+    },
+    "main_image": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "해당 상품의 대백몰 갤러리 순서를 우선합니다. 고시와 판매 색상이 다르거나 색상이 여러 개인 경우 직접 연결합니다."
+    },
+    "additional_images": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "선택 가능한 상품 사진을 모두 검수에 표시합니다. 저장 시 추가 5장을 채우고 부족하면 마지막 사진을 반복합니다."
+    },
+    "detail_page": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "상품 상세 이미지와 실측·고시를 수집합니다. 본문 사진이 없으면 갤러리 사진을 사용합니다."
+    }
+  },
+  "guide": {
+    "example": "MB62BLM302Z",
+    "examples": [
+      "MB62BLM302Z",
+      "865262139952",
+      "https://www.debecmall.co.kr/?am=prd/dm_prd_detail&Lang=kr&code=865262139952"
+    ],
+    "pattern": "(?i)\\S(?:.*\\S)?",
+    "format": "품번, 대백몰 상품코드 또는 대백몰 상품 상세 링크",
+    "notes": "품번 칸에 한 줄씩 입력하세요. 브랜드 제한 없이 검색합니다. 여러 상품에 같은 품번이 있으면 특정 상품코드를 입력하세요. 사진 제외와 색상 매핑을 지원합니다.",
+    "method": "상품코드와 링크는 상세를 직접 조회하고 품번은 대백몰 검색 후 판매자 품번을 대조합니다.",
+    "required_columns": [
+      "품번"
+    ],
+    "invalid_examples": [
+      " "
+    ],
+    "validation_note": "형식 검사이며 상품 존재 확인이 아닙니다."
+  },
+  "notes": "",
+  "script": "debecmall_integrated.py",
+  "interface": "portal_v1",
+  "fields": {
+    "product_code": {
+      "label": "품번",
+      "supported": true,
+      "status": "conditional",
+      "reason": "출력 컬럼 지원 · 상품별 누락 가능"
+    },
+    "product_name": {
+      "label": "상품명",
+      "supported": true,
+      "status": "conditional",
+      "reason": "출력 컬럼 지원 · 상품별 누락 가능"
+    },
+    "color": {
+      "label": "색상",
+      "supported": true,
+      "status": "conditional",
+      "reason": "출력 컬럼 지원 · 상품별 누락 가능"
+    },
+    "product_url": {
+      "label": "상품 링크",
+      "supported": true,
+      "status": "conditional",
+      "reason": "출력 컬럼 지원 · 상품별 누락 가능"
+    },
+    "size": {
+      "label": "사이즈",
+      "supported": true,
+      "status": "conditional",
+      "reason": "판매 옵션에서 색상별 치수를 구분하고 미표시 시 상품 고시의 치수를 사용합니다."
+    },
+    "barcode": {
+      "label": "바코드",
+      "supported": false,
+      "status": "unsupported",
+      "reason": "독립 결과 컬럼 없음"
+    },
+    "price": {
+      "label": "판매가",
+      "supported": true,
+      "status": "conditional",
+      "reason": "상품 상세에서 판매가로 표시되는 기본 판매가(SALE_PRICE)입니다. 할인적용가 및 옵션별 추가금액은 제외합니다."
+    },
+    "regular_price": {
+      "label": "정상가",
+      "supported": true,
+      "status": "conditional",
+      "reason": "상품 정보에 정상가 또는 소비자가가 별도로 명시된 경우에만 수집합니다. 일반 상품은 빈칸입니다."
+    },
+    "category": {
+      "label": "카테고리",
+      "supported": true,
+      "status": "conditional",
+      "reason": "대백몰 상품의 상위 카테고리입니다."
+    },
+    "main_image": {
+      "label": "대표이미지",
+      "supported": true,
+      "status": "conditional",
+      "reason": "해당 상품의 대백몰 갤러리 순서를 우선합니다. 고시와 판매 색상이 다르거나 색상이 여러 개인 경우 직접 연결합니다."
+    },
+    "additional_images": {
+      "label": "추가이미지",
+      "supported": true,
+      "status": "conditional",
+      "reason": "선택 가능한 상품 사진을 모두 검수에 표시합니다. 저장 시 추가 5장을 채우고 부족하면 마지막 사진을 반복합니다."
+    },
+    "detail_page": {
+      "label": "상세페이지",
+      "supported": true,
+      "status": "conditional",
+      "reason": "상품 상세 이미지와 실측·고시를 수집합니다. 본문 사진이 없으면 갤러리 사진을 사용합니다."
+    }
+  },
+  "column_fields": {
+    "품번": "product_code",
+    "상품명": "product_name",
+    "색상": "color",
+    "상품 링크": "product_url",
+    "색상명": "color",
+    "색상코드": "color",
+    "사이즈": "size",
+    "판매가": "price",
+    "정상가": "regular_price",
+    "카테고리": "category",
+    "대표이미지": "main_image",
+    "추가이미지": "additional_images",
+    "상세페이지 HTML": "detail_page",
+    "대백몰 상품코드": null,
+    "브랜드": null,
+    "원본 상품명": null,
+    "원본 옵션": null,
+    "고시 색상": null
+  },
+  "code_hash": "7868e2bfe50c51d4fef59f956e8b3814d213b8ec56d27b836a3ac93ac8d82832"
+}
