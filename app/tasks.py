@@ -68,6 +68,7 @@ class Job:
             waiting=sum(x['status']=='WAITING' for x in self.queue)
             skipped=sum(x['status']=='SKIPPED' for x in self.queue)
             folder=self.brand['id']==folder_import.ID
+            ready=bool(folder and self.state=='saving' and getattr(self,'folder_ready',False))
             mapping=color_mapping.snapshot(self) if color_mapping.uses_mapping_results(self) and not (folder and self.state in ACTIVE) else None
             mapped_count=len(color_mapping.visible_items(self)) if mapping and mapping['finalized'] else len(self.items)
             return dict(id=self.id,name=self.name,brand=brand_label(self.brand),brand_name=self.brand['name'],crawl_source=self.brand.get('crawl_source',''),brand_id=self.brand['id'],state=self.state,
@@ -77,7 +78,8 @@ class Job:
                 eta=round(elapsed/self.done*waiting) if self.done>=3 and self.state in ACTIVE else None,
                 pending=sum(q['status'] in ('WAITING','RUNNING','CANCELLED') for q in self.queue),can_retry=any(q['status']=='FAILED' for q in self.queue),can_continue=any(q['status'] in ('WAITING','RUNNING','CANCELLED') for q in self.queue) and bool(self.headers),count=mapped_count,raw_count=len(self.items),saved_at=self.saved_at,save_error=self.save_error,version=VERSION,
                 photo_exclusion=color_mapping.photo_exclusion.enabled(self),mapping_revision=mapping['revision'] if mapping else 0,
-                color_mapping_required=color_mapping.needs_color_mapping(self,mapping),mapping_mode='manual' if color_mapping.is_manual(self) else 'automatic',image_mode=self.brand.get('image_mode','url'),mapping_finalized=bool(mapping and mapping['finalized']),
+                folder_progress=getattr(self,'folder_progress',None) if ready else None,
+                folder_editable=ready,color_mapping_required=ready or color_mapping.needs_color_mapping(self,mapping),mapping_mode='manual' if color_mapping.is_manual(self) else 'automatic',image_mode=self.brand.get('image_mode','url'),mapping_finalized=bool(mapping and mapping['finalized']),
                 detail_image_ready=bool(mapping and mapping['finalized'] and any(f.startswith('상세이미지/') for f in color_mapping.read_state(self).get('file_export',{}).get('files',[]))),
                 crawler_hash=self.crawler_hash,revision=self.revision,queue_revision=self.revision+sum(x['status']!='WAITING' for x in self.queue)+self.done)
     def snapshot(self):
@@ -438,24 +440,38 @@ class Job:
         except Exception as e:
             self.state='error';self.log(str(e),'ERROR')
         finally:
-            self.ended=time.time()
+            folder=self.brand.get('id')==folder_import.ID
+            if not folder:self.ended=time.time()
             for q in self.queue:
                 if q['status'] in ('WAITING','RUNNING'):q['status']='CANCELLED';q['error']='작업 종료로 처리되지 않았습니다.'
+            if folder:
+                self.folder_progress=None
+                self.folder_yield=threading.Event()
+                self.folder_ready=terminal_state=='completed' and any(q['status']=='SUCCESS' for q in self.queue)
             self.state='saving'
             try:
-                if self.brand['id']==folder_import.ID and terminal_state=='completed':
+                if folder and self.folder_ready:
                     try:
                         folder_import.export(self)
-                        self.stage='사진 정리 완료'
+                        self.stage='결과 엑셀 저장 중'
+                    except folder_import.EditingStarted:
+                        self.stage='사진 정리 완료 · 편집한 내용으로 결과를 저장하세요.'
                     except Exception as exc:
                         terminal_state='error'
                         self.stage='이미지 출력 실패 · '+str(exc)
                         self.log(self.stage,'ERROR')
                 self.save()
+                if folder and self.stage=='결과 엑셀 저장 중':self.stage='사진 정리 완료'
+            except Exception as exc:
+                terminal_state='error'
+                if folder:
+                    self.stage='결과 저장 실패 · '+str(exc)
+                    self.log(self.stage,'ERROR')
+            finally:
+                if folder:
+                    self.ended=time.time()
+                    self.folder_ready=False
                 self.state=terminal_state
-                self.checkpoint()
-            except Exception:
-                self.state='error'
                 self.checkpoint()
     def run_demo(self,i,row):
         if color_mapping.is_manual(self) and self.brand.get('mapping_mode')=='manual':return self.run_manual_demo(i,row)
@@ -602,6 +618,8 @@ def history():
             # Older progress files predate separate controls.
             selected=d.get('selected') or []
             media=any(f in selected for f in ('main_image','additional_images','detail_page'))
+            if d.get('brand_id')==folder_import.ID and any(q['status']=='SUCCESS' for q in queue):
+                d['color_mapping_required']=True
             if 'color_mapping_required' not in d:
                 meta=d.get('brand_metadata') or {}
                 d['color_mapping_required']=media and meta.get('mapping_mode',d.get('mapping_mode'))=='manual'

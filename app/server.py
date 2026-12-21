@@ -199,6 +199,9 @@ class Handler(BaseHTTPRequestHandler):
                             result['review_status']='mapping';result['warnings']=[]
                         if manual_pending and job.brand.get('mapping_detail_mode')=='selected_images_with_tail':
                             result['detail_notice']='상세페이지는 색상 매핑에서 선택한 상품 사진과 공식 홈페이지의 사이즈표로 완성됩니다. 선택하지 않은 사진은 최종 상세페이지에 포함되지 않습니다. 현재는 사이즈표만 미리 표시됩니다.'
+                        if job.brand['id']==folder_import.ID:
+                            previews,notice=folder_import.review_detail(job,item)
+                            result.update(local_detail_images=previews,detail_notice=notice)
                         result.pop('detail_files',None)
                         if task and task['status']=='FAILED':result['review_status']='error'
                         return self.send(result)
@@ -266,6 +269,8 @@ class Handler(BaseHTTPRequestHandler):
             parts=self.path.strip('/').split('/')
             if len(parts)==5 and parts[:2]==['api','jobs'] and parts[3]=='mapping':
                 job=job_for(parts[2])
+                if parts[4] in ('color','colors','finish','options','images','am-import'):
+                    folder_import.before_edit(job,data)
                 if parts[4]=='color':return self.send(color_mapping.save_color(job,data))
                 if parts[4]=='colors':return self.send(color_mapping.save_colors(job,data))
                 if parts[4]=='finish':return self.send(color_mapping.finalize(job,data))
@@ -279,7 +284,9 @@ class Handler(BaseHTTPRequestHandler):
             if action=='targets':
                 result=job.edit_targets(data)
                 return self.send(dict(result,job=job.summary(),rows=job.target_rows()))
-            if action=='photo-review':return self.send(photo_exclusion.save(job,data))
+            if action=='photo-review':
+                folder_import.before_edit(job,data)
+                return self.send(photo_exclusion.save(job,data))
             if action in ('continue','retry-failed'):
                 with LOCK:
                     current=job.brand if job.brand['id']==folder_import.ID else get_brand(job.brand['id'])

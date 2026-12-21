@@ -277,10 +277,10 @@
       if (jobId!==id) return;
       const result=get('result'), actions=el('div',undefined,'fi-actions');
       const running=['running','saving','stopping','paused','pausing'].includes(job.state);
-      const label=running?job.stage+' · '+job.done+' / '+job.total:
-        job.state==='error'?job.stage:job.name+' · '+job.count+'행'+(job.failed?' · 실패 '+job.failed+'건':'');
+      const label=running?(job.state==='saving'?job.stage:job.stage+' · '+job.done+' / '+job.total):
+        job.state==='error'?job.stage:job.name+' · '+(job.mapping_finalized?job.count+'행':job.stage)+(job.failed?' · 실패 '+job.failed+'건':'');
       actions.append(action('실행 모니터',()=>openJob(id,'monitor')));
-      if (!running && job.success) {
+      if ((!running || job.folder_editable) && job.success) {
         actions.append(action('사진 제외',()=>openPhotoTool(id,'photos')),
                        action('색상 매핑 · AM',()=>openMapping(id)));
         if (job.mapping_finalized) actions.append(link('엑셀 + 이미지 ZIP',base+'/images-zip'));
@@ -288,7 +288,11 @@
       result.replaceChildren(el('span',label),actions);
       show('result',true);
       if (running) refreshTimer=setTimeout(refreshResult,1000);
-    } catch(e) {alertUser(e.message)}
+    } catch(e) {
+      if (jobId!==id) return;
+      alertUser(e.message);
+      refreshTimer=setTimeout(refreshResult,4000);
+    }
   }
   window.refreshFolderResult=()=>{if (!busy && jobId) refreshResult()};
   function upload(payload) {

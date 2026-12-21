@@ -2,6 +2,7 @@
 import io
 import json
 import sys
+import threading
 import tempfile
 import unittest
 from pathlib import Path
@@ -27,7 +28,7 @@ class FolderTests(unittest.TestCase):
         home.start()
         self.addCleanup(home.stop)
 
-    def make(self,items,split=False,size=(260,260)):
+    def make(self,items,split=False,size=(260,260),start=True):
         rows=[]
         data=[]
         for name,code,color,tint in items:
@@ -38,6 +39,7 @@ class FolderTests(unittest.TestCase):
             data.append(binary)
         payload=json.dumps(dict(rows=rows,split=split)).encode()+b'\n'+b''.join(data)
         job=folder.receive(self.home,io.BytesIO(payload),len(payload))
+        if not start:return job
         job.run()
         self.assertEqual(job.state,'completed',job.logs[-2:])
         self.assertTrue(job.summary()['mapping_finalized'])
@@ -97,6 +99,12 @@ class FolderTests(unittest.TestCase):
         names=mapping.export_sheet(job)[1][-1].split(',')
         self.assertEqual(names,['S_01_detail_01.jpg','S_01_detail_02.jpg'])
         self.assertTrue(any('S_1.png' in line['text'] for line in job.logs))
+        resumed=tasks.Job.load(job.dir)
+        item=mapping.visible_items(resumed)[0]
+        item['html']=''
+        previews,_=folder.review_detail(resumed,item)
+        self.assertEqual([p['filename'] for p in previews],names)
+        self.assertTrue(all('/image?path=images/exports/' in p['url'].replace('%2F','/') for p in previews))
         self.assertEqual(mapping.visible_items(job)[0]['html'].count('<img'),2)
         for name in names:
             path=location/'상세이미지'/name
@@ -104,6 +112,44 @@ class FolderTests(unittest.TestCase):
             with Image.open(path) as img:
                 self.assertEqual(img.width,780)
                 self.assertLessEqual(img.height,5000)
+
+    def test_edit_during_automatic_export_never_overwrites_exclusions(self):
+        job=self.make([('A1_1','A1','','red'),('A1_2','A1','','blue')],start=False)
+        entered=threading.Event()
+        actual=folder.merge
+        def wait_for_edit(paths,split,advance=None):
+            entered.set()
+            if not job.folder_yield.wait(8):raise RuntimeError('edit request timeout')
+            yield from actual(paths,split,advance)
+        with patch.object(folder,'merge',wait_for_edit):
+            job.thread=threading.Thread(target=job.run,daemon=True)
+            job.thread.start()
+            self.assertTrue(entered.wait(6))
+            summary=job.summary()
+            self.assertEqual(summary['state'],'saving')
+            self.assertTrue(summary['folder_editable'] and summary['color_mapping_required'])
+            self.assertIsNone(job.ended)
+            self.assertIn('병합',summary['stage'])
+            view=photos.gallery(job)
+            self.assertFalse(job.folder_yield.is_set())
+            data=dict(expected_revision=view['revision'],excluded_ids=[view['photos'][0]['id']])
+            folder.before_edit(job,data)
+            self.assertFalse(job.thread.is_alive())
+        self.assertFalse(job.summary()['mapping_finalized'])
+        result=photos.save(job,data)
+        self.assertTrue(result['finalized'])
+        root,_=local_images.export_folder(job)
+        with Image.open(root/'상세이미지'/'A1_detail.jpg') as img:
+            self.assertEqual(img.size,(780,780))
+            self.assertGreater(img.getpixel((100,100))[2],245)
+        self.assertEqual(len(photos.gallery(job)['photos']),2)
+
+    def test_automatic_export_does_not_invalidate_an_open_editor(self):
+        job=self.make([('AB_01','AB','','red')],start=False)
+        revision=mapping.read_state(job)['revision']
+        job.run()
+        self.assertEqual(mapping.snapshot(job)['revision'],revision)
+        self.assertTrue(photos.save(job,dict(expected_revision=revision,excluded_ids=[]))['finalized'])
 
     def test_large_jpg_preserves_width_and_all_rows(self):
         canvas=Image.effect_noise((780,9000),100).convert('RGB')

@@ -50,3 +50,6 @@
 @media(max-width:850px){#fi-thumb{display:none}.fi-actions{gap:5px}#page-folder .panel{padding:14px}.fi-scroll{margin:14px -14px 0}}
 
 .fi-bottom label{display:inline-flex;gap:6px;align-items:center;margin-top:7px;cursor:pointer;font-size:12px}
+.folder-detail-stack{max-width:780px;margin:14px auto 0;line-height:0;background:#fff}
+.folder-detail-stack img{display:block;width:100%;height:auto;cursor:zoom-in}
+.folder-detail-stack .warning-box{line-height:1.5}

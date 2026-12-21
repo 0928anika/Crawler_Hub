@@ -92,16 +92,20 @@ def receive(home,stream,length):
         return job
 
 
-def read_image(path):
+def read_image(path,*,fit=None):
     with Image.open(local_images.fs_path(path),formats=['JPEG','PNG','WEBP','BMP','TIFF']) as source:
         if getattr(source,'n_frames',1)!=1 or source.width*source.height>60_000_000:
             raise ValueError('정지 사진 1장, 6천만 픽셀 이하만 지원합니다.')
+        # Decode large JPEGs close to their output resolution when possible.
+        if fit and source.format=='JPEG':
+            if source.getexif().get(274,1) in (5,6,7,8):fit=fit[::-1]
+            source.draft('RGB',fit)
         photo=ImageOps.exif_transpose(source)
         if photo.mode in ('RGBA','LA') or 'transparency' in photo.info:
             layer=photo.convert('RGBA')
             photo=Image.new('RGB',layer.size,'white')
             photo.paste(layer,mask=layer.getchannel('A'))
-        return photo.convert('RGB')
+        return photo if photo.mode=='RGB' else photo.convert('RGB')
 
 
 def run_group(job,index,code):
@@ -116,7 +120,7 @@ def run_group(job,index,code):
         option=normalize_palette([dict(color_code=color,color_name='' if color else '색상 미지정')])[0]
         if not color:option['uncoded']=True
         try:
-            with read_image(job.dir/'sources'/str(number)) as image:
+            with read_image(job.dir/'sources'/str(number),fit=(1000,1000)) as image:
                 square=ImageOps.pad(image,(1000,1000),method=Image.Resampling.LANCZOS,color='white')
             target=local_images.save_candidate(job.dir/'images'/'original',square,number)
         except (OSError,ValueError,Image.DecompressionBombError) as exc:
@@ -130,15 +134,71 @@ def run_group(job,index,code):
         job.accept(dict(kind='row',sheet='결과',header=False,row=[code,color,'',target.name,'',''],unmapped=meta),headers)
 
 
-def export(job):
-    """The filename rule already assigned all photos. Keep the same editable mapping."""
+class EditingStarted(Exception):
+    """The interactive editor owns the next export."""
+
+
+def before_edit(job, data):
+    # Reading a gallery does not cancel anything. Yield only on the first write,
+    # before the caller takes either job lock, so no stale auto-export can win.
+    if not getattr(job,'folder_ready',False) or job.state!='saving':return
     import color_mapping
+    if data.get('expected_revision')!=color_mapping.read_state(job).get('revision',0):
+        raise ValueError('다른 창에서 매핑이 변경되었습니다. 다시 열어주세요.')
+    job.folder_yield.set()
+    job.thread.join(timeout=15)
+    if job.state=='saving':
+        raise ValueError('자동 저장을 정리하고 있습니다. 선택을 유지한 채 잠시 후 다시 저장하세요.')
+
+
+def export(job):
+    """Build independent color details in a small, bounded pool."""
+    from concurrent.futures import ThreadPoolExecutor
+    import color_mapping
+    import threading
+    job.stage='사진 분류 완료 · 색상별 상세이미지 준비 중'
     view=color_mapping.snapshot(job)
     if not view['groups'] or not all(g['complete'] for g in view['groups']):return
     state=color_mapping.read_state(job)
-    state.update(finalized=True,fingerprint=view['fingerprint'],revision=view['revision']+1)
-    job.stage='색상별 상세이미지와 등록용 파일 생성 중'
-    state['file_export']=local_images.prepare_export(job,view,state['revision'])
+    # Publishing files does not change the assignments an open editor has read.
+    state.update(finalized=True,fingerprint=view['fingerprint'])
+    work=[]
+    for group in view['groups']:
+        for color in group['colors']:
+            images=local_images.ordered_images(group,color['id'])
+            if images:work.append((group,color,images))
+    total=sum(len(images) for _,_,images in work)
+    done=0
+    lock=threading.Lock()
+
+    def check():
+        if job.folder_yield.is_set() or job.stop.is_set():raise EditingStarted()
+
+    def advance(code):
+        nonlocal done
+        check()
+        with lock:
+            done+=1
+            job.folder_progress=dict(index=done,total=total)
+            job.stage=f'상세이미지 병합 · {done}/{total}장 · {code}'
+    def build(args):
+        check()
+        group,color,images=args
+        return composite(job,group,color,images,advance=advance)
+
+    def copying(index,total):
+        check()
+        job.folder_progress=dict(index=index,total=total)
+        job.stage=f'등록용 파일 저장 · {index}/{total}개'
+
+    job.folder_progress=dict(index=0,total=total)
+    job.stage=f'상세이미지 병합 · 0/{total}장'
+    # One very tall panel can already use hundreds of MB.
+    workers=1 if any(len(images)>16 for _,_,images in work) else 2
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        details=list(pool.map(build,work))
+    check()
+    state['file_export']=local_images.prepare_export(job,view,state['revision'],details=details,copying=copying)
     atomic_json(job.dir/'color_mapping.json',state)
 
 
@@ -183,7 +243,7 @@ def encode_panel(canvas,edges):
             yield from encode_panel(part,[y-lo for y in edges if lo<y<hi])
 
 
-def merge(paths,split):
+def merge(paths,split,advance=None):
     sizes=[]
     for path in paths:
         with Image.open(local_images.fs_path(path)) as src:
@@ -198,17 +258,18 @@ def merge(paths,split):
             y=0
             edges=[]
             for pos,start,end in batch:
-                with read_image(paths[pos]) as photo:
+                with read_image(paths[pos],fit=(DETAIL_WIDTH,sizes[pos])) as photo:
                     scale=photo.height/sizes[pos]
                     box=(0,start*scale,photo.width,min(photo.height,end*scale))
                     with photo.resize((DETAIL_WIDTH,end-start),Image.Resampling.LANCZOS,box=box) as section:
                         canvas.paste(section,(0,y))
                 y+=end-start
                 edges.append(y)
+                if advance and end==sizes[pos]:advance()
             yield from encode_panel(canvas,edges)
 
 
-def composite(job,group,color,images):
+def composite(job,group,color,images,*,advance=None,cached_only=False):
     """Use unpadded originals and reuse compressed files on workbook saves."""
     split=bool(job.brand.get('split_details'))
     sources=[(i['asset_path'],i.get('source_index')) for i in images]
@@ -218,15 +279,54 @@ def composite(job,group,color,images):
     cache=local_images.fs_path(folder/(key[:32]+'.json'))
     saved=json.loads(cache.read_bytes()) if cache.is_file() else []
     if not saved or not all(local_images.fs_path(local_images.asset_path(job,p)).is_file() for p in saved):
+        if cached_only:return None
         paths=[job.dir/'sources'/str(int(idx)) if idx is not None else local_images.asset_path(job,path)
                for path,idx in sources]
         saved=[]
-        for data in merge(paths,split):
+        step=(lambda:advance(group['code'])) if advance else None
+        for data in merge(paths,split,step):
             target=folder/(hashlib.sha256(data).hexdigest()+'.jpg')
             if not local_images.fs_path(target).exists():local_images.fs_path(target).write_bytes(data)
             saved.append(target.relative_to(job.dir).as_posix())
         atomic_json(cache,saved)
+    elif advance:
+        for _ in sources:advance(group['code'])
     base=local_images.image_base(group,color)+'_detail'
     entries=[dict(filename=base+(f'_{i:02}' if len(saved)>1 else '')+'.jpg',asset_path=path)
              for i,path in enumerate(saved,1)]
     return dict(filename=','.join(item['filename'] for item in entries),parts=entries)
+
+
+def review_detail(job,item):
+    """Provide native local-image previews even if a row has no HTML."""
+    from color_mapping import read_state,snapshot
+    def preview(path,name):
+        return dict(url=local_images.preview_url(job,path),filename=name)
+
+    # The workbook contains file names. Use the same ordered export, including
+    # split details from jobs created before the browser knew about local files.
+    name=item.get('detail_image_file') or item.get('raw',{}).get('상세이미지')
+    if name:
+        exported=read_state(job).get('file_export') or {}
+        folder=exported.get('folder')
+        valid=set(exported.get('files',[]))
+        names=[part.strip() for part in name.split(',') if part.strip()]
+        if folder and names and all('상세이미지/'+part in valid for part in names):
+            return [preview(folder+'/상세이미지/'+part,part) for part in names],''
+    # A pending row is an individual source photo. Resolve its current color
+    # instead of trusting a file belonging to a previous review or another color.
+    group=next((g for g in snapshot(job)['groups'] if g['code']==item['code']),None)
+    if group:
+        selected=next((photo for photo in group['images'] if photo['item_id']==item['id']),None)
+        if selected:
+            cid=selected.get('assigned_to')
+            color=next((c for c in group['colors'] if c['id']==cid),None)
+            if color:
+                photos=local_images.ordered_images(group,cid)
+                entry=composite(job,group,color,photos,cached_only=True)
+                if entry:
+                    return [preview(p['asset_path'],p['filename']) for p in entry['parts']],'현재 선택으로 만든 상세이미지입니다.'
+                note='상세이미지 생성 전입니다. 현재 색상에 선택한 사진을 순서대로 표시합니다.'
+                return [preview(p['asset_path'],'') for p in photos],note
+            return [preview(selected['asset_path'],'')],'아직 색상에 연결되지 않은 사진입니다.'
+    return [],'이 품번에 선택된 상세이미지가 없습니다.'

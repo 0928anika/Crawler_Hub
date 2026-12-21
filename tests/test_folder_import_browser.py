@@ -14,6 +14,7 @@ ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT/'app'))
 import local_images
 import tasks
+import folder_import
 import server
 
 
@@ -27,7 +28,13 @@ class FolderBrowser(unittest.TestCase):
             source.mkdir()
             for name,tint in [('AB12345_BK_01','red'),('AB12345_BK_02','blue'),('CD12_WH_01','green')]:
                 Image.new('RGB',(200,260),tint).save(source/(name+'.jpg'))
+            release=threading.Event()
+            export=folder_import.export
+            def hold_export(job):
+                release.wait(45)
+                export(job)
             with (patch.object(tasks,'HOME',home),patch.object(server,'HOME',home),
+                  patch.object(folder_import,'export',hold_export),
                   patch.object(server,'JOBS',{}),server.ThreadingHTTPServer(('127.0.0.1',0),server.Handler) as httpd):
                 thread=threading.Thread(target=httpd.serve_forever,daemon=True)
                 thread.start()
@@ -72,6 +79,24 @@ class FolderBrowser(unittest.TestCase):
                             if os.environ.get('FOLDER_SCREENSHOT'):
                                 page.screenshot(path=os.environ['FOLDER_SCREENSHOT'])
                             page.locator('#fi-start').click()
+                            try:
+                                page.locator('#fi-result button').first.click()
+                                page.wait_for_function("()=>S.job?.state==='saving' && S.job?.folder_editable")
+                                for selector in ['#monitorPhotos','#monitorMapping']:
+                                    self.assertTrue(page.locator(selector).is_visible())
+                                    self.assertTrue(page.locator(selector).is_enabled())
+                                page.locator('#monitorMapping').click()
+                                page.wait_for_function("()=>S.page==='mapping' && S.mapping?.groups.length===2")
+                                page.locator('#navigation button[data-page="review"]').click()
+                                page.wait_for_function("()=>S.page==='review' && S.item?.code==='AB12345'")
+                                page.locator('#detailTab').click()
+                                page.wait_for_function("()=>document.querySelector('.folder-detail-stack img')?.naturalWidth===1000")
+                                self.assertNotIn('상세 HTML이 없습니다',page.locator('#reviewContent').inner_text())
+                            finally:release.set()
+                            page.wait_for_function("()=>S.job.state==='completed' && document.querySelector('.folder-detail-stack img')?.naturalWidth===780")
+                            self.assertIn('AB12345_BK_detail.jpg',page.locator('#reviewContent').inner_text())
+                            self.assertEqual(page.locator('.folder-detail-stack img').count(),1)
+                            page.locator('#navigation button[data-page="folder"]').click()
                             link=page.locator('#fi-result a')
                             link.wait_for()
                             with page.expect_download() as download:link.click()

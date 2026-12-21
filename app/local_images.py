@@ -184,7 +184,7 @@ def plan(view,selected=None,additional_count=9):
     return result
 
 
-def prepare_export(job,view,revision):
+def prepare_export(job,view,revision,*,details=None,copying=None):
     roles={}
     for entries in plan(view,job.selected,additional_count(job)).values():
         if not entries:continue
@@ -192,7 +192,8 @@ def prepare_export(job,view,revision):
         if 'additional_images' in job.selected:
             extras=(entries[1:] or entries[:1]) if 'main_image' in job.selected else entries
             for entry in extras:roles['추가이미지/'+entry['filename']]=entry
-    for group in view['groups']:
+    detail_entries=[] if details is None else details
+    for group in (view['groups'] if details is None else ()):
         if not any(i.get('assigned_to') for i in group['images']):continue
         if view.get('photo_review_confirmed'):
             from photo_exclusion import local_detail_entry
@@ -200,19 +201,21 @@ def prepare_export(job,view,revision):
             items=[] if group.get('folder_import') else [item for item in successful_items(job) if str(item.get('code','')).strip().upper()==group['code']]
             entries=[local_detail_entry(job,group,color,ordered_images(group,color['id']),items) for color in group['colors'] if ordered_images(group,color['id'])]
         else:entries=[detail_entry(job,group['code'])]
-        for detail in entries:
-            if not detail:continue
-            for entry in detail.get('parts',[detail]):
-                name='상세이미지/'+entry['filename']
-                if name in roles:raise ValueError('상세이미지 파일명 충돌: '+entry['filename'])
-                roles[name]=dict(entry,detail=True)
+        detail_entries.extend(entries)
+    for detail in detail_entries:
+        if not detail:continue
+        for entry in detail.get('parts',[detail]):
+            name='상세이미지/'+entry['filename']
+            if name in roles:raise ValueError('상세이미지 파일명 충돌: '+entry['filename'])
+            roles[name]=dict(entry,detail=True)
     folder=job.dir/'images'/'exports'/('r'+str(revision)+'-'+uuid.uuid4().hex[:8])
     staging=folder.with_name(folder.name+'.tmp');fs_path(staging).mkdir(parents=True)
     try:
         for role in ('대표이미지','추가이미지'):fs_path(staging/role).mkdir()
         if any(name.startswith('상세이미지/') for name in roles):fs_path(staging/'상세이미지').mkdir()
         validated=set()
-        for relative,entry in roles.items():
+        for index,(relative,entry) in enumerate(roles.items(),1):
+            if copying:copying(index,len(roles))
             source=asset_path(job,entry['asset_path'])
             if not fs_path(source).is_file():raise ValueError('저장한 원본 이미지가 없습니다: '+source.name)
             check=(source,entry.get('detail',False))
