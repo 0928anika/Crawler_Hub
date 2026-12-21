@@ -1,0 +1,178 @@
+{
+  "id": "zishen_official",
+  "name": "지센",
+  "category": "여성 의류",
+  "crawl_source": "공식 홈페이지",
+  "execution_level": 1,
+  "mapping_mode": "automatic",
+  "image_mode": "url",
+  "image_color_mapping": "verified",
+  "official_color_codes": true,
+  "photo_exclusion": true,
+  "output_headers": [
+    "품번",
+    "상품명",
+    "색상",
+    "상품 링크",
+    "색상명",
+    "색상코드",
+    "사이즈",
+    "판매가",
+    "정상가",
+    "카테고리",
+    "대표이미지",
+    "추가이미지",
+    "상세페이지 HTML"
+  ],
+  "extensions": [],
+  "capabilities": {
+    "price": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "상품 페이지의 할인판매가(#span_product_price_sale)를 우선하고, 없으면 판매가를 사용합니다. 회원·쿠폰가는 제외합니다."
+    },
+    "regular_price": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 소비자가 #span_product_price_custom 또는 product_custom만 사용합니다. 미표시 시 빈칸입니다."
+    },
+    "category": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 상품 페이지에 표시된 현재 위치 경로입니다. 기획전 경로일 수 있습니다."
+    },
+    "size": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "색상별 공식 옵션의 Size 값 전체를 품절과 앞자리 0까지 유지합니다. 디자인 옵션은 제외합니다."
+    },
+    "main_image": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "해당 자체상품코드의 공식 대표 사진을 우선하고 검증된 갤러리 사진으로 보완합니다."
+    },
+    "additional_images": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "같은 색상의 공식 개별 사진을 사진 제외하기에 모두 제공하고 결과에는 추가 사진 5장을 저장합니다."
+    },
+    "detail_page": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 상품 본문과 사이즈 이미지, 상품정보고시를 포함합니다. 사이즈 이미지가 없으면 공식 실측표를 사용합니다."
+    }
+  },
+  "guide": {
+    "example": "LOKTQA01",
+    "examples": [
+      "LOKTQA01",
+      "LOKTQA01_MG",
+      "https://zishen.com/product/detail.html?product_no=5342"
+    ],
+    "pattern": "(?i)(?:[a-z0-9]+(?:_[a-z0-9]+)?|https?://(?:(?:www|m)\\.)?zishen\\.com/product/\\S+)",
+    "format": "기본 품번, 품번_색상코드 또는 지센 상품 링크",
+    "notes": "기본 품번은 검색된 전체 색상, 색상 지정과 상품 링크는 해당 색상만 수집합니다. 사진 제외하기에서 사진을 변경할 수 있습니다.",
+    "method": "공식몰 품번 검색 후 색상별 자체상품코드와 Color 옵션을 대조합니다.",
+    "required_columns": [
+      "품번"
+    ],
+    "invalid_examples": [
+      "LOKTQA01_",
+      "LOKTQA01 MG"
+    ],
+    "validation_note": "형식 검사이며 상품 존재 확인이 아닙니다."
+  },
+  "notes": "",
+  "script": "zishen_official.py",
+  "interface": "portal_v1",
+  "fields": {
+    "product_code": {
+      "label": "품번",
+      "supported": true,
+      "status": "conditional",
+      "reason": "출력 컬럼 지원 · 상품별 누락 가능"
+    },
+    "product_name": {
+      "label": "상품명",
+      "supported": true,
+      "status": "conditional",
+      "reason": "출력 컬럼 지원 · 상품별 누락 가능"
+    },
+    "color": {
+      "label": "색상",
+      "supported": true,
+      "status": "conditional",
+      "reason": "출력 컬럼 지원 · 상품별 누락 가능"
+    },
+    "product_url": {
+      "label": "상품 링크",
+      "supported": true,
+      "status": "conditional",
+      "reason": "출력 컬럼 지원 · 상품별 누락 가능"
+    },
+    "size": {
+      "label": "사이즈",
+      "supported": true,
+      "status": "conditional",
+      "reason": "색상별 공식 옵션의 Size 값 전체를 품절과 앞자리 0까지 유지합니다. 디자인 옵션은 제외합니다."
+    },
+    "barcode": {
+      "label": "바코드",
+      "supported": false,
+      "status": "unsupported",
+      "reason": "독립 결과 컬럼 없음"
+    },
+    "price": {
+      "label": "판매가",
+      "supported": true,
+      "status": "conditional",
+      "reason": "상품 페이지의 할인판매가(#span_product_price_sale)를 우선하고, 없으면 판매가를 사용합니다. 회원·쿠폰가는 제외합니다."
+    },
+    "regular_price": {
+      "label": "정상가",
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 소비자가 #span_product_price_custom 또는 product_custom만 사용합니다. 미표시 시 빈칸입니다."
+    },
+    "category": {
+      "label": "카테고리",
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 상품 페이지에 표시된 현재 위치 경로입니다. 기획전 경로일 수 있습니다."
+    },
+    "main_image": {
+      "label": "대표이미지",
+      "supported": true,
+      "status": "conditional",
+      "reason": "해당 자체상품코드의 공식 대표 사진을 우선하고 검증된 갤러리 사진으로 보완합니다."
+    },
+    "additional_images": {
+      "label": "추가이미지",
+      "supported": true,
+      "status": "conditional",
+      "reason": "같은 색상의 공식 개별 사진을 사진 제외하기에 모두 제공하고 결과에는 추가 사진 5장을 저장합니다."
+    },
+    "detail_page": {
+      "label": "상세페이지",
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 상품 본문과 사이즈 이미지, 상품정보고시를 포함합니다. 사이즈 이미지가 없으면 공식 실측표를 사용합니다."
+    }
+  },
+  "column_fields": {
+    "품번": "product_code",
+    "상품명": "product_name",
+    "색상": "color",
+    "상품 링크": "product_url",
+    "색상명": "color",
+    "색상코드": "color",
+    "사이즈": "size",
+    "판매가": "price",
+    "정상가": "regular_price",
+    "카테고리": "category",
+    "대표이미지": "main_image",
+    "추가이미지": "additional_images",
+    "상세페이지 HTML": "detail_page"
+  },
+  "code_hash": "877ba0f5c497bc3a264de733ca66b2a03a120636e8e0d8dc7781de027a38f694"
+}
