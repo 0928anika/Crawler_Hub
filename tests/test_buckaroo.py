@@ -25,6 +25,25 @@ class Tests(unittest.TestCase):
   doc.select_one('#btn_infoSize_pop').decompose()
   with patch.object(c,'checked',return_value=True):markup=c.detail(C(),doc,'B254Z1020P','DH',[],{})
   self.assertNotIn('<table',markup);self.assertIn('<img',markup)
+ def test_parallel_image_prefetch_gives_identical_rows(self):
+  # 2026-12-21 사용자 보고: 품번당 40초. 이미지 검증 다운로드를 4개씩 병렬, 색상 간 캐시 공유
+  import io,hashlib,threading,time
+  from PIL import Image
+  calls=[];lock=threading.Lock()
+  def image(url,**kw):
+   with lock:calls.append(url)
+   time.sleep(0.02);h=hashlib.md5(url.encode()).digest();b=io.BytesIO();Image.new('RGB',(1000,1200),tuple(h[:3])).save(b,'JPEG')
+   return dict(status='accessible',url=url,final_url=url,data=b.getvalue(),reasons=[],warnings=[],width=1000,height=1200,format='JPEG')
+  def page(ctx,url,method='GET'):
+   if '/sizeInfo/' in url:return c.BeautifulSoup((FIX.parent/'size.html').read_bytes(),'html.parser'),c.SITE
+   return source(),c.SITE+'/goods/detail/form?goodsCd=B254Z1020P&colorCd=DH'
+  def run(parallel):
+   ctx=C(['main_image','additional_images','detail_page','size','price','regular_price','category']);ctx.product_code='B254Z1020P_DH';calls.clear()
+   with patch.object(c,'fetch',side_effect=page),patch.object(c,'check_public_image',side_effect=image),patch.object(c,'prefetch',c.prefetch if parallel else (lambda *a,**k:None)):c.crawl(ctx)
+   return ctx.rows,len(calls)
+  before,sequential_calls=run(False);after,parallel_calls=run(True)
+  self.assertEqual(before,after);self.assertTrue(before and before[0]['main_image'])
+  self.assertLessEqual(parallel_calls,sequential_calls+len(c.product_images(source(),'B254Z1020P','DH')))
  def test_metadata_only_never_fetches_images(self):
   ctx=C(['size']);ctx.product_code='B254Z1020P_DH'
   with patch.object(c,'fetch',return_value=(source(),c.SITE+'/goods/detail/form?goodsCd=B254Z1020P&colorCd=DH')),patch.object(c,'checked',side_effect=AssertionError('image disabled')):c.crawl(ctx)

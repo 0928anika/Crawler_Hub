@@ -87,31 +87,37 @@
       "label": "품번",
       "supported": true,
       "status": "conditional",
-      "reason": "공식 필수 정보"
+      "reason": "출력 컬럼 지원 · 상품별 누락 가능"
     },
     "product_name": {
       "label": "상품명",
       "supported": true,
       "status": "conditional",
-      "reason": "공식 필수 정보"
+      "reason": "출력 컬럼 지원 · 상품별 누락 가능"
     },
     "color": {
       "label": "색상",
       "supported": true,
       "status": "conditional",
-      "reason": "공식 필수 정보"
+      "reason": "출력 컬럼 지원 · 상품별 누락 가능"
     },
     "product_url": {
       "label": "상품 링크",
       "supported": true,
       "status": "conditional",
-      "reason": "공식 필수 정보"
+      "reason": "출력 컬럼 지원 · 상품별 누락 가능"
     },
     "size": {
       "label": "사이즈",
       "supported": true,
       "status": "conditional",
       "reason": "공식 색상별 .opt_size 옵션의 optcd2 문자열. disabled 품절 사이즈 포함."
+    },
+    "barcode": {
+      "label": "바코드",
+      "supported": false,
+      "status": "unsupported",
+      "reason": "독립 결과 컬럼 없음"
     },
     "price": {
       "label": "판매가",
@@ -165,5 +171,5 @@
     "추가이미지": "additional_images",
     "상세페이지 HTML": "detail_page"
   },
-  "code_hash": "ffdadb8724b95d8d15d5f1b3cfb5836f2deb6112901a898b477e4dd63dfa4fb0"
+  "code_hash": "c0ec926959ef569b5a4af3f8bbad08d3770a9f34e6cf91e5985342518ba23163"
 }

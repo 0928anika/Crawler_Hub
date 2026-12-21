@@ -1,5 +1,6 @@
 PORTAL_API_VERSION = 1
 import hashlib,html,io,json,re
+from concurrent.futures import ThreadPoolExecutor
 from urllib.error import HTTPError
 from urllib.parse import parse_qs,quote,urlencode,urljoin,urlsplit,unquote
 from urllib.request import Request,urlopen
@@ -152,6 +153,26 @@ def checked(ctx,url,cache,detail=False):
     return value
 
 
+IMAGE_WORKERS=4
+
+
+def prefetch(ctx,cache,gallery_urls=(),detail_urls=()):
+    """Download the images this colour will check, 4 at a time.
+
+    Same check_public_image call and limits as checked(); results go into the
+    same cache, so gallery()/detail() then run exactly as before, in order.
+    """
+    jobs=[(u,False) for u in dict.fromkeys(gallery_urls)]
+    jobs+=[(u,True) for u in dict.fromkeys(detail_urls) if u not in gallery_urls]
+    jobs=[k for k in jobs if k not in cache and not (k[1] and (k[0],False) in cache)]
+    if len(jobs)<2:return
+    def one(key):
+        url,detail=key
+        return key,check_public_image(url,timeout=12,retries=1,max_bytes=64*1024*1024 if detail else 10000000,checkpoint=ctx.checkpoint)
+    with ThreadPoolExecutor(max_workers=IMAGE_WORKERS) as pool:
+        for key,value in pool.map(one,jobs):cache[key]=value
+
+
 def gallery(ctx,urls,base,code,cache):
     if not urls:raise ValueError('공식 상품·색상의 갤러리 주소를 확인할 수 없음: '+base+' / '+code)
     accepted=[];seen=set()
@@ -263,8 +284,12 @@ def crawl(ctx):
         if requested and requested not in links:raise ValueError('지정 공식 색상 없음: '+requested)
     except Exception as exc:ctx.fail_item(str(exc));raise
     errors=[]
+    # Shared across colours: body images (size guide, other-colour cuts) repeat.
+    cache={}
     for code,url in links.items():
         if requested and requested!=code:continue
+        # A transient failure is retried for the next colour, as before.
+        for key in [k for k,v in cache.items() if v.get('status')=='unknown']:del cache[key]
         try:
             doc=first if code==first_record['color_code'] else fetch(ctx,url)[0]
             row=identity(doc,base)
@@ -276,7 +301,9 @@ def crawl(ctx):
                 if ctx.enabled('price'):row['price']=sale
                 if ctx.enabled('regular_price'):row['regular_price']=normal
             if ctx.enabled('category'):row['category']=category(doc)
-            cache={};urls=product_images(doc,base,code) if any(ctx.enabled(k) for k in ('main_image','additional_images','detail_page')) else []
+            urls=product_images(doc,base,code) if any(ctx.enabled(k) for k in ('main_image','additional_images','detail_page')) else []
+            prefetch(ctx,cache,urls if (ctx.enabled('main_image') or ctx.enabled('additional_images')) else (),
+                     (body_images(doc) or urls) if ctx.enabled('detail_page') else ())
             if ctx.enabled('main_image') or ctx.enabled('additional_images'):
                 main,extras,warning=gallery(ctx,urls,base,code,cache)
                 if warning:ctx.log(warning,'WARNING')
