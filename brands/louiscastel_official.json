@@ -1,0 +1,179 @@
+{
+  "id": "louiscastel_official",
+  "name": "루이까스텔",
+  "category": "골프웨어",
+  "crawl_source": "공식 홈페이지",
+  "execution_level": 1,
+  "mapping_mode": "manual",
+  "image_mode": "url",
+  "image_color_mapping": "hybrid",
+  "hybrid_mapping": true,
+  "official_color_codes": true,
+  "photo_exclusion": true,
+  "additional_image_count": 5,
+  "output_headers": [
+    "품번",
+    "상품명",
+    "색상",
+    "상품 링크",
+    "색상명",
+    "색상코드",
+    "사이즈",
+    "판매가",
+    "정상가",
+    "카테고리",
+    "대표이미지",
+    "추가이미지",
+    "상세페이지 HTML"
+  ],
+  "extensions": [],
+  "capabilities": {
+    "price": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 상품 상세의 현재 판매가입니다."
+    },
+    "regular_price": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식몰이 소비자가를 별도로 표시하는 경우에만 수집합니다."
+    },
+    "category": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식몰의 상품 분류 경로입니다."
+    },
+    "size": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식몰에서 표시하는 색상별 사이즈를 그대로 수집합니다."
+    },
+    "main_image": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 색상별 사진과 단일 색상 상품은 자동 연결하고, 색상 구분이 불명확하면 매핑 후보로 제공합니다."
+    },
+    "additional_images": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "추가 사진이 5장보다 적으면 마지막 사진을 반복합니다."
+    },
+    "detail_page": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 상품 본문 사진과 이미지 안의 사이즈표 및 고시를 함께 유지합니다."
+    }
+  },
+  "guide": {
+    "example": "CLFSW942",
+    "examples": [
+      "CLFSW942",
+      "7LOTS910",
+      "https://vlco.co.kr/product/detail.html?product_no=4535&cate_no=1&display_group=2"
+    ],
+    "pattern": "(?i)\\S(?:.*\\S)?",
+    "format": "루이까스텔 품번 또는 공식몰 상품 상세 링크",
+    "notes": "품번 또는 링크를 한 줄씩 입력하세요. 색상별 사진이 구분되지 않은 상품은 색상 매핑에서 확인해주세요.",
+    "method": "공식몰 자체상품코드를 대조하고 색상별 사진과 옵션을 수집합니다. 구형 상세페이지에서는 개별 상품컷을 분리해 후보로 제공합니다.",
+    "required_columns": [
+      "품번"
+    ],
+    "invalid_examples": [
+      " "
+    ],
+    "validation_note": "형식 검사이며 상품 존재 확인이 아닙니다."
+  },
+  "notes": "",
+  "script": "louiscastel_official.py",
+  "interface": "portal_v1",
+  "fields": {
+    "product_code": {
+      "label": "품번",
+      "supported": true,
+      "status": "conditional",
+      "reason": "출력 컬럼 지원 · 상품별 누락 가능"
+    },
+    "product_name": {
+      "label": "상품명",
+      "supported": true,
+      "status": "conditional",
+      "reason": "출력 컬럼 지원 · 상품별 누락 가능"
+    },
+    "color": {
+      "label": "색상",
+      "supported": true,
+      "status": "conditional",
+      "reason": "출력 컬럼 지원 · 상품별 누락 가능"
+    },
+    "product_url": {
+      "label": "상품 링크",
+      "supported": true,
+      "status": "conditional",
+      "reason": "출력 컬럼 지원 · 상품별 누락 가능"
+    },
+    "size": {
+      "label": "사이즈",
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식몰에서 표시하는 색상별 사이즈를 그대로 수집합니다."
+    },
+    "barcode": {
+      "label": "바코드",
+      "supported": false,
+      "status": "unsupported",
+      "reason": "독립 결과 컬럼 없음"
+    },
+    "price": {
+      "label": "판매가",
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 상품 상세의 현재 판매가입니다."
+    },
+    "regular_price": {
+      "label": "정상가",
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식몰이 소비자가를 별도로 표시하는 경우에만 수집합니다."
+    },
+    "category": {
+      "label": "카테고리",
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식몰의 상품 분류 경로입니다."
+    },
+    "main_image": {
+      "label": "대표이미지",
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 색상별 사진과 단일 색상 상품은 자동 연결하고, 색상 구분이 불명확하면 매핑 후보로 제공합니다."
+    },
+    "additional_images": {
+      "label": "추가이미지",
+      "supported": true,
+      "status": "conditional",
+      "reason": "추가 사진이 5장보다 적으면 마지막 사진을 반복합니다."
+    },
+    "detail_page": {
+      "label": "상세페이지",
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 상품 본문 사진과 이미지 안의 사이즈표 및 고시를 함께 유지합니다."
+    }
+  },
+  "column_fields": {
+    "품번": "product_code",
+    "상품명": "product_name",
+    "색상": "color",
+    "상품 링크": "product_url",
+    "색상명": "color",
+    "색상코드": "color",
+    "사이즈": "size",
+    "판매가": "price",
+    "정상가": "regular_price",
+    "카테고리": "category",
+    "대표이미지": "main_image",
+    "추가이미지": "additional_images",
+    "상세페이지 HTML": "detail_page"
+  },
+  "code_hash": "58ef6243f23d488c58ed8a2635cf5972fa46e1bbfc51ab1f1987b4d7c3eeddde"
+}
