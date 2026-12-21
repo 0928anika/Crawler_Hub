@@ -28,6 +28,21 @@ MAX_ROWS=3000
 def safe_cell(value):
     return "'"+value if isinstance(value,str) and value.startswith(('=','+','-','@')) else value
 
+
+def timing_breakdown(spawned,timing,duration):
+    """Split one row's time: worker start, waiting for site responses, the rest."""
+    if not isinstance(timing,dict) or not isinstance(spawned,(int,float)):return None
+    crawl_at=timing.get('crawl_at') or timing.get('ended_at')
+    if not isinstance(crawl_at,(int,float)):return None
+    startup=max(0.0,crawl_at-spawned);wait=max(0.0,float(timing.get('wait') or 0))
+    ended=timing.get('ended_at') if isinstance(timing.get('ended_at'),(int,float)) else crawl_at
+    work=max(0.0,ended-crawl_at-wait)
+    return dict(startup=round(startup,1),requests=int(timing.get('requests') or 0),wait=round(wait,1),work=round(work,1))
+
+
+def timing_text(t):
+    return '시작 %s초 · 사이트 응답 대기 합계 %s초(요청 %d회) · 그 외 처리 %s초'%(t['startup'],t['wait'],t['requests'],t['work'])
+
 class Job:
     def __init__(self,brand,headers,rows,demo,selected=None,name=None,photo_review=True):
         self.id=uuid.uuid4().hex
@@ -389,6 +404,7 @@ class Job:
             elif event['kind']=='paused':self.state='paused';self.checkpoint()
             elif event['kind']=='resumed':self.state='running'
             elif event['kind']=='stage':self.stage=event['message']
+            elif event['kind']=='timing':self.task_timing=event
         # Journal is durable for every row; Excel generation is batched.
         if event['kind']=='row' and (len(self.items)-self.last_saved_rows>=25 or time.time()-self.last_export>=10):self.save()
     def run(self):
@@ -404,7 +420,7 @@ class Job:
                     q=self.queue[i];row=list(self.rows[i])
                     q['status']='RUNNING';self.current_task=str(i);self.current=str(row[0] or '')
                 self.reset_task(str(i))
-                start=time.time();self.item_error=False;self.item_failures=[];self.task_warnings=[];q['warnings']=[];self.task_lag=0.0
+                start=time.time();self.item_error=False;self.item_failures=[];self.task_warnings=[];q['warnings']=[];self.task_lag=0.0;self.task_timing=None;self.task_spawned=None
                 self.stage='품번 검색 및 상품 확인';self.checkpoint()
                 self.log(f'[{i+1}/{len(self.rows)}] {self.current}')
                 before=len(self.items)
@@ -421,9 +437,12 @@ class Job:
                 except Exception as e:
                     q['status']='FAILED';q['error']=str(e);self.log(str(e),'ERROR');self.kill()
                 q['duration']=round(time.time()-start,1);q['hub_lag']=round(self.task_lag,1)
+                breakdown=timing_breakdown(getattr(self,'task_spawned',None),getattr(self,'task_timing',None),q['duration'])
+                if breakdown:q['timing']=breakdown
                 self.append_event(dict(kind='task_commit',task_id=str(i),status=q['status'],error=q['error'],duration=q['duration'],warnings=q.get('warnings',[])))
                 if q['status']=='FAILED':self.log(q['error'],'ERROR')
-                elif q['status']=='SUCCESS':self.log(self.current+' 처리 완료 · '+str(q['duration'])+'초'+(' · 허브 수신 지연 최대 '+str(q['hub_lag'])+'초(허브가 바빠 크롤러가 대기)' if q['hub_lag']>=1 else ''),'SUCCESS')
+                elif q['status']=='SUCCESS':self.log(self.current+' 처리 완료 · '+str(q['duration'])+'초'+(' · '+timing_text(q['timing']) if q.get('timing') else '')+(' · 허브 수신 지연 최대 '+str(q['hub_lag'])+'초(허브가 바빠 크롤러가 대기)' if q['hub_lag']>=1 else ''),'SUCCESS')
+                if q['status']=='FAILED' and q.get('timing'):self.log(self.current+' 실패까지 '+str(q['duration'])+'초 · '+timing_text(q['timing']),'INFO')
                 self.recount()
                 self.checkpoint()
             terminal_state='stopped' if self.stop.is_set() else 'completed'
@@ -487,6 +506,7 @@ class Job:
         options=dict(index=i,selected=self.selected,headers=self.brand.get('output_headers',[]),level=self.brand.get('execution_level',1),interface=self.brand.get('interface','legacy_cli'),input_headers=self.headers,input_row=row,mapping_mode=self.brand.get('mapping_mode','automatic'),image_mode=self.brand.get('image_mode','url'),asset_dir=str(self.dir/'images'/'original'))
         env=dict(os.environ,PYTHONIOENCODING='utf-8',PYTHONUNBUFFERED='1',PYTHONDONTWRITEBYTECODE='1')
         flags=subprocess.CREATE_NO_WINDOW if os.name=='nt' else 0
+        self.task_spawned=time.time()
         p=subprocess.Popen([sys.executable,'-B',str(engine/'worker.py'),str(script),str(inp),str(out),str(self.control),json.dumps(options,ensure_ascii=False,default=str)],
             cwd=self.dir,env=env,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,encoding='utf-8',errors='replace',creationflags=flags)
         self.process=p

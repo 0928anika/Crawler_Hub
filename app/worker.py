@@ -11,6 +11,10 @@ from openpyxl.worksheet.worksheet import Worksheet
 
 PREFIX = '@@PORTAL@@'
 EMIT_LOCK = threading.Lock()
+# 품번별 시간 분석: 사이트 응답 대기(요청~응답 헤더) 합계와 횟수. 본문 수신 시간은 '나머지'에 들어감.
+WORKER_STARTED = time.time()
+TIMING = dict(requests=0, wait=0.0, crawl_at=None)
+TIMING_LOCK = threading.Lock()
 def emit(kind, **data):
     line = PREFIX + json.dumps(dict(kind=kind, sent_at=time.time(), **data), ensure_ascii=False, default=str) + '\n'  # sent_at: 허브 수신 지연 측정
     # Parallel image requests also emit stage events through the network hook.
@@ -35,7 +39,13 @@ old_open = urllib.request.OpenerDirector.open
 def network(self, fullurl, data=None, timeout=30):
     checkpoint()
     emit('stage', message='사이트 응답 확인 중')
-    return old_open(self, fullurl, data, timeout)
+    began = time.time()
+    try:
+        return old_open(self, fullurl, data, timeout)
+    finally:
+        with TIMING_LOCK:
+            TIMING['requests'] += 1
+            TIMING['wait'] += time.time() - began
 urllib.request.OpenerDirector.open = network
 old_append = Worksheet.append
 def append(self, values):
@@ -61,16 +71,25 @@ def filtered_input(filename,*args,**kwargs):
     finally:source.close()
 openpyxl.load_workbook=filtered_input
 sys.path.insert(0, str(Path(script).parent))
-if (options.get('interface')=='portal_v1' or options.get('level')==2):
-    from crawler_sdk import CrawlContext
-    module=runpy.run_path(script,run_name='portal_crawler')
-    if module.get('PORTAL_API_VERSION') not in (1,2) or not callable(module.get('crawl')):
-        raise ValueError('새 크롤러는 PORTAL_API_VERSION=1와 crawl(ctx)가 필요합니다.')
-    context=CrawlContext(input_file,output_file,options['index'],options['selected'],options['headers'],checkpoint,emit,
-        dict(zip(options['input_headers'],options['input_row'])) if 'input_row' in options else None,mapping_mode=options.get('mapping_mode','automatic'),image_mode=options.get('image_mode','url'),asset_dir=options.get('asset_dir'))
-    context.configure_collection(script)
-    module['crawl'](context)
-    context.finish()
-else:
-    sys.argv = [script, input_file, '-o', output_file]
-    runpy.run_path(script, run_name='__main__')
+def report_timing():
+    with TIMING_LOCK:
+        emit('timing', worker_started=WORKER_STARTED, crawl_at=TIMING['crawl_at'], ended_at=time.time(),
+             requests=TIMING['requests'], wait=round(TIMING['wait'], 2))
+try:
+  if (options.get('interface')=='portal_v1' or options.get('level')==2):
+      from crawler_sdk import CrawlContext
+      module=runpy.run_path(script,run_name='portal_crawler')
+      if module.get('PORTAL_API_VERSION') not in (1,2) or not callable(module.get('crawl')):
+          raise ValueError('새 크롤러는 PORTAL_API_VERSION=1와 crawl(ctx)가 필요합니다.')
+      context=CrawlContext(input_file,output_file,options['index'],options['selected'],options['headers'],checkpoint,emit,
+          dict(zip(options['input_headers'],options['input_row'])) if 'input_row' in options else None,mapping_mode=options.get('mapping_mode','automatic'),image_mode=options.get('image_mode','url'),asset_dir=options.get('asset_dir'))
+      context.configure_collection(script)
+      TIMING['crawl_at']=time.time()
+      module['crawl'](context)
+      context.finish()
+  else:
+      sys.argv = [script, input_file, '-o', output_file]
+      TIMING['crawl_at']=time.time()
+      runpy.run_path(script, run_name='__main__')
+finally:
+  report_timing()
