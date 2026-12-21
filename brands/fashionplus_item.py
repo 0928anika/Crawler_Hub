@@ -3,7 +3,7 @@ import html,http.client,io,json,re,socket,time,hashlib,urllib.error,urllib.parse
 from bs4 import BeautifulSoup,NavigableString,Comment
 from PIL import Image,UnidentifiedImageError
 BASE='https://www.fashionplus.co.kr'
-REVISION='2026-12-07-fashionplus-item-9-notice'
+REVISION='2026-12-21-fashionplus-item-10-mpo'
 MAX_BYTES=10_000_000
 class CollectionError(RuntimeError):pass
 class MissingResource(CollectionError):pass
@@ -318,6 +318,9 @@ def image_info(ctx,url,cache,detail=False):
         try:
             with Image.open(io.BytesIO(data)) as im:
                 fmt=im.format;width,height=im.size;im.verify()
+            # Phone photos (Samsung/KakaoTalk) are often MPO: a normal JPEG plus a
+            # second preview frame. Browsers and Coupang read the first frame.
+            if fmt=='MPO':fmt='JPEG'
         except (UnidentifiedImageError,OSError,ValueError,Image.DecompressionBombError) as exc:raise CollectionError('상품 이미지 해독 실패: '+url) from exc
         cache[key]=dict(data=data,width=width,height=height,format=fmt)
     if isinstance(cache[key],MissingResource):raise cache[key]
@@ -359,12 +362,20 @@ def detail_candidates(ctx,link,cache):
         context=urllib.parse.unquote(urllib.parse.urlsplit(url).path)+' '+str(node.get('alt') or '')+' '+str(node.get('title') or '')
         if re.search(r'(?:^|[/_\s-])(?:size|chart|measure|gosi|spec|guide)(?:[._\s-]|$)|사이즈|고시|실측|측정|관리방법',context,re.I):continue
         try:image=image_info(ctx,url,cache,True)
-        except MissingResource:continue
+        except MissingResource:
+            ctx.log('상세 사진 제외(원본 404): '+url,'WARNING');continue
         w,h=image['width'],image['height']
         # Keep individual portrait/product cuts, not long composite descriptions.
-        if min(w,h)<300 or max(w,h)/min(w,h)>2 or len(image['data'])>10000000 or image['format'] not in ('JPEG','PNG','WEBP'):continue
-        with Image.open(io.BytesIO(image['data'])) as im:
-            if getattr(im,'is_animated',False):continue
+        reason=''
+        if min(w,h)<300:reason='짧은 변 300px 미만 %dx%d'%(w,h)
+        elif max(w,h)/min(w,h)>2:reason='세로/가로 비율 2 초과 %dx%d'%(w,h)
+        elif len(image['data'])>10000000:reason='10MB 초과'
+        elif image['format'] not in ('JPEG','PNG','WEBP'):reason='형식 '+str(image['format'])
+        else:
+            with Image.open(io.BytesIO(image['data'])) as im:
+                if im.format!='MPO' and getattr(im,'is_animated',False):reason='움직이는 이미지'
+        if reason:
+            ctx.log('상세 사진 제외(%s): %s'%(reason,url),'INFO');continue
         photos.append(url)
     return photos
 

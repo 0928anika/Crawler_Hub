@@ -32,6 +32,25 @@ class FashionplusItemTests(unittest.TestCase):
   import importlib.util
   spec=importlib.util.spec_from_file_location('fp_crop_cat',ROOT/'brands'/'fashionplus_item_crop.py');crop=importlib.util.module_from_spec(spec);spec.loader.exec_module(crop)
   self.assertEqual(crop.read_category(c.BeautifulSoup("<script>fullCategory: '여성>잡화'</script>",'html.parser')),'여성 > 잡화')
+ def test_phone_mpo_detail_photo_is_kept(self):
+  # 2026-12-21 452980380: KakaoTalk_..._08.jpg는 삼성폰 MPO(JPEG 2프레임). 예전엔 '움직이는 이미지'로 몰래 제외됨
+  import io
+  from PIL import Image
+  def jpg(color,mpo=False):
+   b=io.BytesIO();im=Image.new('RGB',(1050,1400),color)
+   if mpo:im.save(b,'MPO',save_all=True,append_images=[Image.new('RGB',(320,240),color)])
+   else:im.save(b,'JPEG')
+   return b.getvalue()
+  gif=io.BytesIO();Image.new('RGB',(600,800),'red').save(gif,'GIF',save_all=True,append_images=[Image.new('RGB',(600,800),'blue')])
+  files={'https://shop-phinf.pstatic.net/a/KakaoTalk_07.jpg':jpg('gray'),'https://shop-phinf.pstatic.net/a/KakaoTalk_08.jpg':jpg('black',True),'https://img.test/move.gif':gif.getvalue()}
+  doc=c.BeautifulSoup('<div class="m_prodetail-desc"><div class="mm_pinchzoom-wrapper">'+''.join('<img src="data:image/gif;base64,R0lGOD" data-preload="{ \'_src\': \'%s\', \'_src2\': \'\', \'_isPass\': true }">'%u for u in files)+'</div></div>','html.parser')
+  self.assertEqual(Image.open(io.BytesIO(files['https://shop-phinf.pstatic.net/a/KakaoTalk_08.jpg'])).format,'MPO')
+  logs=[]
+  class L(C):
+   def log(self,*a):logs.append(a[0])
+  with patch.object(c,'soup_get',return_value=doc),patch.object(c,'fetch',side_effect=lambda ctx,u,limit=0:files[u]):photos=c.detail_candidates(L(),'link',{})
+  self.assertEqual(photos,list(files)[:2])
+  self.assertTrue(any('상세 사진 제외' in m and 'move.gif' in m for m in logs),logs)
  def test_wrong_canonical_is_not_adopted(self):
   doc=c.BeautifulSoup('<meta property="og:url" content="https://www.fashionplus.co.kr/goods/detail/2"><div class="m__product-info"><p class="text_product">상품</p></div><script type="application/ld+json">{"@type":"Product","sku":"seller_MODEL","mpn":432217746}</script>','html.parser')
   with self.assertRaises(c.CollectionError):c.product_info(doc,'1')
