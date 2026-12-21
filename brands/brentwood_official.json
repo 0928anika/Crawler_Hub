@@ -113,6 +113,12 @@
       "status": "conditional",
       "reason": "공식 variantOptions의 size 전체(품절 포함)."
     },
+    "barcode": {
+      "label": "바코드",
+      "supported": false,
+      "status": "unsupported",
+      "reason": "독립 결과 컬럼 없음"
+    },
     "price": {
       "label": "판매가",
       "supported": true,
@@ -166,5 +172,5 @@
     "상세페이지 HTML": "detail_page",
     "원본 상품명": null
   },
-  "code_hash": "95c266c434b5e239f3b9675c391523cefe207b8a495bdad0d9ac01d6805aefb6"
+  "code_hash": "7d800f55c24870dbbe355134fbdd9315744aa6645dcbde21797a1b226cc076e1"
 }

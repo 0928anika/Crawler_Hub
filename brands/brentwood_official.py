@@ -1,12 +1,14 @@
 PORTAL_API_VERSION = 1
 """브렌우드 (코오롱몰) — 자동 색상 매핑 크롤러
+2026-12-21 실사이트(BRVAW26411 BRX/GYD) 데이터로 fixture 검증(tests/test_brentwood_official.py).
 
 검증 범위: 사용자 단독 크롤러(brentwood_crawler.py)에서 운영 확인된 URL·선택자·응답 키를 Crawler Hub SDK 규약으로 이식. 이 코드를 작성한 환경은 해당 사이트 접속이 차단되어 실사이트 실행은 미검증이며, SDK 계약·선택 항목 생략·표 재구성은 오프라인 fixture 테스트(tests/test_oberon_brands.py)로만 확인함.
 """
-REVISION = '2026-11-12-oberon-1'
+REVISION = '2026-12-21-brentwood-live-1'
 
 # ───────────────────────── 공통 도우미 (브랜드 파일마다 동일하게 포함) ─────────────────────────
 import hashlib
+from concurrent.futures import ThreadPoolExecutor
 import html
 import io
 import json
@@ -184,6 +186,9 @@ def joined(values):
 def inspect(ctx, url, cache, max_bytes=None):
     """공개 GET(쿠키·Referer 없음) + 실제 바이트 해독. 결과는 URL별 캐시."""
     key = (url, max_bytes or POLICY['max_bytes'])
+    smaller = cache.get((url, POLICY['max_bytes']))
+    if key not in cache and smaller and smaller['status'] == 'accessible':
+        cache[key] = smaller  # 같은 파일을 상세용으로 다시 받지 않는다(이미 받은 바이트가 더 작은 한도 안)
     if key not in cache:
         ctx.checkpoint()
         result = check_public_image(url, timeout=12, max_bytes=max_bytes or POLICY['max_bytes'], retries=1, checkpoint=ctx.checkpoint)
@@ -197,6 +202,18 @@ def inspect(ctx, url, cache, max_bytes=None):
         cache[key] = result
         ctx.checkpoint()
     return cache[key]
+
+
+IMAGE_WORKERS = 4
+
+
+def prefetch(ctx, urls, cache):
+    """검사할 사진을 4장씩 동시에 받아 inspect 캐시에 넣는다. 검사 규칙·순서는 그대로."""
+    todo = [u for u in dict.fromkeys(urls) if u and (u, POLICY['max_bytes']) not in cache]
+    if len(todo) < 2:
+        return
+    with ThreadPoolExecutor(max_workers=IMAGE_WORKERS) as pool:
+        list(pool.map(lambda u: inspect(ctx, u, cache), todo))
 
 
 def shot_problem(result, url, context=''):
@@ -369,6 +386,8 @@ def finish_failures(ctx, failures, emitted, raw):
 SITE = 'https://www.kolonmall.com'
 HOSTS = ('www.kolonmall.com', 'kolonmall.com')
 BRAND_CODE = 'BRENTWOOD'
+# 2026-12-21 실측: 상품·검색 페이지 4.6~5.1MB(추천 상품 데이터 포함) → 여유 있게 20MB
+PAGE_LIMIT = 20000000
 ALIASES = ['브렌우드', 'BRENTWOOD']
 APOLLO = re.compile(r'ApolloSSRDataTransport"\)\] \?\?= \[\]\)\.push\((.*?)\)</script>', re.S)
 
@@ -393,7 +412,7 @@ def mine(code, base):
 
 
 def search(ctx, base):
-    text, _ = get_html(ctx, SITE + '/Brands/' + BRAND_CODE + '/Search?' + urlencode({'keyword': base}), HOSTS)
+    text, _ = get_html(ctx, SITE + '/Brands/' + BRAND_CODE + '/Search?' + urlencode({'keyword': base}), HOSTS, limit=PAGE_LIMIT)
     codes = []
     for data in apollo(text):
         products = data.get('products') if isinstance(data.get('products'), dict) else {}
@@ -410,7 +429,7 @@ def search(ctx, base):
 
 def detail_page(ctx, code):
     url = SITE + '/Brands/' + BRAND_CODE + '/Product/' + code
-    text, final = get_html(ctx, url, HOSTS)
+    text, final = get_html(ctx, url, HOSTS, limit=PAGE_LIMIT)
     data = next((d for d in apollo(text) if isinstance(d.get('productDetail'), dict)
                  and str(((d['productDetail'].get('product') or {}).get('code') or '')).upper() == code), None)
     if not data:
@@ -426,19 +445,36 @@ def detail_page(ctx, code):
     return final, data, crumbs
 
 
+def size_label(value):
+    """코오롱몰 단일 사이즈 코드 XXX = FREE(2026-12-21 머플러 BEAJW26731BED)."""
+    text = str(value or '').strip()
+    return 'FREE' if text.upper() == 'XXX' else text
+
+
+def fabric_text(value):
+    """코오롱몰 소재 문구가 두 번 이어 붙은 경우(2026-12-21 BRVAW26411) 한 번만."""
+    text = str(value or '').strip()
+    half = len(text) // 2
+    if text and len(text) % 2 == 0 and text[:half] == text[half:]:
+        return text[:half].strip()
+    return text
+
+
 def size_block(product):
     specs = product.get('sizeSpecs') or []
     sizes = []
     for group in specs:
         for spec in group.get('sizeSpecs') or []:
-            size = str(spec.get('legacySize') or spec.get('sizeCd') or '')
+            size = size_label(spec.get('legacySize') or spec.get('sizeCd') or '')
             if size and size not in sizes:
                 sizes.append(size)
     rows = []
     if specs and sizes:
         rows.append(['사이즈'] + sizes)
         for group in sorted(specs, key=lambda g: g.get('sortSeq') or 0):
-            values = {str(s.get('legacySize') or s.get('sizeCd')): s.get('sizeSpecVal') or '-' for s in group.get('sizeSpecs') or []}
+            values = {size_label(s.get('legacySize') or s.get('sizeCd')): s.get('sizeSpecVal') or '-' for s in group.get('sizeSpecs') or []}
+            if all(str(values.get(s, '-')).strip() in ('', '-', '0', '0.0') for s in sizes):
+                continue  # 예: 베스트의 허리둘레 0,0,0,0 — 측정값이 없는 항목
             rows.append([group.get('useRegnNm') or ''] + [values.get(s, '-') for s in sizes])
     figure = (product.get('productDiagram') or {}).get('imageUrl') if product.get('diagramUseYn') else ''
     figure = absolute(SITE, figure) if figure else ''
@@ -481,7 +517,7 @@ def crawl(ctx):
                     sizes = []
                     for variant in product.get('variantOptions') or []:
                         size = next((q.get('value') for q in variant.get('variantOptionQualifiers') or [] if q.get('qualifier') == 'size'), '') or variant.get('legacySize') or ''
-                        sizes.append(size)
+                        sizes.append(size_label(size))
                     record['size'] = joined(sizes)
                 price = product.get('price') or {}
                 if ctx.enabled('price'):
@@ -496,6 +532,8 @@ def crawl(ctx):
                 groups = [[absolute(SITE, (image.get(k) or {}).get('url')) for k in ('imageLZ', 'imageLM', 'imageLS') if (image.get(k) or {}).get('url')]
                           for image in product.get('images') or []]
                 need = ctx.enabled('main_image') or ctx.enabled('additional_images')
+                if need or ctx.enabled('detail_page'):
+                    prefetch(ctx, [g[0] for g in groups if g], cache)
                 photos = [u for u in (first_open(ctx, g, cache) for g in groups if g) if u] if need or ctx.enabled('detail_page') else []
                 if need:
                     accepted = screen_shots(ctx, photos, cache)
@@ -505,7 +543,7 @@ def crawl(ctx):
                     desc = soup(product.get('description') or '')
                     body = [absolute(final, img_src(i)) for i in desc.select('img')]
                     body = [u for u in body if u and not re.search(r'/Comm_Img/|banner|logo|icon', u, re.I)]
-                    notice = notice_table([('소재', product.get('fabric')), ('색상', color_name), ('제조국', product.get('originCountry')),
+                    notice = notice_table([('소재', fabric_text(product.get('fabric'))), ('색상', color_name), ('제조국', product.get('originCountry')),
                                            ('제조년월', product.get('produceYearMonth')), ('제조자', product.get('manufacturerName'))])
                     record['detail_page'] = build_detail(ctx, detail_images(ctx, body or photos, cache), notice, size_section(size_block(product)))
                 key = color['color_code'] or color['color_name']
