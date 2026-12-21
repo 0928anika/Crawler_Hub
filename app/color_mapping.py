@@ -70,6 +70,7 @@ def source_groups(job):
         if not raw:continue
         code=str(item['code']).strip().upper()
         gid=key(code);group=groups.setdefault(gid,dict(id=gid,code=code,name=item['name'],colors=[],images=[]))
+        if job.brand.get('id')=='local_image_folder':group['folder_import']=True
         for color in raw['colors']:
             if manual_detail(job) and reserved_detail(color):continue
             match=next((c for c in group['colors'] if same_color(c,color)),None)
@@ -92,6 +93,7 @@ def source_groups(job):
                 suggested=next((c for c in raw['colors'] if c['id']==raw.get('preassigned_color_id')),None)
                 match=next((c for c in group['colors'] if suggested and same_color(c,suggested)),None)
                 image.update(url=local_images.preview_url(job,raw['asset_path']),asset_path=raw['asset_path'],preassigned_color_id=match['id'] if match else None,mapping_evidence=raw.get('mapping_evidence',''))
+                if group.get('folder_import'):image['source_index']=raw.get('source_index')
                 if raw.get('detail_asset_path'):image['detail_asset_path']=raw['detail_asset_path']
             group['images'].append(image)
         elif raw.get('preassigned_color_id') and raw.get('review_required'):
@@ -482,6 +484,9 @@ def detail_preview(job,group_id):
     if group is None:raise ValueError('매핑할 품번을 찾을 수 없습니다.')
     code=group['code']
     items=[item for item in successful_items(job) if str(item.get('code','')).strip().upper()==code]
+    if group.get('folder_import'):
+        markup=''.join('<img alt="폴더 사진" src="'+html.escape(i['url'],quote=True)+'">' for i in group['images'])
+        return dict(code=code,name=group['name'],html=markup,notice='색상 확인용 폴더 사진입니다. 결과에는 색상별로 선택한 사진만 들어갑니다.',product_url='')
     link=first_product_link(job,code,items)
     markup=''
     if 'detail_page' not in job.selected:
@@ -504,6 +509,7 @@ def detail_preview(job,group_id):
 
 
 def result_headers(job):
+    if job.brand.get('id')=='local_image_folder':return list(job.brand['output_headers'])
     headers=list(job.brand.get('output_headers',[]))
     for item in job.items:
         for header in item['raw']:
@@ -540,7 +546,7 @@ def final_items(job,view,*,on_group=None):
         if on_group:on_group(index,group['code'])
         group_items=grouped.get(group['code'],[])
         first_link=first_product_link(job,group['code'],group_items)
-        detail=local_images.detail_entry(job,group['code']) if local_images.enabled(job) else None
+        detail=local_images.detail_entry(job,group['code']) if local_images.enabled(job) and not view.get('photo_review_confirmed') else None
         compact,overflow=('',False) if view.get('photo_review_confirmed') or automatic_photo_review.enabled(job) or job.brand.get('mapping_detail_mode')=='selected_images_with_tail' else (detail['filename'],False) if detail else excel_detail(selected_detail(job,group) if manual_detail(job) else shared_detail(job,group,group_items)) if 'detail_page' in job.selected else ('',False)
         if overflow:raise ValueError(group['code']+': 공통 상세 HTML이 셀 한도를 초과합니다.')
         for color in group['colors']:
@@ -578,6 +584,7 @@ def final_items(job,view,*,on_group=None):
                     value=by_id[image['item_id']]['raw'].get(header)
                     if value is not None and value!='' and value not in values:values.append(value)
                 record[header]=values[0] if len(values)==1 else '\n'.join(str(v) for v in values) if values else None
+            if color.get('uncoded'):record.update(색상='',색상명='',색상코드='')
             entries=local_plan[(group['id'],color['id'])] if local_plan is not None else None
             urls=[e['filename'] for e in entries] if entries is not None else [i['url'] for i in images]
             include_first = 'main_image' not in job.selected and (entries is not None or job.brand.get('additional_only_from_first'))
@@ -597,6 +604,7 @@ def final_items(job,view,*,on_group=None):
                 elif field=='size' and 'size' in job.selected and 'size' in color:value=color['size']
                 values.append(value)
             item=preview(headers,values,job.selected,allow_empty_product_name=bool(getattr(job,'brand',{}).get('allow_empty_product_name',False)),prepared_detail=(compact,overflow))
+            if group.get('folder_import'):item['missing']=[]  # Local photos require neither a store link nor a color.
             if entries is not None:
                 folder=state.get('file_export',{}).get('folder') if state.get('finalized') else None
                 role_layout=folder and state.get('file_export',{}).get('layout')=='roles-v1'
@@ -605,8 +613,13 @@ def final_items(job,view,*,on_group=None):
                 local_images.decorate(job,item,urls[0] if 'main_image' in job.selected else '',extras if 'additional_images' in job.selected else [],paths,extra_paths)
             if detail:
                 exported=state.get('file_export',{}).get('folder') if state.get('finalized') else None
-                relative=exported+'/상세이미지/'+detail['filename'] if exported else detail['asset_path']
-                local_images.decorate_detail(job,item,relative,detail['filename'])
+                markup=[]
+                for part in detail.get('parts',[detail]):
+                    relative=exported+'/상세이미지/'+part['filename'] if exported else part['asset_path']
+                    local_images.decorate_detail(job,item,relative,part['filename'])
+                    markup.append(item['html'])
+                item['html']=''.join(markup)
+                item['detail_image_file']=detail['filename']
             item.update(id=str(len(result)),index=len(result),task_id=base.get('task_id'),raw=dict(zip(headers,values)))
             result.append(item)
     if automatic_photo_review.enabled(job):return photo_exclusion.limit_items(job,automatic_photo_review.project_rows(job,result,headers))

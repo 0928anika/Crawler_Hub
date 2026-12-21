@@ -20,6 +20,7 @@ import color_mapping
 import photo_exclusion
 import photo_thumbnails
 import local_images
+import folder_import
 import zipfile
 import uuid
 from local_paths import open_local_path
@@ -221,13 +222,24 @@ class Handler(BaseHTTPRequestHandler):
             _,_,n,slot=path.split('/');color=['#253448','#e5d9c7','#8fa8d0'][int(n)%3]
             svg=f'<svg xmlns="http://www.w3.org/2000/svg" width="600" height="660"><rect width="600" height="660" fill="#f3f5f8"/><path d="M195 140L110 220 160 290 200 260 200 500 400 500 400 260 440 290 490 220 405 140 350 120Q300 190 250 120Z" fill="{color}"/><text x="300" y="570" text-anchor="middle" font-family="Arial" fill="#64748b" font-size="20">Crawler Hub / SAMPLE {slot}</text></svg>'
             return self.send(svg.encode(),'image/svg+xml')
-        if path in ('/app.js','/am-mapping.js','/mapping-filters.js','/style.css','/image-groups.css','/photo-review.js','/photo-review.css'):
+        if path in ('/folder-import.js','/folder-import.css','/app.js','/am-mapping.js','/mapping-filters.js','/style.css','/image-groups.css','/photo-review.js','/photo-review.css'):
             return self.send((ROOT/'static'/path[1:]).read_bytes(),'text/javascript; charset=utf-8' if path.endswith('js') else 'text/css; charset=utf-8')
         return self.send({'error':'찾을 수 없습니다'},status=404)
     def do_POST(self):
         if not self.authorized() or self.headers.get('X-Portal-Token')!=TOKEN:return self.send({'error':'접근 불가'},status=403)
         try:
             length=int(self.headers.get('Content-Length','0'))
+            if self.path=='/api/folder-import':
+                if length<=0:raise ValueError('선택한 사진이 없습니다.')
+                with LOCK:check_start(folder_import.RESOURCES)
+                job=folder_import.receive(HOME,self.rfile,length)
+                with LOCK:
+                    JOBS[job.id]=job
+                    try:check_start(folder_import.RESOURCES,exclude_id=job.id)
+                    except ValueError:
+                        job.state='interrupted';job.checkpoint();raise
+                    launch_job(job)
+                return self.send({'id':job.id})
             if not 0<length<=16*1024*1024:raise ValueError('올바른 크기의 입력을 보내주세요.')
             data=json.loads(self.rfile.read(length))
             if self.path in ('/api/validate','/api/jobs'):data['demo']=False
@@ -270,7 +282,7 @@ class Handler(BaseHTTPRequestHandler):
             if action=='photo-review':return self.send(photo_exclusion.save(job,data))
             if action in ('continue','retry-failed'):
                 with LOCK:
-                    current=get_brand(job.brand['id'])
+                    current=job.brand if job.brand['id']==folder_import.ID else get_brand(job.brand['id'])
                     check_start(current['execution_resources'],exclude_id=job.id)
                     job.prepare_rerun(action,brand=current)
                     launch_job(job)

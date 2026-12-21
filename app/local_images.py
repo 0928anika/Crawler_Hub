@@ -154,6 +154,11 @@ def ordered_images(group,color_id):
     return sorted(chosen,key=lambda image:rank.get(image['id'],len(rank)))
 
 
+def image_base(group,color):
+    if color.get('uncoded'):return token(group['code'])
+    return token(group['code'])+'_'+token(color['color_code'] or color['color_name'])
+
+
 def plan(view,selected=None,additional_count=9):
     result={};used={}
     selected=['main_image','additional_images'] if selected is None else selected
@@ -162,16 +167,18 @@ def plan(view,selected=None,additional_count=9):
         for color in group['colors']:
             images=[];seen=set()
             for image in ordered_images(group,color['id']):
-                digest=Path(image['asset_path']).stem
+                digest=image['asset_path'] if group.get('folder_import') else Path(image['asset_path']).stem
                 if digest in seen:continue
                 seen.add(digest);images.append(image)
             images=images[:limit]
-            base=token(group['code'])+'_'+token(color['color_code'] or color['color_name'])
+            if group.get('folder_import') and images:images.extend([images[-1]]*(limit-len(images)))
+            base=image_base(group,color)
             entries=[]
             for n,image in enumerate(images,1):
                 name=base+('' if n==1 else '_'+str(n).zfill(2))+'.jpg'
-                if name.casefold() in used:raise ValueError('이미지 파일명 충돌: '+name+' · 품번/색상코드를 구분해주세요.')
-                used[name.casefold()]=True
+                key=(n==1,name.casefold()) if group.get('folder_import') else name.casefold()
+                if key in used:raise ValueError('이미지 파일명 충돌: '+name+' · 품번/색상코드를 구분해주세요.')
+                used[key]=True
                 entries.append(dict(filename=name,asset_path=image['asset_path'],image_id=image['id']))
             result[(group['id'],color['id'])]=entries
     return result
@@ -190,11 +197,12 @@ def prepare_export(job,view,revision):
         if view.get('photo_review_confirmed'):
             from photo_exclusion import local_detail_entry
             from color_mapping import successful_items
-            items=[item for item in successful_items(job) if str(item.get('code','')).strip().upper()==group['code']]
+            items=[] if group.get('folder_import') else [item for item in successful_items(job) if str(item.get('code','')).strip().upper()==group['code']]
             entries=[local_detail_entry(job,group,color,ordered_images(group,color['id']),items) for color in group['colors'] if ordered_images(group,color['id'])]
         else:entries=[detail_entry(job,group['code'])]
-        for entry in entries:
-            if entry:
+        for detail in entries:
+            if not detail:continue
+            for entry in detail.get('parts',[detail]):
                 name='상세이미지/'+entry['filename']
                 if name in roles:raise ValueError('상세이미지 파일명 충돌: '+entry['filename'])
                 roles[name]=dict(entry,detail=True)
@@ -203,10 +211,14 @@ def prepare_export(job,view,revision):
     try:
         for role in ('대표이미지','추가이미지'):fs_path(staging/role).mkdir()
         if any(name.startswith('상세이미지/') for name in roles):fs_path(staging/'상세이미지').mkdir()
+        validated=set()
         for relative,entry in roles.items():
             source=asset_path(job,entry['asset_path'])
             if not fs_path(source).is_file():raise ValueError('저장한 원본 이미지가 없습니다: '+source.name)
-            validate_saved(source,detail=entry.get('detail',False))
+            check=(source,entry.get('detail',False))
+            if check not in validated:
+                validate_saved(source,detail=check[1])
+                validated.add(check)
             shutil.copy2(fs_path(source),fs_path(staging/relative))
         fs_path(staging).rename(fs_path(folder))
     except Exception:

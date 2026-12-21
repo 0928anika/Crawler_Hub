@@ -240,5 +240,8 @@ def rebuild_detail(job,group,color,images,items,*,lookups=None):
 
 
 def local_detail_entry(job,group,color,images,items):
+    if group.get('folder_import'):
+        import folder_import
+        return folder_import.composite(job,group,color,images)
     import detail_information
     return detail_information.local_composite(job,group,color,images,rebuild_detail(job,group,color,images,items))

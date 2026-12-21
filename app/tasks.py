@@ -20,6 +20,7 @@ from storage import HOME, VERSION, atomic_json
 from detail_store import excel_detail
 import color_mapping
 import local_images
+import folder_import
 
 ACTIVE=('running','pausing','paused','stopping','saving')
 # Target codes that may still be changed while a job runs, is paused or has ended.
@@ -48,6 +49,10 @@ class Job:
         self.crawler_hash=hashlib.sha256(path.read_bytes()).hexdigest() if path.is_file() else ''
         self.engine_root=None;self.engine_script=None;self.engine_manifest={}
         self.write_input()
+        if brand['id']==folder_import.ID:
+            self.log('선택한 폴더의 사진을 품번과 색상별로 정리합니다.')
+            self.checkpoint()
+            return
         if not demo:self.freeze_engine()
         self.log('샘플 실행 · 실제 사이트에 접속하지 않습니다.' if demo else ('Level 1 · 선택 항목을 실제 수집에 적용합니다.' if brand.get('interface')=='portal_v1' else '기존 샘플 CLI · 새 Level 1 코드로 교체할 수 있습니다.'))
         self.checkpoint()
@@ -62,10 +67,11 @@ class Job:
             success=sum(x['status']=='SUCCESS' for x in self.queue)
             waiting=sum(x['status']=='WAITING' for x in self.queue)
             skipped=sum(x['status']=='SKIPPED' for x in self.queue)
-            mapping=color_mapping.snapshot(self) if color_mapping.uses_mapping_results(self) else None
+            folder=self.brand['id']==folder_import.ID
+            mapping=color_mapping.snapshot(self) if color_mapping.uses_mapping_results(self) and not (folder and self.state in ACTIVE) else None
             mapped_count=len(color_mapping.visible_items(self)) if mapping and mapping['finalized'] else len(self.items)
             return dict(id=self.id,name=self.name,brand=brand_label(self.brand),brand_name=self.brand['name'],crawl_source=self.brand.get('crawl_source',''),brand_id=self.brand['id'],state=self.state,
-                total=len(self.rows)-skipped,skipped=skipped,done=self.done,failed=self.failed,success=success,waiting=waiting,editable_targets=bool(self.headers) and self.state not in ('stopping','saving'),
+                total=len(self.rows)-skipped,skipped=skipped,done=self.done,failed=self.failed,success=success,waiting=waiting,editable_targets=not folder and bool(self.headers) and self.state not in ('stopping','saving'),
                 current=self.current,stage=self.stage,directory=str(self.dir),demo=self.demo,selected=self.selected,
                 created_at=self.created_at,elapsed=round(elapsed,1),average=round(elapsed/self.done,1) if self.done else None,
                 eta=round(elapsed/self.done*waiting) if self.done>=3 and self.state in ACTIVE else None,
@@ -160,7 +166,7 @@ class Job:
         keys=('brand','crawler_hash','engine_root','engine_script','engine_manifest','queue','state','started','ended','save_error','current_task','done','failed','revision')
         previous={key:copy.deepcopy(getattr(self,key)) for key in keys};stopped=self.stop.is_set();control=self.control.read_text('utf-8') if self.control.is_file() else 'run'
         try:
-            if not self.demo:
+            if not self.demo and self.brand['id']!=folder_import.ID:
                 current=copy.deepcopy(brand) if brand is not None else get_brand(self.brand['id'])
                 if current.get('id')!=self.brand['id']:raise ValueError('기존 작업과 재실행 크롤러 ID가 다릅니다.')
                 if current.get('available') is False:raise ValueError('최신 크롤러 등록 또는 코드 파일이 올바르지 않습니다. 업데이트 완료 후 다시 시도하세요.')
@@ -177,7 +183,7 @@ class Job:
             try:self.control.write_text(control,encoding='utf-8')
             except OSError:pass
             raise
-        if not self.demo:
+        if not self.demo and self.brand['id']!=folder_import.ID:
             self.log('최신 크롤러 코드로 재실행 준비 완료 · '+self.brand['id']+' · '+self.crawler_hash[:12]+' · 기존 성공 결과 유지')
         self.log(('실패 품번 재실행' if mode=='retry-failed' else '남은 품번 이어하기')+f' · {len(targets)}개 · 완료 품번은 제외')
     def target_rows(self):
@@ -187,6 +193,7 @@ class Job:
     def edit_targets(self,data):
         """Change the codes still to be crawled: edit, exclude, restore and add rows.
         The running row and finished rows are never touched; their results stay as they are."""
+        if self.brand['id']==folder_import.ID:raise ValueError('폴더에서 불러온 품번은 새로 불러와 변경하세요.')
         if not self.headers:raise ValueError('이전 버전 작업이라 대상 품번을 수정할 수 없습니다. 새 작업을 만드세요.')
         if self.state in ('stopping','saving'):raise ValueError('중지·저장 중에는 수정할 수 없습니다. 잠시 후 다시 시도하세요.')
         guide=self.brand.get('guide') or {}
@@ -310,6 +317,7 @@ class Job:
                         manual_state=('완료' if color_mapping.snapshot(self)['finalized'] else '대기') if manual else None
                         for q in self.queue:
                             notices=[('매핑 결과 제외 · 수집 실패/미완료' if q['status']!='SUCCESS' else '수동 색상 매핑 '+manual_state)] if manual else list(dict.fromkeys(message for item in self.items if item.get('task_id')==q['id'] for message in review_result(item,self.selected)[1]))
+                            if self.brand['id']==folder_import.ID:notices=list(q.get('warnings',[]))
                             ws.append([q.get('source_row'),safe_cell(q['code']),q['status'],q.get('duration'),safe_cell(' / '.join(filter(None,[q.get('error','')]+notices)))])
                     if len(book.sheetnames)==1 and book.sheetnames[0]=='작업처리로그':book.create_sheet('결과',0).append(output_headers(self.brand.get('output_headers',[]),self.selected))
                     for ws in book.worksheets:
@@ -388,7 +396,7 @@ class Job:
             elif event['kind']=='resumed':self.state='running'
             elif event['kind']=='stage':self.stage=event['message']
         # Journal is durable for every row; Excel generation is batched.
-        if event['kind']=='row' and (len(self.items)-self.last_saved_rows>=25 or time.time()-self.last_export>=10):self.save()
+        if self.brand['id']!=folder_import.ID and event['kind']=='row' and (len(self.items)-self.last_saved_rows>=25 or time.time()-self.last_export>=10):self.save()
     def run(self):
         terminal_state='error'
         try:
@@ -409,6 +417,7 @@ class Job:
                 try:
                     code=0
                     if self.demo:self.run_demo(i,row)
+                    elif self.brand['id']==folder_import.ID:folder_import.run_group(self,i,self.current)
                     else:code=self.run_real(i,row)
                     if self.stop.is_set():q['status']='CANCELLED';q['error']='사용자가 중지했습니다.'
                     elif code or self.item_failures or not any(any(v not in ('',None) for k,v in item['raw'].items() if field_for(k) not in (None,'product_code') or k in ('SKU','GTIN')) for item in self.items[before:]):
@@ -434,6 +443,14 @@ class Job:
                 if q['status'] in ('WAITING','RUNNING'):q['status']='CANCELLED';q['error']='작업 종료로 처리되지 않았습니다.'
             self.state='saving'
             try:
+                if self.brand['id']==folder_import.ID and terminal_state=='completed':
+                    try:
+                        folder_import.export(self)
+                        self.stage='사진 정리 완료'
+                    except Exception as exc:
+                        terminal_state='error'
+                        self.stage='이미지 출력 실패 · '+str(exc)
+                        self.log(self.stage,'ERROR')
                 self.save()
                 self.state=terminal_state
                 self.checkpoint()
