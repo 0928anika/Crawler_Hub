@@ -62,6 +62,52 @@ class Tests(unittest.TestCase):
   with c.background_store_tab(ctx,browser) as target:self.assertIs(target,page)
   ctx.log.assert_called_once()
   page.bring_to_front.assert_not_called()
+ def test_custom_color_and_size_headings_preserve_combinations(self):
+  product={'options':[{'groupName':'신발 사이즈 (mm)'},{'groupName':'컬러 선택'}],
+           'optionCombinations':[{'optionName1':'240','optionName2':'블랙','price':0},
+                                 {'optionName1':'245','optionName2':'화이트','price':500},
+                                 {'optionName1':'250','optionName2':'블랙','price':0}]}
+  colors,deltas=c.option_palette(product)
+  self.assertEqual([(v['color_name'],v['size']) for v in colors],[('블랙','240,250'),('화이트','245')])
+  self.assertEqual(deltas,[0,500,0])
+  product['options'][1]['groupName']='포장 색상'
+  with self.assertRaisesRegex(ValueError,'복합 옵션'):c.option_palette(product)
+ def test_custom_standard_headings_keep_original_values(self):
+  product={'optionStandards':[{'optionGroupName':'색상 선택','optionName':'블랙'},
+                              {'optionGroupName':'사이즈 선택','optionName':'095'}]}
+  color=c.option_palette(product)[0][0]
+  self.assertEqual((color['color_name'],color['size']),('블랙','095'))
+ def test_seller_size_column_keeps_mapping_and_price(self):
+  product={'id':13825218134,'name':'아디다스 테스트화 TEST123','salePrice':83000,
+           'naverShoppingSearchInfo':{'modelName':'TEST123'},'productBasicInfo':{'색상(패션)':'블랙'},
+           'optionCombinations':[{'optionName1':s,'price':1000} for s in ('230','235','230')]}
+  for heading in ('선택','TEST123','블랙','사이즈 선택'):
+   product['options']=[{'groupName':heading}]
+   ctx=Mock(product_code=str(product['id']),snapshot_collected_at=None)
+   ctx.enabled.side_effect=lambda k:k in ('main_image','price','size')
+   with patch.object(c,'photo_candidates',return_value=['https://shop-phinf.pstatic.net/test.jpg']),patch.object(c,'prefetch_images'):
+    c.collect_one(ctx,ctx.product_code,(product,'',c.SITE+'/nc8425/products/'+ctx.product_code))
+   record,choices,_=ctx.emit_unmapped.call_args.args
+   self.assertEqual((record['price'],record['size']),(84000,'230,235'))
+   self.assertEqual([(v['color_name'],v['size']) for v in choices],[('블랙','230,235')])
+ def test_unverified_choices_are_not_sizes(self):
+  product={'options':[{'groupName':'선택'}],'productBasicInfo':{'색상':'블랙'}}
+  for values in [('230','포장'),('1','2'),('TEST123','TEST456')]:
+   with self.assertRaisesRegex(ValueError,'복합 옵션'):
+    c.option_palette(dict(product,optionCombinations=[{'optionName1':v} for v in values]))
+  with self.assertRaisesRegex(ValueError,'복합 옵션'):
+   c.option_palette(dict(product,optionCombinations=[{'optionName1':'230','optionName2':'포장'}]))
+ def test_repeated_model_column_must_match_the_same_item(self):
+  product={'name':'아디다스 스니커즈 TEST123','naverShoppingSearchInfo':{'modelName':'TEST123'},
+           'options':[{'groupName':'품번'},{'groupName':'색상'},{'groupName':'사이즈'}],
+           'optionCombinations':[{'optionName1':'TEST123','optionName2':'블랙','optionName3':s,'price':0} for s in ('230','235')]}
+  colors,deltas=c.option_palette(product)
+  self.assertEqual([(v['color_name'],v['size']) for v in colors],[('블랙','230,235')])
+  self.assertEqual(deltas,[0,0])
+  product['optionCombinations'][1]['optionName1']='TEST456'
+  with self.assertRaisesRegex(ValueError,'품번.*TEST456'):c.option_palette(product)
+  product['optionCombinations'][0]['optionName1']='TEST456'
+  with self.assertRaisesRegex(ValueError,'품번'):c.option_palette(product)
  def test_store_and_identifiers(self):
   self.assertEqual(c.store_slug('https://smartstore.naver.com/ncsongpa269/products/13885830324'),'ncsongpa269')
   for value in ['https://evil.com/shop','https://smartstore.naver.com.evil.com/shop','https://user@smartstore.naver.com/shop']:
@@ -137,6 +183,10 @@ class Tests(unittest.TestCase):
   self.assertEqual([result[k] for k in ('color_name','color_code','size','price','regular_price')],['베이지','033','FREE',47600,119000])
   self.assertIn('033(베이지)',result['detail_page'])
   self.assertEqual(c.option_palette(product)[0][0]['size'],'')
+  product['options']=[{'groupName':'색상 선택'}]
+  self.assertEqual(c.option_palette(product,src)[0],palette)
+  standard={'optionStandards':[{'optionGroupName':'색상 선택','optionName':'베이지'}]}
+  self.assertEqual(c.option_palette(standard,src)[0],palette)
  def test_single_color_standard_uses_only_supported_fields(self):
   product={'optionStandards':[{'optionGroupName':'네이비','optionName':'네이비'}]}
   src='<p>색상：029(네이비)<br>사이즈 : M</p>'

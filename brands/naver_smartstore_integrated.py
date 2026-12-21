@@ -546,18 +546,74 @@ def named_color_option(product,source):
     return [dict(color,size=size,size_scope=scope)],[row.get('price') for row in rows]
 
 
+def option_key(name):
+    return re.sub(r'[\s\u200b\ufeff]+','',str(name or '')).casefold()
+
+
+def option_kind(name):
+    """Match the whole heading so a label such as '포장 색상' stays separate."""
+    key=option_key(name)
+    if re.fullmatch(r'(?:색상|컬러|칼라|색깔|colou?r)(?:선택)?',key):return 'color'
+    if re.fullmatch(r'(?:신발|의류|운동화)?(?:사이즈|치수|size)(?:\(mm\)|mm)?(?:선택)?',key):return 'size'
+    return None
+
+
+def fixed_option_color(product):
+    color=notice_value(product,'색상')
+    if color and information_quality(color)==2:return color
+    basic=product.get('productBasicInfo') or {}
+    for field in ('색상','색상(패션)'):
+        value=basic.get(field)
+        if isinstance(value,str) and information_quality(value)==2 and not re.search(r'[,;，\n]',value):
+            return value.strip()
+    return ''
+
+
+def combination_positions(product,groups,rows,fixed):
+    positions={}
+    model=str((product.get('naverShoppingSearchInfo') or {}).get('modelName') or '').strip()
+    for pos,group in enumerate(groups,1):
+        kind=option_kind(group.get('groupName'))
+        if not kind:
+            heading=option_key(group.get('groupName'))
+            values={str(row.get('optionName'+str(pos)) or '').strip() for row in rows}
+            # A repeated model number isn't a choice between products.
+            if heading in ('품번','모델명','상품코드') and model and {v.casefold() for v in values}=={model.casefold()}:
+                continue
+            allowed=('선택','옵션','옵션선택',model,fixed,color_value(fixed)['color_name'])
+            if heading and heading in {option_key(v) for v in allowed}:
+                if all(re.fullmatch(r'(?:[1-3]\d[05](?:\s*mm)?|0?[6-9][05]|[2-5]?X{0,3}[SML]|FREE|ONE\s*SIZE)',v,re.I) for v in values):
+                    kind='size'
+                elif len(groups)>1 and fixed and {option_key(v) for v in values}=={option_key(fixed)}:
+                    kind='color'
+        if not kind or kind in positions:return None
+        positions[kind]=pos
+    return positions or None
+
+
+def option_diagnostic(groups,rows):
+    samples=[]
+    for pos,group in enumerate(groups,1):
+        values=dict.fromkeys(str(row.get('optionName'+str(pos)) or '?')[:36] for row in rows)
+        samples.append(str(group.get('groupName') or '?')+' ('+', '.join(list(values)[:3])+')')
+    return ' / '.join(samples)
+
+
 def option_palette(product,source=''):
     groups=product.get('options') or []
-    colorpos=next((i+1 for i,g in enumerate(groups) if str(g.get('groupName','')).strip().casefold() in ('색상','컬러','color','colour')),None)
-    sizepos=next((i+1 for i,g in enumerate(groups) if str(g.get('groupName','')).strip().casefold() in ('사이즈','size')),None)
     rows=product.get('optionCombinations') or [];colors={};deltas=[]
     if rows:
-        if any(i+1 not in (colorpos,sizepos) for i in range(len(groups))):
+        fixed=fixed_option_color(product)
+        if any(row.get('optionName'+str(pos)) for row in rows for pos in range(len(groups)+1,4)):
+            raise ValueError('색상/사이즈 외 복합 옵션: 옵션명과 선택값 개수 불일치')
+        positions=combination_positions(product,groups,rows,fixed)
+        if not positions or (len(groups)==1 and option_key(groups[0].get('groupName'))=='색상선택'):
             single=named_color_option(product,source)
             if single:return single
-            names=', '.join(str(g.get('groupName') or '?') for g in groups)
-            raise ValueError('색상/사이즈 외 복합 옵션: 구조 확인 필요 / '+names)
-        fixed=notice_value(product,'색상')
+        if not positions:
+            raise ValueError('색상/사이즈 외 복합 옵션: 구조 확인 필요 / '+option_diagnostic(groups,rows))
+        colorpos=positions.get('color')
+        sizepos=positions.get('size')
         for row in rows:
             label=str(row.get('optionName'+str(colorpos)) or '').strip() if colorpos else fixed
             if not label: raise ValueError('공식 색상 옵션/고시 색상 미확인')
@@ -567,20 +623,20 @@ def option_palette(product,source=''):
             deltas.append(row.get('price'))
     else:
         standards=product.get('optionStandards') or []
-        labels=list(dict.fromkeys(str(o.get('optionName') or '').strip() for o in standards if str(o.get('optionGroupName','')).strip().casefold() in ('색상','컬러','color','colour')))
-        sizes=list(dict.fromkeys(str(o.get('optionName') or '').strip() for o in standards if str(o.get('optionGroupName','')).strip().casefold() in ('사이즈','size')))
+        labels=list(dict.fromkeys(str(o.get('optionName') or '').strip() for o in standards if option_kind(o.get('optionGroupName'))=='color'))
+        sizes=list(dict.fromkeys(str(o.get('optionName') or '').strip() for o in standards if option_kind(o.get('optionGroupName'))=='size'))
         labels=[v for v in labels if v];sizes=[v for v in sizes if v]
         scope='색상별 옵션'
+        if not sizes and (not labels or all(option_key(o.get('optionGroupName'))=='색상선택' for o in standards)):
+            single=named_color_option(product,source)
+            if single:return single
         if not labels:
-            if not sizes:
-                single=named_color_option(product,source)
-                if single:return single
-            fixed=notice_value(product,'색상')
+            fixed=fixed_option_color(product) if sizes else notice_value(product,'색상')
             if not fixed:
                 if not groups and not standards:
                     return [dict(color_name='',color_code='',size='',size_scope='선택 옵션·고시 색상 없음: 색상과 사이즈 공백 보존')],[]
                 raise ValueError('공식 색상 옵션/고시 색상 미확인: 실제 색상 원문이 필요합니다.')
-            labels=[fixed];scope='상품고시 색상·치수 (선택 옵션 없음)'
+            labels=[fixed];scope='상품정보 단일 색상·사이즈 옵션' if sizes else '상품고시 색상·치수 (선택 옵션 없음)'
             if not sizes:
                 declared=notice_value(product,'치수')
                 if declared:sizes=[declared]
@@ -753,7 +809,7 @@ def parse_notice_markup(markup):
 
 def enrich_notice(ctx,page,product):
     if notice_value(product,'색상') and not ctx.enabled('detail_page'):return
-    has_color=any(str(o.get('optionGroupName','')).strip().casefold() in ('색상','컬러','color','colour') and str(o.get('optionName') or '').strip() for o in product.get('optionStandards') or [])
+    has_color=any(option_kind(o.get('optionGroupName'))=='color' and str(o.get('optionName') or '').strip() for o in product.get('optionStandards') or [])
     if not ctx.enabled('detail_page') and has_color:return
     ctx.checkpoint()
     product['productBasicInfo']=read_basic_information(page,product,ctx)
