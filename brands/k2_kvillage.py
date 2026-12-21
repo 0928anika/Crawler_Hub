@@ -6,8 +6,10 @@ PORTAL_API_VERSION = 1
 - 상세 = 상품컷 + 제품 설명 + 실측표 + 상품고시. 판매가 = 쿠폰 적용 전 판매가(sell-price), 정상가 = tag-price.
 - K2 추가(2026-12-21): 카테고리 .location이 비어 있으면 페이지 분류 데이터(groobee cateLNm>cateMNm>cateSNm) 사용,
   제품 설명(goodsSpeci)이 사이트 HTML 따옴표 오류로 잘리면 화면의 MD COMMENT(.product-sig) 원문 사용.
+- 2026-12-22 속도: 상품컷 원본이 장당 0.7~2.2MB(2색상 상품 35MB)라 회사망에서 품번당 1분 이상 걸림.
+  크기·형식 검사는 파일 앞부분(Range 64KB)의 JPEG 머리 정보로 하고, 안 되면 예전처럼 원본 전체를 받는다.
 """
-import hashlib,html,json,re
+import hashlib,html,io,json,re
 from concurrent.futures import ThreadPoolExecutor
 from http.cookiejar import CookieJar
 from urllib.parse import urljoin,urlsplit,urlunsplit,urlencode,quote
@@ -15,10 +17,11 @@ from urllib.request import Request,build_opener,HTTPCookieProcessor
 from urllib.error import HTTPError,URLError
 from bs4 import BeautifulSoup
 from crawler_rules import check_public_image
+from PIL import Image
 SITE='https://www.k-village.co.kr'
 HOSTS=('www.k-village.co.kr','k-village.co.kr')
 IMAGE_HOSTS=('contents.k-village.co.kr','contents.k-emall.com')
-REVISION='2026-12-21-k2-product-cuts-1'
+REVISION='2026-12-22-k2-header-check-1'
 class CrawlError(ValueError):pass
 
 
@@ -153,8 +156,39 @@ def cut_urls(doc,sku,detail=False):
     return output
 
 
+HEADER_BYTES=65536
+
+
+def header_probe(ctx,url):
+    """JPEG 앞부분만 받아 크기·형식·전체 용량 확인(공개 GET, 쿠키·Referer 없음).
+
+    Range를 지원하지 않거나(200), 머리 정보가 64KB 안에 없거나, JPEG가 아니면 None → 원본 전체 검사.
+    """
+    ctx.checkpoint()
+    request=Request(url,headers={'User-Agent':'CrawlerPortal/0.5 image-check','Accept':'image/*','Range':'bytes=0-'+str(HEADER_BYTES-1)})
+    try:
+        with build_opener().open(request,timeout=15) as response:
+            if response.status!=206 or urlsplit(response.geturl()).hostname not in IMAGE_HOSTS:return None
+            match=re.fullmatch(r'bytes 0-\d+/(\d+)',str(response.headers.get('Content-Range') or '').strip())
+            data=response.read(HEADER_BYTES+1)
+    except (HTTPError,URLError,OSError,TimeoutError,ValueError):return None
+    if not match or len(data)>HEADER_BYTES:return None
+    total=int(match[1])
+    try:
+        with Image.open(io.BytesIO(data)) as im:
+            if im.format!='JPEG':return None
+            width,height=im.size
+    except Exception:  # noqa: BLE001 - 잘린 머리/해독 실패는 원본 전체 검사로
+        return None
+    if not width or not height or total<len(data):return None
+    return dict(width=width,height=height,bytes=total,digest=hashlib.sha256(str(total).encode()+b':'+data).hexdigest(),checked='header')
+
+
 def image_info(ctx,url,cache,gallery=False):
     parsed=urlsplit(url);key=parsed.hostname+parsed.path.split('/k2dims/',1)[0]
+    if key not in cache:
+        probe=header_probe(ctx,url)
+        if probe:cache[key]=probe
     if key not in cache:
         ctx.checkpoint();result=check_public_image(url,timeout=15,retries=1,max_bytes=64*1024*1024,checkpoint=ctx.checkpoint)
         if result['status']!='accessible':raise CrawlError('공식 상품컷 조회 실패: '+url+' / '+', '.join(result.get('reasons',[])))

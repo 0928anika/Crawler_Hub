@@ -52,7 +52,10 @@ class K2Village(unittest.TestCase):
         def check(url, **kw):
             data = jpg(int(hashlib.md5(urlsplit(url).path.encode()).hexdigest()[:8], 16))
             return dict(status='accessible', data=data, reasons=[], format='JPEG', width=1500, height=2000, animated=False)
+        saved = (m.fetch, m.check_public_image, m.header_probe)
+        self.addCleanup(lambda: setattr(m, 'fetch', saved[0]) or setattr(m, 'check_public_image', saved[1]) or setattr(m, 'header_probe', saved[2]))
         m.fetch, m.check_public_image = fetch, check
+        m.header_probe = lambda ctx, url: None  # 아래 HeaderProbe 테스트에서 따로 검사
         events, error = [], None
         sel = selected or ['size', 'price', 'regular_price', 'category', 'main_image', 'additional_images', 'detail_page']
         with tempfile.TemporaryDirectory() as folder:
@@ -134,6 +137,62 @@ class K2Village(unittest.TestCase):
         self.assertIsNone(error)
         self.assertEqual(rows[0]['판매가'], 469000)
         self.assertFalse(any('/api/' in c[0] for c in calls))
+
+
+
+class HeaderProbe(unittest.TestCase):
+    """2026-12-22: 상품컷 크기 검사는 앞부분 64KB(Range)로. 실제 HTTP 서버로 확인."""
+    def serve(self, body, ranged=True):
+        import threading
+        from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+        sent = []
+
+        class H(BaseHTTPRequestHandler):
+            def do_GET(self):
+                rng = self.headers.get('Range')
+                if ranged and rng:
+                    end = int(rng.split('-')[1]); part = body[:end + 1]
+                    self.send_response(206); self.send_header('Content-Range', 'bytes 0-%d/%d' % (len(part) - 1, len(body)))
+                else:
+                    part = body; self.send_response(200)
+                self.send_header('Content-Length', str(len(part))); self.end_headers(); self.wfile.write(part); sent.append(len(part))
+
+            def log_message(self, *a):
+                pass
+        server = ThreadingHTTPServer(('127.0.0.1', 0), H)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.shutdown)
+        old = m.IMAGE_HOSTS; m.IMAGE_HOSTS = old + ('127.0.0.1',); self.addCleanup(setattr, m, 'IMAGE_HOSTS', old)
+        return 'http://127.0.0.1:%d/Prod/X_DF_01.JPG' % server.server_port, sent
+
+    class Ctx:
+        def checkpoint(self):
+            pass
+
+    def big_jpeg(self):
+        import random
+        rnd = random.Random(1); im = Image.new('RGB', (1500, 2000))
+        im.putdata([(rnd.randrange(256), rnd.randrange(256), rnd.randrange(256)) for _ in range(1500 * 2000)])
+        b = io.BytesIO(); im.save(b, 'JPEG', quality=95); return b.getvalue()
+
+    def test_reads_size_from_first_64kb_only(self):
+        body = self.big_jpeg(); self.assertGreater(len(body), 1000000)
+        url, sent = self.serve(body)
+        info = m.header_probe(self.Ctx(), url)
+        self.assertEqual((info['width'], info['height'], info['bytes']), (1500, 2000, len(body)))
+        self.assertEqual(sent, [m.HEADER_BYTES])
+        cache = {}
+        saved = m.check_public_image; self.addCleanup(setattr, m, 'check_public_image', saved)
+        m.check_public_image = lambda *a, **k: self.fail('원본 전체를 받으면 안 됨')
+        self.assertEqual(m.image_info(self.Ctx(), url, cache, gallery=True)['bytes'], len(body))
+
+    def test_falls_back_when_range_is_ignored_or_not_jpeg(self):
+        url, sent = self.serve(jpg(7), ranged=False)
+        self.assertIsNone(m.header_probe(self.Ctx(), url))
+        b = io.BytesIO(); Image.new('RGB', (900, 900)).save(b, 'PNG')
+        url, _ = self.serve(b.getvalue())
+        self.assertIsNone(m.header_probe(self.Ctx(), url))
+        self.assertIsNone(m.header_probe(self.Ctx(), 'http://127.0.0.1:9/nothing.JPG'))
 
 
 if __name__ == '__main__':
