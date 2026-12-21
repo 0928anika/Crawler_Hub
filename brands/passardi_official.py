@@ -3,7 +3,7 @@ PORTAL_API_VERSION = 1
 자체상품코드 1개 = 색상별 상품 페이지 여러 개(예: P26WSL553M → BLACK 페이지, BEIGE 페이지).
 색상 페이지마다 그 색의 사진만 있으므로 색상별 자동 매핑. 한 페이지에 색상이 여러 개면 그 페이지 사진만 수동 매핑.
 """
-REVISION = '2026-12-17-passardi-official-2-sizechart'
+REVISION = '2026-12-21-passardi-side-material'
 
 
 # ───────────────────────── 공통 도우미 (브랜드 파일마다 동일하게 포함) ─────────────────────────
@@ -610,9 +610,15 @@ def size_chart_html(ctx, blob, ocr=None):
     w, h = gray.size
     cells = [[(vlines[c][2], hlines[r][2], vlines[c + 1][1], hlines[r + 1][1]) for c in range(len(vlines) - 1)] for r in range(len(hlines) - 1)]
     left, top, right, bottom = vlines[0][1], hlines[0][1], vlines[-1][2], hlines[-1][2]
-    regions = {'above': text_lines(gray, (0, 0, w, top - 2)),
-               'side': text_lines(gray, (right + 8, top, w, bottom)),
-               'below': text_lines(gray, (0, bottom + 3, w, h))}
+    side = text_lines(gray, (right + 8, top, w, bottom))
+    below = text_lines(gray, (0, bottom + 3, w, h))
+    if side:
+        # 오른쪽 소재 글은 표 아래까지 이어질 수 있음(소재 4줄 이상). 소재 열은 표 아래까지 따로 읽고,
+        # 표 아래 안내문은 소재 열 왼쪽까지만 읽는다(같은 높이의 안내문·소재가 한 줄로 섞이지 않게).
+        column = min(box[0] for box in side)
+        side = [box for box in text_lines(gray, (column - 4, top, w, h)) if box[0] <= column + 20]
+        below = text_lines(gray, (0, bottom + 3, column - 12, h))
+    regions = {'above': text_lines(gray, (0, 0, w, top - 2)), 'side': side, 'below': below}
     tiles, index = [], {}
     for r, row in enumerate(cells):
         for c, box in enumerate(row):

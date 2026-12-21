@@ -160,6 +160,18 @@ class PassardiSizeChart(unittest.TestCase):
         self.assertIn('<th', cell)
         self.assertIn('28.9', cell)
 
+    def test_material_lines_below_table_stay_separate(self):
+        """소재 4줄 중 마지막 줄이 표 아래로 내려온 사이즈표(1000002061): 소재·안내문이 한 줄로 섞이지 않고 모두 보존."""
+        side = ['표면: 폴리에스터 92, 폴리우레탄 8', '이면: 폴리에스터 94, 폴리우레탄 6', '배색1: 아크릴 85, 모 15', '배색2: 레이온 67, 폴리에스터 25, 폴리우레탄 8']
+        below = ['-사이즈 측정 단위는 CM이며, 제품/소재별 측정 위치에 따라 약간의 오차가 있을 수 있습니다.',
+                 '-모니터 및 컴퓨터 사양에 따라 보이는 컬러가 실제와 다를 수 있습니다.']
+        cells = ['사이즈', '총장', '어깨넓이', '가슴둘레', '밑단둘레', '소매길이',
+                 'SMALL', '55', '58', '107', '95', '47', 'MEDIUM', '58', '60.4', '114', '102', '48']
+        html = m.size_chart_html(self.ctx(), (FIX / 'sizechart_1000002061.png').read_bytes(),
+                                 ocr=fake_ocr(cells, ['SIZE SPEC', '(단위 : CM)'], side, below))
+        self.assertIn(''.join('<p>' + t + '</p>' for t in side + below), html)
+        self.assertIn('<tr><th>MEDIUM</th><td>58</td><td>60.4</td><td>114</td><td>102</td><td>48</td></tr>', html)
+
     def test_unreadable_number_drops_table(self):
         cells = list(CHART_2041[0]); cells[9] = '9A'
         ctx = self.ctx()
