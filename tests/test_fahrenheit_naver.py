@@ -8,6 +8,55 @@ class Ctx:
  def checkpoint(self):pass
  def log(self,*a):pass
  def stage(self,*a):pass
+def use_store_tab(page):
+ return patch.object(c,'broker_collect',side_effect=lambda ctx,code:c.collect_browser_items(ctx,MagicMock(pages=[page]),code))
+
+
+class ExistingChromeTests(unittest.TestCase):
+ def test_only_the_official_store_tab_is_controlled_and_released_on_failure(self):
+  pages=[MagicMock(url=url) for url in ['about:blank','https://brand.naver.com/fahrenheit2',
+    'https://example.org/fahrenheit','https://brand.naver.com/other']]
+  browser=MagicMock(pages=pages)
+  with self.assertRaisesRegex(ValueError,'파렌하이트 탭 필요'):
+   c.collect_browser_items(Ctx(),browser,'FPFBH4204')
+  browser.new_cdp_session.assert_not_called()
+  page=MagicMock(url='https://brand.naver.com/fahrenheit?x=1')
+  pages.append(page)
+  with patch.object(c,'resolve_product',side_effect=ValueError('상품 오류')),self.assertRaisesRegex(ValueError,'상품 오류'):
+   c.collect_browser_items(Ctx(),browser,'FPFBH4204')
+  browser.new_cdp_session.assert_called_once_with(page)
+  session=browser.new_cdp_session.return_value
+  self.assertEqual([call.args for call in session.send.call_args_list],[
+   ('Emulation.setFocusEmulationEnabled',{'enabled':True}),
+   ('Page.setWebLifecycleState',{'state':'active'}),
+   ('Emulation.setFocusEmulationEnabled',{'enabled':False})])
+  session.detach.assert_called_once()
+  for tab in pages:
+   tab.bring_to_front.assert_not_called();tab.close.assert_not_called();tab.route.assert_not_called()
+  browser.new_page.assert_not_called()
+ def test_tab_navigated_elsewhere_is_left_alone(self):
+  page=MagicMock(url='https://brand.naver.com/other')
+  with self.assertRaisesRegex(ValueError,'탭이 변경'):
+   c.navigate(Ctx(),page,c.SITE+'/fahrenheit/search?q=FPFBH4204')
+  page.goto.assert_not_called()
+ def test_no_browser_launch_without_opt_in(self):
+  with tempfile.TemporaryDirectory() as folder,patch.object(c,'broker_folder',return_value=Path(folder)),patch.object(c,'chrome_endpoint',return_value=None),patch.object(c.subprocess,'Popen') as spawn:
+   with self.assertRaisesRegex(ValueError,'chrome://inspect/#remote-debugging'):c.ensure_broker(Ctx())
+   spawn.assert_not_called()
+ def test_endpoint_is_local_and_opt_in_only(self):
+  with tempfile.TemporaryDirectory() as folder:
+   profile=Path(folder);port=profile/'DevToolsActivePort'
+   for value in ['0\n/devtools/browser/abc','9222\nws://example.org','9222\n/devtools/page/abc','9222\n/devtools/browser/foo/bar']:
+    port.write_text(value,encoding='utf-8')
+    self.assertIsNone(c.chrome_endpoint_once(profile))
+   port.write_text('9222\n/devtools/browser/abc-123',encoding='utf-8')
+   self.assertEqual(c.chrome_endpoint_once(profile),'ws://127.0.0.1:9222/devtools/browser/abc-123')
+ def test_connection_reuse(self):
+  info={'port':1234,'version':c.broker_version()}
+  with tempfile.TemporaryDirectory() as folder,patch.object(c,'broker_folder',return_value=Path(folder)),patch.object(c,'broker_info',return_value=info),patch.object(c,'broker_request',return_value=c.broker_version()),patch.object(c.subprocess,'Popen') as spawn:
+   self.assertIs(c.ensure_broker(Ctx()),info)
+   spawn.assert_not_called()
+
 class Tests(unittest.TestCase):
  def setUp(self):
   self.product=json.loads((ROOT/'tests/fixtures/fahrenheit/product.json').read_text(encoding='utf8'));self.contents=json.loads((ROOT/'tests/fixtures/fahrenheit/contents.json').read_text(encoding='utf8'))
@@ -69,7 +118,7 @@ class Tests(unittest.TestCase):
   meta=json.loads((ROOT/'brands/fahrenheit_naver_official.json').read_bytes())
   number=str(self.product['id']);uid=self.product['channel']['channelUid']
   url=c.SITE+'/fahrenheit/products/'+number
-  events=[];engine=MagicMock();page=engine.__enter__.return_value.chromium.launch.return_value.new_page.return_value
+  events=[];page=MagicMock()
   page.url=url
   for endpoint in ('product','contents'):
    with self.subTest(endpoint=endpoint),tempfile.TemporaryDirectory() as folder:
@@ -86,7 +135,7 @@ class Tests(unittest.TestCase):
        receive(response);response.body.assert_not_called();return
       response.body.return_value=json.dumps(data).encode()
       receive(response)
-    with patch('playwright.sync_api.sync_playwright',return_value=engine),patch.object(c,'discover',return_value=({number:url},uid)) as discover,patch.object(c,'navigate',side_effect=navigate),patch.object(c,'pause') as pause,patch.object(c,'gallery',return_value=['https://shop-phinf.pstatic.net/one.jpg']),patch.object(c,'public_image',return_value={'data':b'valid'}):
+    with use_store_tab(page),patch.object(c,'discover',return_value=({number:url},uid)) as discover,patch.object(c,'navigate',side_effect=navigate),patch.object(c,'pause') as pause,patch.object(c,'gallery',return_value=['https://shop-phinf.pstatic.net/one.jpg']),patch.object(c,'public_image',return_value={'data':b'valid'}):
      c.crawl(ctx);ctx.finish()
     self.assertEqual(attempts,[url,url]);discover.assert_called_once()
     self.assertEqual([v.args[2] for v in pause.call_args_list],[19])
@@ -115,16 +164,16 @@ class Tests(unittest.TestCase):
   meta=json.loads((ROOT/'brands/fahrenheit_naver_official.json').read_text(encoding='utf8'));events=[]
   with tempfile.TemporaryDirectory() as folder:
    ctx=CrawlContext('unused',Path(folder)/'out.xlsx',0,['size','price','main_image','additional_images','detail_page'],meta['output_headers'],lambda:None,lambda kind,**data:events.append((kind,data)),input_item={'품번':'FPFAH4203'},mapping_mode='manual')
-   engine=MagicMock();browser=engine.__enter__.return_value.chromium.launch.return_value;page=browser.new_page.return_value;page.url=c.SITE+'/fahrenheit/products/13751254548'
-   with patch('playwright.sync_api.sync_playwright',return_value=engine),patch.object(c,'discover',return_value=({'13751254548':page.url},self.product['channel']['channelUid'])),patch.object(c,'navigate'),patch.object(c,'wait_data',side_effect=lambda *a:self.product if a[-1]=='product' else self.contents),patch.object(c,'gallery',return_value=['https://shop-phinf.pstatic.net/one.jpg','https://shop-phinf.pstatic.net/two.jpg']),patch.object(c,'public_image',return_value={'data':b'valid'}):c.crawl(ctx);ctx.finish()
+   page=MagicMock();page.url=c.SITE+'/fahrenheit/products/13751254548'
+   with use_store_tab(page),patch.object(c,'discover',return_value=({'13751254548':page.url},self.product['channel']['channelUid'])),patch.object(c,'navigate'),patch.object(c,'wait_data',side_effect=lambda *a:self.product if a[-1]=='product' else self.contents),patch.object(c,'gallery',return_value=['https://shop-phinf.pstatic.net/one.jpg','https://shop-phinf.pstatic.net/two.jpg']),patch.object(c,'public_image',return_value={'data':b'valid'}):c.crawl(ctx);ctx.finish()
    self.assertEqual(ctx._unmapped_count,2)
    raw=next(d for k,d in events if k=='row' and not d.get('header'));self.assertEqual(raw['unmapped']['colors'][0]['size'],'78,82');self.assertEqual(raw['unmapped']['colors'][0]['color_code'],'GYD')
  def test_sdk_fallback_preserves_input_and_uses_official_model(self):
   meta=json.loads((ROOT/'brands/fahrenheit_naver_official.json').read_text(encoding='utf8'));events=[]
   with tempfile.TemporaryDirectory() as folder:
    ctx=CrawlContext('unused',Path(folder)/'out.xlsx',0,['size','price','main_image','additional_images','detail_page'],meta['output_headers'],lambda:None,lambda kind,**data:events.append((kind,data)),input_item={'품번':'FPFAH42030'},mapping_mode='manual')
-   engine=MagicMock();browser=engine.__enter__.return_value.chromium.launch.return_value;page=browser.new_page.return_value;page.url=c.SITE+'/fahrenheit/products/13751254548'
-   with patch('playwright.sync_api.sync_playwright',return_value=engine),patch.object(c,'discover',side_effect=[c.ProductNotFound('0건'),({'13751254548':page.url},self.product['channel']['channelUid'])]),patch.object(c,'navigate'),patch.object(c,'wait_data',side_effect=lambda *a:self.product if a[-1]=='product' else self.contents),patch.object(c,'gallery',return_value=['https://shop-phinf.pstatic.net/one.jpg','https://shop-phinf.pstatic.net/two.jpg']),patch.object(c,'public_image',return_value={'data':b'valid'}):c.crawl(ctx);ctx.finish()
+   page=MagicMock();page.url=c.SITE+'/fahrenheit/products/13751254548'
+   with use_store_tab(page),patch.object(c,'discover',side_effect=[c.ProductNotFound('0건'),({'13751254548':page.url},self.product['channel']['channelUid'])]),patch.object(c,'navigate'),patch.object(c,'wait_data',side_effect=lambda *a:self.product if a[-1]=='product' else self.contents),patch.object(c,'gallery',return_value=['https://shop-phinf.pstatic.net/one.jpg','https://shop-phinf.pstatic.net/two.jpg']),patch.object(c,'public_image',return_value={'data':b'valid'}):c.crawl(ctx);ctx.finish()
    self.assertEqual(ctx._unmapped_count,2)
    raw=next(d for k,d in events if k=='row' and not d.get('header'));self.assertEqual(raw['unmapped']['colors'][0]['size'],'78,82');self.assertEqual(raw['unmapped']['colors'][0]['color_code'],'GYD')
    self.assertEqual(raw['row'][0],'FPFAH42030');self.assertEqual(raw['row'][meta['output_headers'].index('공식 모델명')],'FPFAH4203');self.assertIn('/FPFAH4203/',raw['unmapped']['shared_detail_html'])

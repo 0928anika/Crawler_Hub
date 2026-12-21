@@ -5,8 +5,12 @@ import html
 import io
 import json
 import math
+import os
 import re
+import subprocess
+import sys
 import time
+from contextlib import contextmanager, ExitStack
 from email.utils import parsedate_to_datetime
 from pathlib import Path
 from urllib.parse import parse_qs, quote, urlencode, urljoin, urlsplit
@@ -18,12 +22,12 @@ from crawler_rules import check_public_image
 
 SITE = 'https://brand.naver.com'
 STORE = 'fahrenheit'
-REVISION = 'fahrenheit-naver-rate-limit-1'
+REVISION = 'fahrenheit-existing-chrome-background-1'
 POLICY = dict(checked_on='2026-11-12', source='https://marketplace.coupang.com/mba/listing',
               min_side=500, max_bytes=10000000, max_aspect=1.8, formats=['JPEG','PNG','WEBP'],
               note='정지 WebP는 사용자 등록 환경 정책. 비율은 프로젝트 보조 기준.')
 # 실제 공식 검색 q=FPFAH4203 -> 13763163321, 모델명과 channelUid 대조.
-# 일반 Edge 브라우저가 받은 공개 product 응답을 사용한다. 인증정보/쿠키 주입 없음.
+# 사용자가 열어 둔 공식 스토어 탭에서 상품과 본문 응답만 읽는다.
 # 색상은 optionCombinations/options, 사진은 productImages. 색감으로 배정하지 않는다.
 
 
@@ -76,7 +80,7 @@ def pause(ctx,page,seconds,reason=''):
 
 
 def cooldown_file(ctx):
-    # The hub starts a separate worker per SKU, all with the same job output directory.
+    # All workers share the broker cooldown, including after a reconnect.
     folder=getattr(ctx,'output_dir',None)
     return folder/'.fahrenheit-retry-at' if isinstance(folder,Path) else None
 
@@ -99,7 +103,6 @@ def handle_limit(ctx,page,error,attempt):
         raise RateLimited(f'{error.endpoint} / 자동 재시도 중단 · {delay}초 이상 지난 뒤 다시 시도하세요.') from error
     message=f'{error} · {delay}초 대기 후 재시도 ({attempt+1}/2)'
     ctx.log(message,'WARNING')
-    page.goto('about:blank')
     pause(ctx,page,delay,f'{error} · 재시도 {attempt+1}/2')
     ctx.stage(f'{error.endpoint} 재시도 {attempt+1}/2')
 
@@ -109,6 +112,8 @@ def navigate(ctx,page,url):
     next_request=getattr(page,'_fahrenheit_next_request',None)
     if isinstance(next_request,(float,int)) and next_request>time.monotonic():
         pause(ctx,page,next_request-time.monotonic())
+    if isinstance(page.url,str) and not is_store_tab(page.url):
+        raise ValueError('수집 중 파렌하이트 탭이 변경되었습니다. 공식 스토어 탭을 열어두세요.')
     response = page.goto(url,wait_until='domcontentloaded',timeout=30000)
     page._fahrenheit_next_request=time.monotonic()+2.5
     ctx.checkpoint()
@@ -209,7 +214,7 @@ def load_product(ctx,page,url,captured):
             if attempt==2:raise Retryable419(str(exc)+' / 419 재시도 2회 후에도 실패') from exc
             ctx.log(str(exc)+' / 상품 페이지 재시도 '+str(attempt+1)+'/2','WARNING')
             # 일반 페이지 재방문만 수행하며 인증/보안 제한은 우회하지 않는다.
-            page.goto('about:blank');page.wait_for_timeout((attempt+1)*2000)
+            page.wait_for_timeout((attempt+1)*2000)
 
 
 def wait_data(ctx,page,captured,key):
@@ -347,82 +352,364 @@ def detail(ctx,product,contents,code,cache):
     return value
 
 
+def existing_chrome_profile():
+    if sys.platform=='win32':return Path(os.environ.get('LOCALAPPDATA',str(Path.home()))) / 'Google/Chrome/User Data'
+    if sys.platform=='darwin':return Path.home()/'Library/Application Support/Google/Chrome'
+    return Path.home()/'.config/google-chrome'
+
+
+def chrome_endpoint_once(profile):
+    # Only Chrome's documented opt-in discovery file. Never copy cookies/profiles.
+    try:
+        lines=(profile/'DevToolsActivePort').read_text('utf-8').splitlines()
+        port=int(lines[0]);path=lines[1].strip()
+        if not 1<=port<=65535 or not re.fullmatch(r'/devtools/browser/[A-Za-z0-9-]+',path):return None
+        return 'ws://127.0.0.1:'+str(port)+path
+    except (OSError,ValueError,IndexError):return None
+
+
+def chrome_endpoint(profile):
+    for attempt in range(3):
+        endpoint=chrome_endpoint_once(profile)
+        if endpoint:return endpoint
+        if attempt<2:time.sleep(.15)
+    return None
+
+
+CHROME_SETUP = '[기존 Chrome 연결 설정 필요] Chrome에서 chrome://inspect/#remote-debugging 연결 허용을 켜고 https://brand.naver.com/fahrenheit 탭을 열어두세요.'
+
+
+@contextmanager
+def naver_browser_session(ctx):
+    import inspect
+    from playwright.sync_api import sync_playwright
+    endpoint=chrome_endpoint(existing_chrome_profile())
+    if not endpoint:raise ValueError(CHROME_SETUP)
+    ctx.checkpoint()
+    ctx.stage('기존 Chrome 연결 승인 대기 · 허용 후 다음 품번에도 같은 연결을 유지합니다')
+    with sync_playwright() as runtime:
+        options={'timeout':300000}
+        if 'no_defaults' in inspect.signature(runtime.chromium.connect_over_cdp).parameters:
+            options['no_defaults']=True
+        try:
+            browser=runtime.chromium.connect_over_cdp(endpoint,**options)
+        except Exception as exc:
+            raise ValueError('기존 Chrome 연결 실패 · Chrome에서 원격 디버깅 허용 창과 연결 설정을 확인하세요.') from exc
+        if not browser.contexts:raise ValueError('기존 Chrome 기본 세션을 찾지 못했습니다.')
+        ctx.log('기존 Chrome에 연결했습니다. 품번이 바뀌어도 연결을 유지합니다.','SUCCESS')
+        yield browser.contexts[0]
+
+
+def is_store_tab(url):
+    parsed=urlsplit(url)
+    return (parsed.scheme=='https' and parsed.hostname=='brand.naver.com'
+            and (parsed.path.rstrip('/')=='/'+STORE or parsed.path.startswith('/'+STORE+'/')))
+
+
+def existing_product_tab(browser):
+    for page in browser.pages:
+        if is_store_tab(page.url):return page
+    raise ValueError('[파렌하이트 탭 필요] 기존 Chrome에서 https://brand.naver.com/fahrenheit 탭을 열어두세요. 다른 탭은 사용하지 않습니다.')
+
+
+@contextmanager
+def background_store_tab(ctx,browser):
+    page=existing_product_tab(browser);session=None
+    try:
+        try:
+            session=browser.new_cdp_session(page)
+            # no_defaults preserves the user's Chrome settings, but also skips
+            # Playwright's focus emulation. Hidden tabs otherwise pause rAF and
+            # delay Naver's lazy content and locator actionability checks.
+            session.send('Emulation.setFocusEmulationEnabled',{'enabled':True})
+            session.send('Page.setWebLifecycleState',{'state':'active'})
+        except Exception as exc:
+            raise ValueError('[백그라운드 수집 설정 실패] 스토어 탭 활성 상태를 설정하지 못했습니다: '+str(exc)) from exc
+        ctx.log('스토어 탭 백그라운드 수집 활성화 · 다른 탭이나 프로그램에서 작업할 수 있습니다.','INFO')
+        yield page
+    finally:
+        if session is not None:
+            try:session.send('Emulation.setFocusEmulationEnabled',{'enabled':False})
+            except Exception:pass
+            try:session.detach()
+            except Exception:pass
+
+
+# The hub starts one worker per SKU. Only this local process keeps the approved
+# Chrome connection. The worker still owns image validation and all output.
+def broker_folder():
+    home = Path(os.environ.get('CRAWLER_HUB_HOME') or (Path(os.environ.get('LOCALAPPDATA',str(Path.home()))) / 'CrawlerHub'))
+    return home/'browser-profiles/fahrenheit_naver_official/existing-connection'
+
+
+def broker_version():
+    return 'fahrenheit-'+hashlib.sha256(Path(__file__).read_bytes()).hexdigest()[:16]
+
+
+def broker_info():
+    try:
+        info = json.loads((broker_folder()/'connection.json').read_text('utf-8'))
+        if not isinstance(info,dict) or not isinstance(info.get('port'),int) or not 1<=info['port']<=65535:return None
+        if not re.fullmatch(r'[A-Za-z0-9_-]{24,100}',info.get('token','')):return None
+        return info
+    except (OSError,ValueError,TypeError):
+        return None
+
+
+def packet(data):
+    return (json.dumps(data,ensure_ascii=False)+'\n').encode('utf-8')
+
+
+def broker_request(info,action,ctx=None,code=None):
+    import socket
+    request = dict(token=info['token'],action=action)
+    if code is not None:
+        request.update(code=code,detail=ctx.enabled('detail_page'))
+    with socket.create_connection(('127.0.0.1',info['port']),timeout=5) as sock:
+        sock.sendall(packet(request))
+        if ctx is not None:sock.settimeout(330)
+        with sock.makefile('rb') as stream:
+            while True:
+                line=stream.readline(32*1024*1024)
+                if not line:raise ConnectionError('기존 Chrome 연결이 종료됐습니다. 스토어 탭과 연결 허용 상태를 확인하세요.')
+                if not line.endswith(b'\n'):raise ValueError('상품 응답 크기가 로컬 전송 한도를 초과했습니다.')
+                event=json.loads(line)
+                if 'error' in event:raise ValueError(event['error'])
+                if 'result' in event:return event['result']
+                if 'stage' in event:ctx.stage(event['stage'])
+                elif 'log' in event:ctx.log(event['log'],event['level'])
+                elif 'checkpoint' in event:
+                    ctx.checkpoint()
+                    sock.sendall(b'ok\n')
+
+
+def ensure_broker(ctx):
+    folder=broker_folder()
+    folder.mkdir(parents=True,exist_ok=True)
+    version=broker_version()
+    info=broker_info()
+    if info:
+        try:
+            if broker_request(info,'health')==version:
+                return info
+            broker_request(info,'stop')
+        except TimeoutError as exc:
+            raise ValueError('기존 Chrome 수집 연결이 사용 중입니다. 잠시 후 다시 시도하세요.') from exc
+        except (ConnectionError,ValueError):
+            pass
+    if not chrome_endpoint(existing_chrome_profile()):
+        raise ValueError(CHROME_SETUP)
+    # Naver jobs are serialized by the hub. A second worker waiting for startup
+    # must not start a second CDP connection or prompt for another approval.
+    lock=folder/'starting.lock'
+    try:
+        if time.time()-lock.stat().st_mtime>60:lock.unlink(missing_ok=True)
+    except FileNotFoundError:
+        pass
+    try:
+        lock.touch(exist_ok=False)
+    except FileExistsError:
+        owner=False
+    else:
+        owner=True
+    try:
+        if owner and broker_info() in (None,info):
+            flags=getattr(subprocess,'DETACHED_PROCESS',0)|getattr(subprocess,'CREATE_NEW_PROCESS_GROUP',0)
+            env=dict(os.environ)
+            sdk_dir=str(Path(sys.modules['crawler_rules'].__file__).resolve().parent)
+            env['PYTHONPATH']=sdk_dir+(os.pathsep+env['PYTHONPATH'] if env.get('PYTHONPATH') else '')
+            subprocess.Popen([sys.executable,'-B',str(Path(__file__).resolve()),'--existing-chrome-broker'],
+                             stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,
+                             creationflags=flags,start_new_session=os.name!='nt',env=env,cwd=folder)
+        deadline=time.monotonic()+20
+        while time.monotonic()<deadline:
+            ctx.checkpoint()
+            current=broker_info()
+            if current and current!=info and current.get('version')==version:
+                return current
+            time.sleep(.1)
+        raise ValueError('기존 Chrome 연결 도우미가 시작되지 않았습니다. 업데이트와 실행 환경을 확인하세요.')
+    finally:
+        if owner:lock.unlink(missing_ok=True)
+
+
+def broker_collect(ctx,code):
+    info=ensure_broker(ctx)
+    ctx.stage('기존 Chrome에서 파렌하이트 수집 · '+code)
+    return broker_request(info,'collect',ctx,code)
+
+
+def run_existing_chrome_broker():
+    import secrets
+    from socketserver import StreamRequestHandler,TCPServer
+    folder=broker_folder()
+    folder.mkdir(parents=True,exist_ok=True)
+    token=secrets.token_urlsafe(32)
+    version=broker_version()
+
+    # All browser operations stay on the same thread. The worker acknowledges
+    # checkpoints so pausing or terminating a job also stops new navigations.
+    class Handler(StreamRequestHandler):
+        timeout=5
+        output_dir=folder
+        def enabled(self,key):
+            return key=='detail_page' and self.detail
+        def stage(self,message):
+            self.wfile.write(packet(dict(stage=message)))
+        def log(self,message,level='INFO'):
+            self.wfile.write(packet(dict(log=message,level=level)))
+        def checkpoint(self):
+            self.wfile.write(packet(dict(checkpoint=True)))
+            if self.rfile.readline(4)!=b'ok\n':raise ConnectionAbortedError('수집 작업이 중지되었습니다.')
+        def handle(self):
+            try:
+                data=json.loads(self.rfile.readline(8192))
+                if not isinstance(data,dict) or not secrets.compare_digest(str(data.get('token','')),token):return
+                action=data.get('action')
+                if action=='health':
+                    result=version
+                elif action=='stop':
+                    server.stop=True
+                    result=True
+                elif action=='collect':
+                    code=str(data.get('code') or '').strip().upper()
+                    if not code:raise ValueError('품번이 비어 있습니다.')
+                    self.connection.settimeout(1800)
+                    self.detail=data.get('detail') is True
+                    if server.context is not None:
+                        # Flush pending CDP events before scanning the user's current tabs.
+                        try:server.context.browser.new_browser_cdp_session().detach()
+                        except Exception:
+                            stack.close()
+                            server.context=None
+                    if server.context is None:
+                        server.context=stack.enter_context(naver_browser_session(self))
+                    result=collect_browser_items(self,server.context,code)
+                else:return
+                self.wfile.write(packet(dict(result=result)))
+            except (ConnectionError,TimeoutError):
+                return
+            except Exception as exc:
+                self.wfile.write(packet(dict(error=str(exc))))
+
+    class SessionServer(TCPServer):
+        def handle_timeout(self):
+            self.stop=True
+
+    with SessionServer(('127.0.0.1',0),Handler) as server, ExitStack() as stack:
+        server.context=None
+        server.stop=False
+        server.timeout=1800
+        info=dict(token=token,version=version,port=server.server_address[1],pid=os.getpid())
+        path=folder/'connection.json'
+        temp=folder/('connection-'+str(os.getpid())+'.tmp')
+        temp.write_bytes(packet(info))
+        temp.replace(path)
+        try:
+            while not server.stop:
+                server.handle_request()
+        finally:
+            if broker_info()==info:path.unlink(missing_ok=True)
+
+
+def read_official_product(ctx,page,number,url,channel_uid,model_code):
+    captured={}
+    expected='/n/v2/channels/'+channel_uid+'/products/'+number
+
+    def receive(response):
+        parsed=urlsplit(response.url)
+        if parsed.scheme!='https' or parsed.hostname!='brand.naver.com':return
+        if parsed.path==expected:key='product'
+        elif parsed.path.startswith(expected+'/contents/') and ctx.enabled('detail_page'):key='contents'
+        else:return
+        try:
+            if response.status==429:
+                endpoint='상품 정보(product)' if key=='product' else '상세 본문(contents)'
+                captured['rate_limit']=RateLimited(endpoint+' '+number,response.headers.get('retry-after'))
+                return
+            if response.status==419:raise Retryable419('공식 '+key+' HTTP 419')
+            if response.status!=200:raise ValueError('공식 '+key+' HTTP '+str(response.status))
+            data=response.body()
+            if len(data)>6000000:raise ValueError('공식 응답 크기 한도 초과')
+            captured[key]=json.loads(data)
+        except Exception as exc:
+            captured['error']=exc
+
+    page.on('response',receive)
+    try:
+        ctx.stage('공식 상품 조회: '+number)
+        product,contents=load_product(ctx,page,url,captured)
+    finally:
+        page.remove_listener('response',receive)
+    if (str(product.get('id'))!=number or (product.get('channel') or {}).get('channelUid')!=channel_uid
+            or str((product.get('naverShoppingSearchInfo') or {}).get('modelName') or '').strip().upper()!=model_code):
+        raise ValueError('상품번호/공식 모델명/스토어 불일치')
+    # Transfer only product fields used by the worker, never the browser session.
+    fields=('id','name','options','optionCombinations','salePrice','productImages')
+    selected={key:product[key] for key in fields if key in product}
+    selected['category']={'wholeCategoryName':(product.get('category') or {}).get('wholeCategoryName')}
+    benefits=product.get('benefitsView') or {}
+    if 'discountedSalePrice' in benefits:
+        selected['benefitsView']={'discountedSalePrice':benefits['discountedSalePrice']}
+    return dict(number=number,url=url,model_code=model_code,product=selected,
+                contents={'renderContent':(contents or {}).get('renderContent')})
+
+
+def collect_browser_items(ctx,browser,code):
+    items=[]
+    with background_store_tab(ctx,browser) as page:
+        respect_cooldown(ctx,page)
+        ctx.stage('파렌하이트 네이버 공식 품번 검색: '+code)
+        links,channel_uid,model_code=resolve_product(ctx,page,code)
+        for number,url in links.items():
+            try:
+                items.append(read_official_product(ctx,page,number,url,channel_uid,model_code))
+            except (RateLimited,ConnectionError):
+                raise
+            except Exception as exc:
+                items.append(dict(number=number,error=str(exc)))
+    return items
+
+
 def crawl(ctx):
     code=str(ctx.product_code).strip().upper()
     if not code:raise ValueError('품번이 비어 있습니다.')
     ctx.log('파렌하이트 네이버 공식 '+REVISION,'INFO')
     if not (ctx.enabled('main_image') or ctx.enabled('additional_images')):raise ValueError('수동 매핑은 대표 또는 추가이미지 선택이 필요합니다.')
-    from playwright.sync_api import sync_playwright
     failures=[];records=[];palette=[];images=[];fragments=[];cache={}
     try:
-        with sync_playwright() as engine:
-            # 이 PC에서 일반 Edge 공개 접속 검증. 로그인 프로필/인증 쿠키를 사용하지 않는다.
-            try:browser=engine.chromium.launch(headless=True,channel='msedge')
-            except Exception as exc:raise ValueError('Microsoft Edge와 Playwright 실행 환경이 필요합니다: '+str(exc)) from exc
-            with browser:
-                page=browser.new_page();page.set_default_timeout(15000)
-                def route(request):
-                    parsed=urlsplit(request.request.url);path=parsed.path
-                    if request.request.resource_type in ('image','media','font'):return request.abort()
-                    if parsed.hostname=='brand.naver.com' and path.startswith('/n/'):
-                        main=bool(re.fullmatch(r'/n/v2/channels/[^/]+/products/\d+',path))
-                        content=ctx.enabled('detail_page') and '/products/' in path and '/contents/' in path
-                        if not main and not content:return request.abort()
-                    return request.continue_()
-                page.route('**/*',route)
-                respect_cooldown(ctx,page)
-                ctx.stage('파렌하이트 네이버 공식 품번 검색: '+code)
-                links,channel_uid,model_code=resolve_product(ctx,page,code)
-                for number,url in links.items():
-                    captured={}
-                    def receive(response):
-                        path=urlsplit(response.url).path
-                        expected='/n/v2/channels/'+channel_uid+'/products/'+number
-                        key='product' if path==expected else 'contents' if path.startswith(expected+'/contents/') and ctx.enabled('detail_page') else None
-                        if not key:return
-                        try:
-                            if response.status==429:
-                                endpoint='상품 정보(product)' if key=='product' else '상세 본문(contents)'
-                                captured['rate_limit']=RateLimited(endpoint+' '+number,response.headers.get('retry-after'))
-                                return
-                            if response.status==419:raise Retryable419('공식 '+key+' HTTP 419')
-                            if response.status!=200:raise ValueError('공식 '+key+' HTTP '+str(response.status))
-                            data=response.body()
-                            if len(data)>6000000:raise ValueError('공식 응답 크기 한도 초과')
-                            captured[key]=json.loads(data)
-                        except Exception as exc:captured['error']=exc
-                    page.on('response',receive)
-                    try:
-                        ctx.stage('공식 상품 조회: '+number)
-                        product,contents=load_product(ctx,page,url,captured)
-                        if str(product.get('id'))!=number or (product.get('channel') or {}).get('channelUid')!=channel_uid or str((product.get('naverShoppingSearchInfo') or {}).get('modelName') or '').strip().upper()!=model_code:
-                            raise ValueError('상품번호/공식 모델명/스토어 불일치')
-                        colors,color_position,labels=color_rows(product)
-                        for color,label in zip(colors,labels):
-                            if ctx.enabled('size'):
-                                position=next((i+1 for i,v in enumerate(product.get('options') or []) if str(v.get('groupName','')).strip().upper() in ('사이즈','SIZE')),None)
-                                color['size']=','.join(dict.fromkeys(str(row.get('optionName'+str(position)) or '').strip() for row in product.get('optionCombinations',[]) if row.get('optionName'+str(color_position))==label and row.get('optionName'+str(position)))) if position else ''
-                            if color not in palette:palette.append(color)
-                        record=dict(product_code=code,product_name=product_name(str(product.get('name') or ''),model_code),product_url=page.url,**{'공식 모델명':model_code})
-                        if not record['product_name']:raise ValueError('공식 상품명 누락')
-                        if ctx.enabled('size'):record['size']=common_sizes(ctx,product,color_position,labels)
-                        if ctx.enabled('price'):record['price']=common_price(ctx,product)
-                        if ctx.enabled('regular_price'):
-                            record['regular_price']=None;ctx.log('독립 정상가 필드 미확인: salePrice를 정상가로 대체하지 않습니다.','WARNING')
-                        if ctx.enabled('category'):record['category']=str((product.get('category') or {}).get('wholeCategoryName') or '')
-                        if ctx.enabled('detail_page'):
-                            markup=detail(ctx,product,contents,model_code,cache)
-                            if markup and markup not in fragments:fragments.append(markup)
-                        for image in gallery(ctx,product,cache):
-                            if image not in images:images.append(image)
-                        records.append(record)
-                    except RateLimited:
-                        raise
-                    except Exception as exc:
-                        failures.append('상품 '+number+' / '+str(exc))
-                    finally:page.remove_listener('response',receive)
+        items=broker_collect(ctx,code)
     except Exception as exc:
         ctx.fail_item(str(exc));raise
+    for item in items:
+        number=item['number']
+        if 'error' in item:
+            failures.append('상품 '+number+' / '+item['error'])
+            continue
+        product,contents,model_code=item['product'],item['contents'],item['model_code']
+        ctx.checkpoint()
+        try:
+            colors,color_position,labels=color_rows(product)
+            for color,label in zip(colors,labels):
+                if ctx.enabled('size'):
+                    position=next((i+1 for i,v in enumerate(product.get('options') or []) if str(v.get('groupName','')).strip().upper() in ('사이즈','SIZE')),None)
+                    color['size']=','.join(dict.fromkeys(str(row.get('optionName'+str(position)) or '').strip() for row in product.get('optionCombinations',[]) if row.get('optionName'+str(color_position))==label and row.get('optionName'+str(position)))) if position else ''
+                if color not in palette:palette.append(color)
+            record=dict(product_code=code,product_name=product_name(str(product.get('name') or ''),model_code),product_url=item['url'],**{'공식 모델명':model_code})
+            if not record['product_name']:raise ValueError('공식 상품명 누락')
+            if ctx.enabled('size'):record['size']=common_sizes(ctx,product,color_position,labels)
+            if ctx.enabled('price'):record['price']=common_price(ctx,product)
+            if ctx.enabled('regular_price'):
+                record['regular_price']=None;ctx.log('독립 정상가 필드 미확인: salePrice를 정상가로 대체하지 않습니다.','WARNING')
+            if ctx.enabled('category'):record['category']=str((product.get('category') or {}).get('wholeCategoryName') or '')
+            if ctx.enabled('detail_page'):
+                markup=detail(ctx,product,contents,model_code,cache)
+                if markup and markup not in fragments:fragments.append(markup)
+            for image in gallery(ctx,product,cache):
+                if image not in images:images.append(image)
+            records.append(record)
+        except Exception as exc:
+            failures.append('상품 '+number+' / '+str(exc))
     if records and images and palette:
         output=dict(records[0])
         for field in ('size','price','category'):
@@ -438,3 +725,7 @@ def crawl(ctx):
     if failures:
         for reason in failures:ctx.fail_item(reason)
         raise RuntimeError('일부 상품 수집 미완료: '+' / '.join(failures))
+
+
+if __name__=='__main__' and sys.argv[1:]==['--existing-chrome-broker']:
+    run_existing_chrome_broker()
