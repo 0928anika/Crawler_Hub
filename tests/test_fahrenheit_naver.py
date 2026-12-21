@@ -65,6 +65,52 @@ class Tests(unittest.TestCase):
    with patch.object(c,'navigate') as nav,patch.object(c,'wait_data',side_effect=error):
     with self.assertRaises(ValueError):c.load_product(ctx,page,'url',{})
    self.assertEqual(nav.call_count,1)
+ def test_product_429_then_success_honors_retry_after_and_emits_once(self):
+  meta=json.loads((ROOT/'brands/fahrenheit_naver_official.json').read_bytes())
+  number=str(self.product['id']);uid=self.product['channel']['channelUid']
+  url=c.SITE+'/fahrenheit/products/'+number
+  events=[];engine=MagicMock();page=engine.__enter__.return_value.chromium.launch.return_value.new_page.return_value
+  page.url=url
+  for endpoint in ('product','contents'):
+   with self.subTest(endpoint=endpoint),tempfile.TemporaryDirectory() as folder:
+    events.clear();attempts=[]
+    ctx=CrawlContext('unused',Path(folder)/'out.xlsx',0,['main_image','detail_page'],meta['output_headers'],lambda:None,lambda kind,**data:events.append((kind,data)),input_item={'품번':'FPFAH4203'},mapping_mode='manual')
+    def navigate(*args):
+     attempts.append(args[-1])
+     receive=page.on.call_args.args[1]
+     for key,data in [('product',self.product),('contents',self.contents)]:
+      response=MagicMock(status=200,headers={})
+      response.url=c.SITE+'/n/v2/channels/'+uid+'/products/'+number+('/contents/1/PC' if key=='contents' else '')
+      if key==endpoint and len(attempts)==1:
+       response.status=429;response.headers={'retry-after':'19'}
+       receive(response);response.body.assert_not_called();return
+      response.body.return_value=json.dumps(data).encode()
+      receive(response)
+    with patch('playwright.sync_api.sync_playwright',return_value=engine),patch.object(c,'discover',return_value=({number:url},uid)) as discover,patch.object(c,'navigate',side_effect=navigate),patch.object(c,'pause') as pause,patch.object(c,'gallery',return_value=['https://shop-phinf.pstatic.net/one.jpg']),patch.object(c,'public_image',return_value={'data':b'valid'}):
+     c.crawl(ctx);ctx.finish()
+    self.assertEqual(attempts,[url,url]);discover.assert_called_once()
+    self.assertEqual([v.args[2] for v in pause.call_args_list],[19])
+    self.assertEqual(ctx._unmapped_count,1)
+    self.assertTrue(any(kind=='log' and '429' in event['message'] and endpoint in event['message'] for kind,event in events))
+ def test_repeated_429_is_bounded_and_next_item_respects_cooldown(self):
+  with tempfile.TemporaryDirectory() as folder:
+   ctx=MagicMock(output_dir=Path(folder));page=MagicMock()
+   with patch.object(c.time,'time',return_value=100),patch.object(c,'pause') as pause,patch.object(c,'navigate',side_effect=c.RateLimited('product')) as nav:
+    with self.assertRaisesRegex(c.RateLimited,'자동 재시도 중단'):c.load_product(ctx,page,'url',{})
+    self.assertEqual(nav.call_count,3)
+    self.assertEqual([v.args[2] for v in pause.call_args_list],[15,30])
+    c.respect_cooldown(MagicMock(output_dir=Path(folder)),page)
+    self.assertEqual(pause.call_args.args[2],60)
+ def test_search_429_is_not_a_missing_or_shortened_model(self):
+  page=MagicMock();page.goto.return_value.status=429;page.goto.return_value.headers={'retry-after':'300'}
+  with patch.object(c,'pause') as pause,self.assertRaisesRegex(c.RateLimited,'300초'):
+   c.resolve_product(Ctx(),page,'FPFBH4204')
+  page.goto.assert_called_once();pause.assert_not_called()
+ def test_retry_after_http_date_and_invalid_value(self):
+  with patch.object(c.time,'time',return_value=100):
+   self.assertEqual(c.retry_seconds('Thu, 01 Jan 1970 00:02:03 GMT',15),23)
+   for value in ('',None,'-1','bad','NaN'):
+    self.assertEqual(c.retry_seconds(value,15),15)
  def test_sdk_end_to_end_with_real_public_response_fixtures(self):
   meta=json.loads((ROOT/'brands/fahrenheit_naver_official.json').read_text(encoding='utf8'));events=[]
   with tempfile.TemporaryDirectory() as folder:

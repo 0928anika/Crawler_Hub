@@ -4,8 +4,11 @@ import hashlib
 import html
 import io
 import json
+import math
 import re
 import time
+from email.utils import parsedate_to_datetime
+from pathlib import Path
 from urllib.parse import parse_qs, quote, urlencode, urljoin, urlsplit
 
 from bs4 import BeautifulSoup
@@ -15,7 +18,7 @@ from crawler_rules import check_public_image
 
 SITE = 'https://brand.naver.com'
 STORE = 'fahrenheit'
-REVISION = 'fahrenheit-naver-query-state-1'
+REVISION = 'fahrenheit-naver-rate-limit-1'
 POLICY = dict(checked_on='2026-11-12', source='https://marketplace.coupang.com/mba/listing',
               min_side=500, max_bytes=10000000, max_aspect=1.8, formats=['JPEG','PNG','WEBP'],
               note='정지 WebP는 사용자 등록 환경 정책. 비율은 프로젝트 보조 기준.')
@@ -42,11 +45,76 @@ def state_from(source):
     raise ValueError('공개 스토어 데이터가 없습니다. 접근 제한/페이지 구조를 확인하세요.')
 
 
+class RateLimited(ValueError):
+    def __init__(self, endpoint, retry_after=''):
+        self.endpoint=endpoint
+        self.retry_after=retry_after
+        super().__init__('네이버 HTTP 429 요청 제한 / '+endpoint)
+
+
+def retry_seconds(value, fallback):
+    value=str(value or '').strip()
+    if re.fullmatch(r'[0-9]{1,15}',value):
+        return int(value)
+    try:
+        return max(0,math.ceil(parsedate_to_datetime(value).timestamp()-time.time()))
+    except (ValueError,TypeError,OverflowError,OSError):
+        return fallback
+
+
+def pause(ctx,page,seconds,reason=''):
+    deadline=time.monotonic()+seconds
+    last=None
+    while True:
+        ctx.checkpoint()
+        remaining=deadline-time.monotonic()
+        if remaining<=0:return
+        if reason and math.ceil(remaining)!=last:
+            last=math.ceil(remaining)
+            ctx.stage(f'{reason} · {last}초 남음')
+        page.wait_for_timeout(min(500,math.ceil(remaining*1000)))
+
+
+def cooldown_file(ctx):
+    # The hub starts a separate worker per SKU, all with the same job output directory.
+    folder=getattr(ctx,'output_dir',None)
+    return folder/'.fahrenheit-retry-at' if isinstance(folder,Path) else None
+
+
+def respect_cooldown(ctx,page):
+    marker=cooldown_file(ctx)
+    if marker is None or not marker.is_file():return
+    remaining=math.ceil(float(marker.read_text(encoding='ascii'))-time.time())
+    if remaining>120:
+        raise RateLimited(f'이전 품번의 서버 대기 시간 {remaining}초 남음 · 추가 요청 중단')
+    if remaining>0:
+        pause(ctx,page,remaining,'네이버 HTTP 429 · 이전 품번 요청 제한 대기')
+
+
+def handle_limit(ctx,page,error,attempt):
+    delay=max(3,retry_seconds(error.retry_after,15*2**attempt))
+    marker=cooldown_file(ctx)
+    if marker is not None:marker.write_text(str(time.time()+delay),encoding='ascii')
+    if attempt>=2 or delay>120:
+        raise RateLimited(f'{error.endpoint} / 자동 재시도 중단 · {delay}초 이상 지난 뒤 다시 시도하세요.') from error
+    message=f'{error} · {delay}초 대기 후 재시도 ({attempt+1}/2)'
+    ctx.log(message,'WARNING')
+    page.goto('about:blank')
+    pause(ctx,page,delay,f'{error} · 재시도 {attempt+1}/2')
+    ctx.stage(f'{error.endpoint} 재시도 {attempt+1}/2')
+
+
 def navigate(ctx,page,url):
     ctx.checkpoint()
+    next_request=getattr(page,'_fahrenheit_next_request',None)
+    if isinstance(next_request,(float,int)) and next_request>time.monotonic():
+        pause(ctx,page,next_request-time.monotonic())
     response = page.goto(url,wait_until='domcontentloaded',timeout=30000)
+    page._fahrenheit_next_request=time.monotonic()+2.5
     ctx.checkpoint()
-    if response and response.status in (401,403,429):
+    if response and response.status==429:
+        raise RateLimited('검색 페이지' if '/search?' in url else '상품 페이지',response.headers.get('retry-after'))
+    if response and response.status in (401,403):
         raise ValueError('네이버 접근 제한 HTTP '+str(response.status)+' / 제한을 우회하지 않고 중단합니다.')
     if response and response.status >= 400:
         raise ValueError('네이버 페이지 HTTP '+str(response.status)+' / '+url)
@@ -65,7 +133,13 @@ def discover(ctx,page,code):
         url = pending.pop(0)
         if url in visited:continue
         if len(visited)>=30:raise ValueError('검색 페이지 안전 한도 초과')
-        visited.add(url);navigate(ctx,page,url)
+        visited.add(url)
+        for attempt in range(3):
+            try:
+                navigate(ctx,page,url)
+                break
+            except RateLimited as exc:
+                handle_limit(ctx,page,exc,attempt)
         source = page.content()
         state = state_from(source)
         search = search_results(source,state,code,url)
@@ -129,6 +203,8 @@ def load_product(ctx,page,url,captured):
             product=wait_data(ctx,page,captured,'product')
             contents=wait_data(ctx,page,captured,'contents') if ctx.enabled('detail_page') else None
             return product,contents
+        except RateLimited as exc:
+            handle_limit(ctx,page,exc,attempt)
         except Retryable419 as exc:
             if attempt==2:raise Retryable419(str(exc)+' / 419 재시도 2회 후에도 실패') from exc
             ctx.log(str(exc)+' / 상품 페이지 재시도 '+str(attempt+1)+'/2','WARNING')
@@ -138,14 +214,15 @@ def load_product(ctx,page,url,captured):
 
 def wait_data(ctx,page,captured,key):
     deadline = time.monotonic()+25
-    while key not in captured:
+    while True:
         ctx.checkpoint()
+        if captured.get('rate_limit'):raise captured['rate_limit']
         if captured.get('error'):
             error=captured['error']
             raise error if isinstance(error,Exception) else ValueError(error)
+        if key in captured:return captured[key]
         if time.monotonic()>deadline:raise ValueError('공식 '+key+' 응답 로딩 시간 초과')
         page.wait_for_timeout(100)
-    return captured[key]
 
 
 def color_rows(product):
@@ -293,6 +370,7 @@ def crawl(ctx):
                         if not main and not content:return request.abort()
                     return request.continue_()
                 page.route('**/*',route)
+                respect_cooldown(ctx,page)
                 ctx.stage('파렌하이트 네이버 공식 품번 검색: '+code)
                 links,channel_uid,model_code=resolve_product(ctx,page,code)
                 for number,url in links.items():
@@ -303,10 +381,14 @@ def crawl(ctx):
                         key='product' if path==expected else 'contents' if path.startswith(expected+'/contents/') and ctx.enabled('detail_page') else None
                         if not key:return
                         try:
-                            data=response.body()
-                            if len(data)>6000000:raise ValueError('공식 응답 크기 한도 초과')
+                            if response.status==429:
+                                endpoint='상품 정보(product)' if key=='product' else '상세 본문(contents)'
+                                captured['rate_limit']=RateLimited(endpoint+' '+number,response.headers.get('retry-after'))
+                                return
                             if response.status==419:raise Retryable419('공식 '+key+' HTTP 419')
                             if response.status!=200:raise ValueError('공식 '+key+' HTTP '+str(response.status))
+                            data=response.body()
+                            if len(data)>6000000:raise ValueError('공식 응답 크기 한도 초과')
                             captured[key]=json.loads(data)
                         except Exception as exc:captured['error']=exc
                     page.on('response',receive)
@@ -334,6 +416,8 @@ def crawl(ctx):
                         for image in gallery(ctx,product,cache):
                             if image not in images:images.append(image)
                         records.append(record)
+                    except RateLimited:
+                        raise
                     except Exception as exc:
                         failures.append('상품 '+number+' / '+str(exc))
                     finally:page.remove_listener('response',receive)
