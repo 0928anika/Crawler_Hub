@@ -17,7 +17,13 @@ P263_title.jpg are excluded before requesting. Separate announce banners exclude
 Actual product body retained:https://cmcrftp.godohosting.com/perimitz/P263/
 P2632B310_M.jpg andP2632B310_page.jpg. No generated notice or size table.
 Actual palette 브라운,size100,110,120,130,140,150;selling31780,normal80000.
-No numeric code inferred from suffix09 when source option only says브라운.
+2026-12-21 Update. The seller supplies two-digit color codes in model numbers.
+For a single color without its own option code, preserve that suffix including
+leading zeros. Never override a stated option code or assign one to multiple colors.
+P2641F064 has title P2641F064_10 and modelNo P2641F06410. Accept a compact pair
+only after a full Perimitz style. Live verification returned pink (10), sizes
+100/110/120/130/140, two gallery photos and both product body images.
+https://www.elandmall.co.kr/i/item?itemNo=2612668026&lowerVendNo=LV23003771
 Live all-field manual worker P2632B310 exit0,two candidate rows,no item failures,
 common two-img body,no CO/season title/banner URLs. Product title cleaned to
 올리비안 체크 셔츠.8regression tests and71-brand metadata/hash/syntax passed.

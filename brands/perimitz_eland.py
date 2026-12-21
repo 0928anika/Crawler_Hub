@@ -197,6 +197,17 @@ def search(ctx, code):
     return result
 
 
+def model_pattern(code):
+    # The title uses P2641F064_10 but itemMain.modelNo stores P2641F06410.
+    # Only a complete Perimitz style can take two digits without a separator.
+    separator = r'[_-]?' if re.fullmatch(r'P[0-9]{4}[A-Z][0-9]{3}', code, re.I) else r'[_-]'
+    return re.escape(code) + r'(?:' + separator + r'([0-9]{2})|[_-][A-Z0-9]+)?'
+
+
+def match_model(code, main):
+    return re.fullmatch(model_pattern(code), str(main.get('modelNo') or '').strip(), re.I)
+
+
 def product_once(ctx, url, code, diagnostics=None):
     params = parse_qs(urlsplit(url).query)
     soup = page(ctx,url)
@@ -210,12 +221,12 @@ def product_once(ctx, url, code, diagnostics=None):
             main = detail['itemMain']
         except (KeyError,ValueError,TypeError) as exc:
             raise CollectionError('공식 상품 JSON 형식 변경: '+url) from exc
-        if str(main.get('brandNo'))!=BRAND_NO or not re.fullmatch(re.escape(code)+r'(?:[_-][A-Z0-9]+)?',str(main.get('modelNo','')).strip().upper()):
-            reason='검색 결과는 있으나 실제 공식 품번/브랜드 불일치: 요청 %s, 실제 %s, 브랜드 %s / %s' % (code, main.get('modelNo'), main.get('brandNo'), url)
+        if str(main.get('brandNo')) != BRAND_NO or not match_model(code, main):
+            mismatch = '브랜드' if str(main.get('brandNo')) != BRAND_NO else '품번'
+            reason='공식 %s 불일치: 요청 %s, 실제 %s, 브랜드 %s / %s' % (mismatch, code, main.get('modelNo'), main.get('brandNo'), url)
             if diagnostics is not None:diagnostics.append(reason)
             ctx.log(reason,'WARNING')
             return None
-        params = parse_qs(urlsplit(url).query)
         if str(main.get('itemNo'))!=params['itemNo'][0] or str(main.get('lowerVendNo'))!=params['lowerVendNo'][0]:
             raise CollectionError('조회 상품/판매자와 응답 ID 불일치: '+url)
         if not main.get('itemName'):
@@ -346,8 +357,8 @@ def clean_name(name, code):
             break
         name = name[badge.end():]
     # Remove the model first: some sellers put it AFTER the branch suffix.
-    for token in ('페리미츠','PERIMITZ',code):
-        name = re.sub(r'(?<![A-Za-z0-9])'+re.escape(token)+(r'(?:[_-][A-Z0-9]+)?' if token==code else '')+r'(?![A-Za-z0-9])','',name,flags=re.I)
+    for pattern in ('페리미츠', 'PERIMITZ', model_pattern(code)):
+        name = re.sub(r'(?<![A-Za-z0-9])' + pattern + r'(?![A-Za-z0-9])', '', name, flags=re.I)
     name = re.sub(r'\[\s*\]|\(\s*\)','',name)
     # A branch suffix does not have to start with NC/뉴코아: _충장점,
     # _중동점, [평촌점], (뉴코아 부천점), and bare " 충장점" are all retail
@@ -583,6 +594,10 @@ def crawl(ctx):
     for link,data,images in selected:
         main=data['itemMain'];name=clean_name(main['itemName'],code)
         colors_list,actual=colors(ctx,options(ctx,main))
+        model = match_model(code, main)
+        # A listing suffix identifies a color only when the listing has one color.
+        if model and model[1] and len(colors_list) == 1 and not colors_list[0]['color_code']:
+            colors_list[0]['color_code'] = model[1]
         record=dict(product_code=code,product_name=name,product_url=link)
         record['판매자번호']=str(main['lowerVendNo']);record['원본 상품명']=main['itemName']
         record['원본 옵션']='\n'.join(str(row.get('itemOptionName') or '') for row in actual)

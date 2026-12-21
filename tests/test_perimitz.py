@@ -25,6 +25,38 @@ class PerimitzTests(unittest.TestCase):
  def test_exact_base_model_allows_observed_color_suffix(self):
   doc=c.BeautifulSoup('<script>const itemDetailJson = '+json.dumps(dict(itemDetail=data()))+'</script>','html.parser')
   with patch.object(c,'page',return_value=doc):self.assertIsNotNone(c.product(C(),LINK,'P2632B310'));self.assertIsNone(c.product(C(),LINK,'P2632B31'))
+ def test_color_digits_in_model_no_with_or_without_separator(self):
+  d=data();main=d['itemMain'];main['itemName']='[26년 FW신상][페리미츠]헨느 롱 다운 점퍼(P2641F064_10)'
+  def read(model,code='P2641F064'):
+   main['modelNo']=model
+   doc=c.BeautifulSoup('<script>const itemDetailJson = '+json.dumps(dict(itemDetail=d))+'</script>','html.parser')
+   with patch.object(c,'page',return_value=doc):return c.product(C(),LINK,code)
+  for model in ['P2641F064','P2641F064_10','P2641F064-10','P2641F06410','p2641f06403']:
+   with self.subTest(model=model):
+    self.assertIsNotNone(read(model))
+    self.assertEqual(c.clean_name('헨느 롱 다운 점퍼('+model+')','P2641F064'),'헨느 롱 다운 점퍼')
+  for model in ['P2641F06510','P2641F0641','P2641F064101','P2641F064AB','XP2641F06410','']:
+   with self.subTest(model=model):self.assertIsNone(read(model))
+  self.assertIsNone(read('P2641F064','P2641F0'))
+  main['brandNo']='another'
+  self.assertIsNone(read('P2641F06410'))
+  main['brandNo']=c.BRAND_NO;main['lowerVendNo']='OTHER'
+  with self.assertRaisesRegex(c.CollectionError,'판매자'):read('P2641F06410')
+ def test_compact_model_saves_base_style_and_only_unambiguous_color_code(self):
+  d=data();d['itemMain'].update(modelNo='P2641F06410',itemName='[26년 FW신상][페리미츠]헨느 롱 다운 점퍼(P2641F064_10)')
+  doc=c.BeautifulSoup('<script>const itemDetailJson = '+json.dumps(dict(itemDetail=d))+'</script>','html.parser')
+  for labels,expected in [(['핑크'],['10']),(['(07) 핑크'],['07']),(['핑크','화이트'],['',''])]:
+   with self.subTest(labels=labels):
+    ctx=C(['main_image']);ctx.product_code='p2641f064'
+    rows=[dict(itemOptionTcode='10',itemOptionName=label) for label in labels]
+    with patch.object(c,'search',return_value=[LINK]) as search,patch.object(c,'page',return_value=doc),patch.object(c,'gallery',return_value=photos()),patch.object(c,'options',return_value=rows):
+     c.crawl(ctx)
+    search.assert_called_once_with(ctx,'P2641F064')
+    record,palette,_=ctx.rows[0][0]
+    self.assertEqual(record['product_code'],'P2641F064')
+    self.assertEqual(record['product_name'],'헨느 롱 다운 점퍼')
+    self.assertEqual([color['color_code'] for color in palette],expected)
+    self.assertFalse(ctx.errors)
  def test_clean_products_win_and_single_mixed_is_only_fallback(self):
   a=('mixed',data(),photos(False));b=('clean',data(),photos(True))
   self.assertEqual(c.choose_products([a,b]),[b]);self.assertEqual(c.choose_products([a]),[a]);self.assertEqual(c.choose_products([a,('mixed2',data(),photos(False))]),[])
