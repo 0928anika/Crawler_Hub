@@ -189,10 +189,8 @@ def save(job,data):
         return dict(revision=state['revision'],finalized=state['finalized'],kept=len(valid)-len(set(excluded)),excluded=len(set(excluded)),rows=len(rows or []),backup=str(backup))
 
 
-def rebuild_detail(job,group,color,images,items,*,lookups=None):
-    """Reconstruct all three image roles from one saved exclusion decision."""
-    import html
-    import detail_information
+def detail_inputs(job,group,color,images,items):
+    """(남길 상세 사진 URL, 막을 URL, 이 색상에 해당하는 수집 행) — rebuild_detail과 미리 분석(prefetch)이 같이 씀."""
     if group.get('detail'):
         by_id={i['id']:i for i in group['images']}
         images=[by_id[i] for i in group['detail']['selected'] if i in by_id]
@@ -204,6 +202,14 @@ def rebuild_detail(job,group,color,images,items,*,lookups=None):
         palette=info.get('colors') or ([automatic_photo_review.palette(item)] if not info else [])
         if any(c and mapping.same_color(c,color) for c in palette):relevant.append(item)
     if not relevant:relevant=items
+    return chosen,blocked,relevant
+
+
+def rebuild_detail(job,group,color,images,items,*,lookups=None):
+    """Reconstruct all three image roles from one saved exclusion decision."""
+    import html
+    import detail_information
+    chosen,blocked,relevant=detail_inputs(job,group,color,images,items)
     tail=detail_information.sections(job,relevant,blocked,chosen,lookups=lookups)
     return '<div style="width:100%;max-width:860px;margin:0 auto;text-align:center">'+''.join('<img src="'+html.escape(url,quote=True)+'" alt="상품 사진" style="display:block;width:100%;height:auto;margin:0 auto">' for url in chosen)+tail+'</div>'
 

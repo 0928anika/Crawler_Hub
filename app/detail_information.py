@@ -7,6 +7,9 @@ import json
 import re
 import subprocess
 import tempfile
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from urllib.parse import quote,urljoin,urlsplit,unquote
 from bs4 import BeautifulSoup
@@ -16,6 +19,9 @@ from storage import atomic_json
 from schema import field_for
 
 MAX_URL=200
+WORKERS=4  # 상세 이미지 분석(다운로드+OCR) 동시 처리 수
+RETRY_AFTER=600  # 일시 오류 이미지는 같은 실행 중 10분 동안 다시 시도하지 않음
+_CACHE_LOCK=threading.Lock()
 CROP_TEMPLATE='https://wsrv.nl/?url={url}&cx={x}&cy={y}&cw={width}&ch={height}&output=jpg'
 SIZE=re.compile(r'사이즈(?:표|정보|가이드|조견|측정)?|실측|size[ _-]?(?:chart|guide|table)|measurement|realsize|diagram|(?:^|[/_-]|\d)size(?=[._/-]|\d|$)',re.I)
 NOTICE=re.compile(r'상품정보(?:제공)?고시|제품(?:정보|소재)|상품고시|혼용률|제조국|제조자|수입자|품질보증|소재|notice|specification|gosi|(?:^|[/_-]|\d)info(?=[._/-]|\d|$)',re.I)
@@ -153,13 +159,19 @@ def public_url(raw,base):
 def image_information(job,url,hint=''):
     """Cache evidence only; transient failures are retried on the next save."""
     path=job.dir/'information-images.json'
-    try:data=json.loads(path.read_text('utf-8'))
-    except (OSError,ValueError):data={}
     cache_key=hashlib.sha256((url+'|'+hint).encode()).hexdigest()
+    with _CACHE_LOCK:
+        try:data=json.loads(path.read_text('utf-8'))
+        except (OSError,ValueError):data={}
     if cache_key in data:return data[cache_key]
     if not (kind(hint) and len(url)<=MAX_URL) and not crop_url(url,[0,0,1,1],job.brand.get('information_crop_template',CROP_TEMPLATE)):return []
+    failures=job.__dict__.setdefault('_information_failures',{})
+    if time.monotonic()-failures.get(cache_key,-RETRY_AFTER)<RETRY_AFTER:return []
     result=check_public_image(url,timeout=12,retries=0,max_bytes=64_000_000)
-    if result.get('status')!='accessible':return []
+    if result.get('status')=='inaccessible':
+        _remember(path,cache_key,[]);return []  # 확인된 거절(404 등)은 다시 받지 않음
+    if result.get('status')!='accessible':
+        failures[cache_key]=time.monotonic();return []
     role=kind(hint);output=[]
     if role and len(url)<=MAX_URL:
         output=[dict(kind=role,url=url,source=url)]
@@ -174,8 +186,49 @@ def image_information(job,url,hint=''):
                 checked=check_public_image(cropped,timeout=12,retries=0,max_bytes=10_000_000)
                 if checked.get('status')=='accessible':output.append(dict(region,url=cropped,source=url))
         except (OSError,ValueError,subprocess.SubprocessError):return []
-    data[cache_key]=output;atomic_json(path,data)
+    _remember(path,cache_key,output)
     return output
+
+def _remember(path,cache_key,value):
+    with _CACHE_LOCK:
+        try:data=json.loads(path.read_text('utf-8'))
+        except (OSError,ValueError):data={}
+        data[cache_key]=value;atomic_json(path,data)
+
+def image_keys(job,items,blocked=(),kept=()):
+    """sections()가 분석할 상세 이미지 (key,url,label) — 같은 규칙·같은 순서."""
+    seen_sources=set();visited=set()
+    blocked=set(blocked)|{public_url(url,'') for url in blocked};kept=set(kept)|{public_url(url,'') for url in kept}
+    for item in items:
+        base=next((str(v or '') for h,v in item.get('raw',{}).items() if field_for(h)=='product_url'),'')
+        raw=original_markup(item)
+        if not raw or (raw,base) in seen_sources:continue
+        seen_sources.add((raw,base))
+        for node in BeautifulSoup(raw,'html.parser').select('img'):
+            url=public_url(node.get('data-src') or node.get('src') or '',base)
+            if not url or url in blocked or url in visited:continue
+            visited.add(url)
+            label=urlsplit(url).path+' '+str(node.get('alt') or '')+' '+str(node.get('title') or '')
+            if BANNER.search(label):continue
+            if url in kept and not kind(label):continue
+            yield ('image',url,label),url,label
+
+def prefetch(job,requests,lookups,workers=WORKERS):
+    """여러 색상·상품이 쓸 상세 이미지 분석을 한 번씩, 동시에 미리 채움(저장 시간 단축)."""
+    todo={}
+    for items,blocked,kept in requests:
+        for key,url,label in image_keys(job,items,blocked,kept):
+            if key not in lookups and key not in todo:todo[key]=(url,label)
+    if not todo:return 0
+    if len(todo)==1 or workers<=1:
+        for key,(url,label) in todo.items():lookups[key]=image_information(job,url,label)
+        return len(todo)
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        futures={key:pool.submit(image_information,job,url,label) for key,(url,label) in todo.items()}
+        for key,future in futures.items():
+            try:lookups[key]=future.result()
+            except Exception:lookups[key]=[]
+    return len(todo)
 
 def original_markup(item):
     markup=next((str(v or '') for h,v in item.get('raw',{}).items() if field_for(h)=='detail_page'),'')
@@ -197,22 +250,15 @@ def sections(job,items,blocked=(),kept=(),*,lookups=None):
         raw=original_markup(item)
         if not raw or (raw,base) in seen_sources:continue
         seen_sources.add((raw,base))
-        doc=BeautifulSoup(raw,'html.parser');parsed=text_sections(raw)
+        parsed=text_sections(raw)
         for role in texts:
             for table in parsed[role]:
                 if table not in texts[role]:texts[role].append(table)
-        for node in doc.select('img'):
-            url=public_url(node.get('data-src') or node.get('src') or '',base)
-            if not url or url in blocked or url in visited:continue
-            visited.add(url)
-            label=urlsplit(url).path+' '+str(node.get('alt') or '')+' '+str(node.get('title') or '')
-            if BANNER.search(label):continue
-            if url in kept and not kind(label):continue
-            key=('image',url,label)
-            if key not in lookups:lookups[key]=image_information(job,url,label)
-            for evidence in lookups[key]:
-                role=evidence['kind']
-                if evidence['url'] not in images[role]:images[role].append(evidence['url'])
+    for key,url,label in image_keys(job,items,blocked,kept):
+        if key not in lookups:lookups[key]=image_information(job,url,label)
+        for evidence in lookups[key]:
+            role=evidence['kind']
+            if evidence['url'] not in images[role]:images[role].append(evidence['url'])
     missing=[role for role in texts if not images[role] and not texts[role]]
     if missing:
         for (code,base),item in sources.items():

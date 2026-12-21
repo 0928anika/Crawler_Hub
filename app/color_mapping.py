@@ -547,6 +547,17 @@ def final_items(job,view,*,on_group=None):
     grouped={}
     for item in successful_items(job):grouped.setdefault(str(item.get('code','')).strip().upper(),[]).append(item)
     lookups={}
+    if view.get('photo_review_confirmed') and 'detail_page' in job.selected and job.brand.get('id')!='fila_official' and not local_images.enabled(job):
+        # 사진 제외 후 상세 재구성: 상세 이미지 분석(다운로드+OCR)을 색상마다 하나씩 하지 않고 한 번에 동시 처리
+        import detail_information
+        requests=[]
+        for group in view['groups']:
+            for color in group['colors']:
+                images=local_images.ordered_images(group,color['id'])
+                if images:
+                    chosen,blocked,relevant=photo_exclusion.detail_inputs(job,group,color,images,grouped.get(group['code'],[]))
+                    requests.append((relevant,blocked,chosen))
+        detail_information.prefetch(job,requests,lookups)
     for index,group in enumerate(view['groups'],1):
         if on_group:on_group(index,group['code'])
         group_items=grouped.get(group['code'],[])
