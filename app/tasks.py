@@ -404,7 +404,7 @@ class Job:
                     q=self.queue[i];row=list(self.rows[i])
                     q['status']='RUNNING';self.current_task=str(i);self.current=str(row[0] or '')
                 self.reset_task(str(i))
-                start=time.time();self.item_error=False;self.item_failures=[];self.task_warnings=[];q['warnings']=[]
+                start=time.time();self.item_error=False;self.item_failures=[];self.task_warnings=[];q['warnings']=[];self.task_lag=0.0
                 self.stage='품번 검색 및 상품 확인';self.checkpoint()
                 self.log(f'[{i+1}/{len(self.rows)}] {self.current}')
                 before=len(self.items)
@@ -420,10 +420,10 @@ class Job:
                     else:q['status']='SUCCESS'
                 except Exception as e:
                     q['status']='FAILED';q['error']=str(e);self.log(str(e),'ERROR');self.kill()
-                q['duration']=round(time.time()-start,1)
+                q['duration']=round(time.time()-start,1);q['hub_lag']=round(self.task_lag,1)
                 self.append_event(dict(kind='task_commit',task_id=str(i),status=q['status'],error=q['error'],duration=q['duration'],warnings=q.get('warnings',[])))
                 if q['status']=='FAILED':self.log(q['error'],'ERROR')
-                elif q['status']=='SUCCESS':self.log(self.current+' 처리 완료','SUCCESS')
+                elif q['status']=='SUCCESS':self.log(self.current+' 처리 완료 · '+str(q['duration'])+'초'+(' · 허브 수신 지연 최대 '+str(q['hub_lag'])+'초(허브가 바빠 크롤러가 대기)' if q['hub_lag']>=1 else ''),'SUCCESS')
                 self.recount()
                 self.checkpoint()
             terminal_state='stopped' if self.stop.is_set() else 'completed'
@@ -505,7 +505,11 @@ class Job:
         local={}
         try:
             for line in p.stdout:
-                if line.startswith('@@PORTAL@@'):self.accept(json.loads(line[len('@@PORTAL@@'):]),local)
+                if line.startswith('@@PORTAL@@'):
+                    event=json.loads(line[len('@@PORTAL@@'):])
+                    sent=event.pop('sent_at',None)
+                    if isinstance(sent,(int,float)):self.task_lag=max(getattr(self,'task_lag',0.0),time.time()-sent)
+                    self.accept(event,local)
                 elif line.strip():self.log(line.strip())
             return p.wait()
         finally:

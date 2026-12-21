@@ -12,7 +12,7 @@ from openpyxl.worksheet.worksheet import Worksheet
 PREFIX = '@@PORTAL@@'
 EMIT_LOCK = threading.Lock()
 def emit(kind, **data):
-    line = PREFIX + json.dumps(dict(kind=kind, **data), ensure_ascii=False, default=str) + '\n'
+    line = PREFIX + json.dumps(dict(kind=kind, sent_at=time.time(), **data), ensure_ascii=False, default=str) + '\n'  # sent_at: 허브 수신 지연 측정
     # Parallel image requests also emit stage events through the network hook.
     # Keep an entire JSON event and its newline together on the shared pipe.
     with EMIT_LOCK:

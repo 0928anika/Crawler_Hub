@@ -11,7 +11,7 @@ import webbrowser
 from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlparse,parse_qs,quote
-from registry import ROOT,brands,get_brand,brand_root
+from registry import ROOT,brands,get_brand,brand_root,brand_resources
 from schema import preview,FIELDS,REQUIRED,OPTIONAL,review_result
 from storage import HOME,VERSION,validate_local,settings,save_settings,validate_input
 from tasks import Job,ACTIVE,safe_cell,history,trash_job
@@ -60,7 +60,8 @@ def concurrency_snapshot(catalog=None):
     with LOCK:
         active=active_jobs()
         return dict(limit=MAX_JOBS,active=[{k:v for k,v in j.items() if k!='resources'} for j in active],
-            availability={b['id']:dict(allowed=not (reason:=blocked_reason(b['execution_resources'],active)),reason=reason) for b in (catalog if catalog is not None else brands())})
+            availability={bid:dict(allowed=not (reason:=blocked_reason(res,active)),reason=reason)
+                          for bid,res in ([(b['id'],b['execution_resources']) for b in catalog] if catalog is not None else brand_resources())})
 
 
 def check_start(resources,exclude_id=None):

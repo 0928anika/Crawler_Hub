@@ -61,6 +61,22 @@ def brands(source_root=None):
         return copy.deepcopy(cached[1])
 
 
+_RESOURCES_CACHE={}
+
+
+def brand_resources(source_root=None,max_age=3.0):
+    """동시 실행 판단용 [(id, execution_resources)] — 화면이 매초 부르므로 카탈로그 전체 복사 없이, 파일 변경 확인은 max_age초 간격."""
+    import time as _time
+    key=str(brand_root(source_root))
+    now=_time.monotonic()
+    cached=_RESOURCES_CACHE.get(key)
+    if cached and now-cached[0]<max_age:return cached[1]
+    catalog=brands(source_root)
+    value=[(b['id'],b['execution_resources']) for b in catalog]
+    _RESOURCES_CACHE[key]=(now,value)
+    return value
+
+
 def get_brand(key):
     folder=brand_root()
     with _CATALOG_LOCK:

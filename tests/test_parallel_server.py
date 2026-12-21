@@ -32,7 +32,7 @@ class ServerTests(unittest.TestCase):
             self.catalog[b['id']]=b
         self.released=threading.Event();FakeJob.released=self.released
         self.jobs={}
-        self.patches=[patch.object(server,'JOBS',self.jobs),patch.object(server,'Job',FakeJob),patch.object(server,'get_brand',side_effect=lambda key:self.catalog[key]),patch.object(server,'brands',side_effect=lambda:list(self.catalog.values())),patch.object(server,'validate_input',side_effect=lambda data,brand:(dict(valid=True,selected=[]),['품번'],[['TEST']])),patch.object(server,'save_settings')]
+        self.patches=[patch.object(server,'JOBS',self.jobs),patch.object(server,'Job',FakeJob),patch.object(server,'get_brand',side_effect=lambda key:self.catalog[key]),patch.object(server,'brands',side_effect=lambda:list(self.catalog.values())),patch.object(server,'brand_resources',side_effect=lambda:[(b['id'],b['execution_resources']) for b in self.catalog.values()]),patch.object(server,'validate_input',side_effect=lambda data,brand:(dict(valid=True,selected=[]),['품번'],[['TEST']])),patch.object(server,'save_settings')]
         for p in self.patches:p.start()
         self.http=server.ThreadingHTTPServer(('127.0.0.1',0),server.Handler)
         self.thread=threading.Thread(target=self.http.serve_forever,daemon=True);self.thread.start()
