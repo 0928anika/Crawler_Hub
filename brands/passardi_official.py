@@ -645,6 +645,22 @@ def words_by_cell(words, cells, factor):
     return {key: ' '.join(t for _, t in sorted(parts)) for key, parts in found.items()}
 
 
+def words_in_box(words, box, factor):
+    """표 전체 OCR 단어 중 글 줄 상자(제목·단위·소재·안내문) 안의 것 → 한 줄 글."""
+    x0, y0, x1, y1 = box
+    parts = []
+    for word in words or []:
+        try:
+            text = str(word.get('t') or '').strip()
+            cx = (float(word['x']) + float(word['w']) / 2) / factor
+            cy = (float(word['y']) + float(word['h']) / 2) / factor
+        except (KeyError, TypeError, ValueError):
+            continue
+        if text and x0 - 3 <= cx <= x1 + 3 and y0 - 3 <= cy <= y1 + 3:
+            parts.append((cx, text))
+    return ' '.join(t for _, t in sorted(parts))
+
+
 def size_chart_html(ctx, blob, ocr=None):
     """사이즈표 이미지 → HTML(제목·단위·표·소재·안내문). 확인 안 되면 빈 문자열."""
     try:
@@ -716,11 +732,17 @@ def size_chart_html(ctx, blob, ocr=None):
         ctx.log('사이즈표 글자 확인 실패(틀린 표를 넣지 않기 위해 생략): ' + ', '.join(problems[:12])
                 + ' / 표 전체 OCR 단어 ' + str(len(full_words)) + '개: ' + ' '.join(str(w.get('t')) for w in full_words[:40]), 'WARNING')
         return ''
-    above = [read(('above', i)) for i in range(len(regions['above']))]
+    # 글 줄(제목·단위·오른쪽 소재·아래 안내문): 줄 하나 OCR이 비면 표 전체 OCR의 같은 위치 단어로
+    line = lambda name, i: read((name, i)) or words_in_box(full_words, regions[name][i], factor)
+    above = [line('above', i) for i in range(len(regions['above']))]
     title = next((t for t in above if re.search(r'SIZE|사이즈', t, re.I)), 'SIZE SPEC')
     unit = next((t for t in above if '단위' in t), '')
-    side = [t for t in (read(('side', i)) for i in range(len(regions['side']))) if t]
-    notes = [t for t in (read(('below', i)) for i in range(len(regions['below']))) if t]
+    side = [t for t in (line('side', i) for i in range(len(regions['side']))) if t]
+    notes = [t for t in (line('below', i) for i in range(len(regions['below']))) if t]
+    if regions['side'] and len(side) < len(regions['side']):
+        ctx.log('사이즈표 오른쪽 소재 ' + str(len(regions['side']) - len(side)) + '줄 글자 확인 실패(나머지는 넣음)', 'WARNING')
+    if regions['below'] and len(notes) < len(regions['below']):
+        ctx.log('사이즈표 아래 안내문 ' + str(len(regions['below']) - len(notes)) + '줄 글자 확인 실패(나머지는 넣음)', 'WARNING')
     body = ''.join('<tr>' + ''.join(('<th>' if c == 0 else '<td>') + esc(v) + ('</th>' if c == 0 else '</td>') for c, v in enumerate(row)) + '</tr>' for row in table[1:])
     head = '<tr>' + ''.join('<th>' + esc(v) + '</th>' for v in table[0]) + '</tr>'
     markup = ('<h3>' + esc(title) + '</h3>' + ('<p>' + esc(unit) + '</p>' if unit else '')

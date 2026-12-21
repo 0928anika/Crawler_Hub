@@ -203,6 +203,26 @@ class PassardiSizeChart(unittest.TestCase):
         html = m.size_chart_html(self.ctx(), blob, ocr=fake_ocr([c if not i % 2 else '' for i, c in enumerate(cells)], *CHART_2041[1:], full_words=partial))
         self.assertIn('<tr><th>LARGE</th><td>104</td><td>80</td><td>104</td><td>28.9</td><td>69</td></tr>', html)
 
+    def test_q26fwv641x_table_material_and_notes_from_whole_table_ocr(self):
+        """Q26FWV641X(1000002009) 사이즈표: 표 + 오른쪽 소재(나일론 100) + 아래 유의사항까지. 줄 하나씩 OCR이 모두 비어도 표 전체 OCR로."""
+        blob = (FIX / 'sizechart_1000002009.png').read_bytes()
+        gray = m.flat_gray(blob)
+        hlines, vlines = m.chart_grid(gray)
+        _, factor = m.full_chart_image(gray, hlines, vlines)
+        cells = ['사이즈', '총장', '어깨너비', '가슴둘레', '밑단둘레', '95', '64.5', '44', '110', '107', '100', '66', '46', '115', '112',
+                 '105', '67.5', '48', '120', '117', '110', '69.5', '50.5', '127', '124']
+        words = words_for(blob, cells)
+        notes = ['-사이즈 측정 단위는 CM이며, 제품/소재별 측정 위치에 따라 약간의 오차가 있을 수 있습니다.',
+                 '-모니터 및 컴퓨터 사양에 따라 보이는 컬러가 실제와 다를 수 있습니다.']
+        for text, box in [('SIZE SPEC', (242, 17, 344, 34)), ('(단위 : CM)', (499, 60, 563, 72)), ('나일론 100', (679, 85, 746, 99)),
+                          (notes[0], (24, 258, 505, 270)), (notes[1], (24, 284, 385, 296))]:
+            x0, y0, x1, y1 = box
+            words.append({'t': text, 'x': x0 * factor, 'y': y0 * factor, 'w': (x1 - x0) * factor, 'h': (y1 - y0) * factor})
+        html = m.size_chart_html(self.ctx(), blob, ocr=fake_ocr([''] * 25, ['', ''], [''], ['', ''], full_words=words))
+        self.assertIn('<h3>SIZE SPEC</h3><p>(단위 : CM)</p>', html)
+        self.assertIn('<tr><th>110</th><td>69.5</td><td>50.5</td><td>127</td><td>124</td></tr>', html)
+        self.assertIn('</table><p>나일론 100</p><p>' + notes[0] + '</p><p>' + notes[1] + '</p>', html)
+
     def test_common_number_misreads(self):
         self.assertEqual(m.number_cell('6S'), '65')
         self.assertEqual(m.number_cell('2B.5'), '28.5')
