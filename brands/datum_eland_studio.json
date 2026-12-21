@@ -1,0 +1,179 @@
+{
+  "id": "datum_eland_studio",
+  "name": "데이텀",
+  "category": "여성복",
+  "eland_vendor_input": true,
+  "crawl_source": "이랜드몰 스튜디오컷",
+  "script": "datum_eland_studio.py",
+  "execution_level": 1,
+  "mapping_mode": "manual",
+  "image_color_mapping": "manual",
+  "official_color_codes": true,
+  "output_headers": [
+    "품번",
+    "상품명",
+    "색상",
+    "상품 링크",
+    "색상명",
+    "색상코드",
+    "사이즈",
+    "판매가",
+    "정상가",
+    "카테고리",
+    "대표이미지",
+    "추가이미지",
+    "상세페이지 HTML"
+  ],
+  "extensions": [],
+  "capabilities": {
+    "size": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "실제 색상별 사이즈를 품절 포함 수집합니다. 표시용 대표 옵션은 제외합니다."
+    },
+    "price": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "상품 옵션의 판매가를 사용하며 가격 차이가 있으면 첫 상품의 첫 옵션 기준입니다."
+    },
+    "category": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "선택된 첫 상품의 이랜드몰 분류입니다."
+    },
+    "main_image": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 및 지정 예외 판매자만 배경 검사 면제. 다른 판매자는 개별 사진별로 균일한 배경을 확인합니다."
+    },
+    "additional_images": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "통과한 판매자들의 사진을 중복 제거하여 색상 매핑 후보로 표시합니다."
+    },
+    "detail_page": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "한 상품의 본문에 포함된 사이즈표와 상품 고시를 유지하며 배송과 판매처 안내를 제외합니다."
+    },
+    "regular_price": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 itemMain.orgSellprice. 링크별 값이 다르거나 누락되면 공통 정상가는 빈칸이며 실패 처리하지 않음."
+    }
+  },
+  "guide": {
+    "example": "DATJ25WE2",
+    "examples": [
+      "DATJ25WE2",
+      "DATJ24TG1",
+      "https://www.elandmall.co.kr/i/item?itemNo=2502721554&lowerVendNo=CN003556"
+    ],
+    "pattern": "(?i)\\S(?:.*\\S)?",
+    "format": "데이텀 기본 품번 또는 이랜드몰 상품 링크",
+    "notes": "판매자번호는 선택 사항입니다. 공식 상품이 없으면 지정 판매자만 비스튜디오컷을 허용하고 다른 판매자는 스튜디오 사진만 수집합니다.",
+    "method": "공식 판매자 CN003556 우선. 공식 상품이 없으면 데이텀 브랜드와 품번이 일치하는 다른 판매자 사진과 옵션을 모으고 상세 본문은 한 곳만 사용합니다.",
+    "required_columns": [
+      "품번"
+    ],
+    "invalid_examples": [
+      " "
+    ],
+    "validation_note": "형식 검사이며 상품 존재 확인이 아닙니다."
+  },
+  "notes": "이랜드몰 데이텀(1690000196) 공식 판매자 CN003556 우선. 다른 판매자는 지정 판매자번호와 일치할 때만 배경 검사 예외. 실측과 상품정보 이미지를 본문 순서대로 유지합니다.",
+  "image_mode": "url",
+  "interface": "portal_v1",
+  "photo_exclusion": true,
+  "additional_image_count": 5,
+  "fields": {
+    "product_code": {
+      "label": "품번",
+      "supported": true,
+      "status": "conditional",
+      "reason": "출력 컬럼 지원 · 상품별 누락 가능"
+    },
+    "product_name": {
+      "label": "상품명",
+      "supported": true,
+      "status": "conditional",
+      "reason": "출력 컬럼 지원 · 상품별 누락 가능"
+    },
+    "color": {
+      "label": "색상",
+      "supported": true,
+      "status": "conditional",
+      "reason": "출력 컬럼 지원 · 상품별 누락 가능"
+    },
+    "product_url": {
+      "label": "상품 링크",
+      "supported": true,
+      "status": "conditional",
+      "reason": "출력 컬럼 지원 · 상품별 누락 가능"
+    },
+    "size": {
+      "label": "사이즈",
+      "supported": true,
+      "status": "conditional",
+      "reason": "실제 색상별 사이즈를 품절 포함 수집합니다. 표시용 대표 옵션은 제외합니다."
+    },
+    "barcode": {
+      "label": "바코드",
+      "supported": false,
+      "status": "unsupported",
+      "reason": "독립 결과 컬럼 없음"
+    },
+    "price": {
+      "label": "판매가",
+      "supported": true,
+      "status": "conditional",
+      "reason": "상품 옵션의 판매가를 사용하며 가격 차이가 있으면 첫 상품의 첫 옵션 기준입니다."
+    },
+    "regular_price": {
+      "label": "정상가",
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 itemMain.orgSellprice. 링크별 값이 다르거나 누락되면 공통 정상가는 빈칸이며 실패 처리하지 않음."
+    },
+    "category": {
+      "label": "카테고리",
+      "supported": true,
+      "status": "conditional",
+      "reason": "선택된 첫 상품의 이랜드몰 분류입니다."
+    },
+    "main_image": {
+      "label": "대표이미지",
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 및 지정 예외 판매자만 배경 검사 면제. 다른 판매자는 개별 사진별로 균일한 배경을 확인합니다."
+    },
+    "additional_images": {
+      "label": "추가이미지",
+      "supported": true,
+      "status": "conditional",
+      "reason": "통과한 판매자들의 사진을 중복 제거하여 색상 매핑 후보로 표시합니다."
+    },
+    "detail_page": {
+      "label": "상세페이지",
+      "supported": true,
+      "status": "conditional",
+      "reason": "한 상품의 본문에 포함된 사이즈표와 상품 고시를 유지하며 배송과 판매처 안내를 제외합니다."
+    }
+  },
+  "column_fields": {
+    "품번": "product_code",
+    "상품명": "product_name",
+    "색상": "color",
+    "상품 링크": "product_url",
+    "색상명": "color",
+    "색상코드": "color",
+    "사이즈": "size",
+    "판매가": "price",
+    "정상가": "regular_price",
+    "카테고리": "category",
+    "대표이미지": "main_image",
+    "추가이미지": "additional_images",
+    "상세페이지 HTML": "detail_page"
+  },
+  "code_hash": "ef7b7fe977edaf1537261c00bd62268d69cee4379481d600bd2940ef899db055"
+}
