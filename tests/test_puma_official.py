@@ -125,5 +125,33 @@ class Puma(unittest.TestCase):
         self.assertEqual(m.plan('408735 04'), ('408735', '04'))
 
 
+class ParallelImages(unittest.TestCase):
+    def test_order_and_duplicates_kept_while_downloading_in_parallel(self):
+        import importlib, threading
+        from unittest.mock import patch
+        mod = importlib.import_module('puma_official')
+        lock, state = threading.Lock(), dict(now=0, peak=0, calls=[])
+        delays = {'a': .2, 'b': .05, 'c': .1, 'd': .01, 'e': .01}
+
+        def slow(ctx, url, cache):
+            if url in cache:
+                return cache[url]
+            with lock:
+                state['now'] += 1; state['peak'] = max(state['peak'], state['now']); state['calls'].append(url)
+            threading.Event().wait(delays[url])
+            with lock:
+                state['now'] -= 1
+            cache[url] = (url != 'c', 'same' if url in 'bd' else url)
+            return cache[url]
+
+        class Ctx:
+            def checkpoint(self):
+                pass
+        with patch.object(mod, 'candidate', slow):
+            self.assertEqual(mod.passing_photos(Ctx(), list('abcde'), {}), ['a', 'b', 'e'])  # c 탈락, d는 b와 같은 사진
+        self.assertEqual(sorted(state['calls']), list('abcde'))
+        self.assertTrue(1 < state['peak'] <= mod.IMAGE_WORKERS)
+
+
 if __name__ == '__main__':
     unittest.main()

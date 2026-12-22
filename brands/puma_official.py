@@ -21,6 +21,7 @@ import json
 import re
 import time
 from collections import OrderedDict
+from concurrent.futures import ThreadPoolExecutor
 from urllib.error import HTTPError, URLError
 from urllib.parse import parse_qs, unquote, urlsplit
 from urllib.request import Request, urlopen
@@ -33,7 +34,7 @@ from detail_store import excel_detail
 
 # ───────────────────────── 사이트 설정 ─────────────────────────
 BRAND = '푸마'
-REVISION = '2026-12-21-puma-official-1'
+REVISION = '2026-12-23-puma-parallel-images-1'
 SITE = 'https://kr.puma.com'
 SITE_HOSTS = ('kr.puma.com',)
 IMAGE_HOST = 'images.puma.com'
@@ -43,6 +44,7 @@ LEADING_BRAND = re.compile(r'^\s*(?:PUMA|푸마)\s+(?![xX×]\s)', re.I)  # '푸�
 INPUT_HINT = '푸마 품번(스타일 6자리 예: 408735 → 전 색상, 색상 지정 예: 408735-04 / 408735_04 / 40873504) 또는 푸마 상품 URL을 입력하세요.'
 UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36'
 REQUEST_GAP = .5
+IMAGE_WORKERS = 4
 RETRY_HTTP = (5, 20)
 RETRY_CONN = (5, 60)
 POLICY = dict(min_side=500, max_bytes=15_000_000, max_aspect=1.8, formats=('JPEG', 'PNG', 'WEBP'))
@@ -265,6 +267,10 @@ def candidate(ctx, url, cache):
 
 
 def passing_photos(ctx, urls, cache):
+    todo = [u for u in dict.fromkeys(urls) if u not in cache]
+    if len(todo) > 1:  # 4장씩 동시에 검사해 캐시에 넣고, 아래에서 원래 순서대로 고른다
+        with ThreadPoolExecutor(max_workers=IMAGE_WORKERS) as pool:
+            list(pool.map(lambda u: candidate(ctx, u, cache), todo))
     photos, hashes = [], set()
     for url in urls:
         ctx.checkpoint()
