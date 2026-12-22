@@ -1,0 +1,179 @@
+{
+  "id": "elegance_official",
+  "name": "엘레강스",
+  "category": "패션잡화",
+  "crawl_source": "공식 홈페이지",
+  "execution_level": 1,
+  "mapping_mode": "automatic",
+  "image_mode": "url",
+  "image_color_mapping": "verified",
+  "official_color_codes": true,
+  "photo_exclusion": true,
+  "additional_image_count": 5,
+  "output_headers": [
+    "품번",
+    "상품명",
+    "색상",
+    "상품 링크",
+    "색상명",
+    "색상코드",
+    "판매가",
+    "정상가",
+    "카테고리",
+    "대표이미지",
+    "추가이미지",
+    "상세페이지 HTML"
+  ],
+  "extensions": [],
+  "capabilities": {
+    "price": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식몰 product:sale_price:amount 할인가를 우선하며 할인 전용 값이 없으면 표시 판매가를 사용합니다. 회원 쿠폰은 적용하지 않습니다."
+    },
+    "regular_price": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "별도 소비자가 또는 할인가보다 높은 공식 할인 전 금액(product:price:amount)만 기록합니다."
+    },
+    "category": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 상품 분류를 수집합니다. 행사 분류만 있는 상품은 상품명에 표시된 종류를 사용합니다."
+    },
+    "main_image": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 상품번호와 색상별 모델명을 대조하고 검사를 통과한 갤러리의 첫 사진을 사용합니다."
+    },
+    "additional_images": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "추가 사진은 5장입니다. 부족하면 마지막 사진을 반복하며 대표 사진만 있으면 해당 사진을 재사용합니다."
+    },
+    "detail_page": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "색상별 상세 이미지와 실측·소재가 담긴 상품정보 이미지를 유지합니다. 공통 포장·배송 안내와 빈 이미지는 제외합니다."
+    },
+    "size": {
+      "supported": false,
+      "status": "unsupported",
+      "reason": "별도 구매 사이즈 옵션이 없습니다. 실측은 상세페이지의 상품정보 이미지에 포함됩니다."
+    }
+  },
+  "guide": {
+    "example": "JTFH020",
+    "examples": [
+      "JTFH020",
+      "JTFH020_A",
+      "BTSW01NY",
+      "https://www.elegancehandbag.com/product/detail.html?product_no=6444"
+    ],
+    "pattern": "(?i)(?:[A-Z]{4}\\d{2}[A-Z0-9](?:[_-]?[A-Z])?|https?://(?:(?:www|m)\\.)?(?:elegancehandbag\\.com|elegance-paris\\.co\\.kr)/product/\\S+)",
+    "format": "엘레강스 파리 품번, 색상코드가 포함된 품번 또는 공식몰 상품 링크",
+    "notes": "JTFH020은 전체 색상, JTFH020A 또는 JTFH020_A는 A 색상만 수집합니다. 상품 링크는 해당 상품의 색상만 수집합니다.",
+    "method": "공식몰 검색 결과와 상품 상세의 모델명을 대조해 색상별 사진과 상세페이지를 자동으로 연결합니다.",
+    "required_columns": [
+      "품번"
+    ],
+    "invalid_examples": [
+      "ABC",
+      "JTFH020_AB",
+      " "
+    ],
+    "validation_note": "입력 형식만 확인하며 실제 상품과 색상은 수집할 때 확인합니다."
+  },
+  "notes": "",
+  "script": "elegance_official.py",
+  "interface": "portal_v1",
+  "fields": {
+    "product_code": {
+      "label": "품번",
+      "supported": true,
+      "status": "conditional",
+      "reason": "출력 컬럼 지원 · 상품별 누락 가능"
+    },
+    "product_name": {
+      "label": "상품명",
+      "supported": true,
+      "status": "conditional",
+      "reason": "출력 컬럼 지원 · 상품별 누락 가능"
+    },
+    "color": {
+      "label": "색상",
+      "supported": true,
+      "status": "conditional",
+      "reason": "출력 컬럼 지원 · 상품별 누락 가능"
+    },
+    "product_url": {
+      "label": "상품 링크",
+      "supported": true,
+      "status": "conditional",
+      "reason": "출력 컬럼 지원 · 상품별 누락 가능"
+    },
+    "size": {
+      "label": "사이즈",
+      "supported": false,
+      "status": "unsupported",
+      "reason": "별도 구매 사이즈 옵션이 없습니다. 실측은 상세페이지의 상품정보 이미지에 포함됩니다."
+    },
+    "barcode": {
+      "label": "바코드",
+      "supported": false,
+      "status": "unsupported",
+      "reason": "독립 결과 컬럼 없음"
+    },
+    "price": {
+      "label": "판매가",
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식몰 product:sale_price:amount 할인가를 우선하며 할인 전용 값이 없으면 표시 판매가를 사용합니다. 회원 쿠폰은 적용하지 않습니다."
+    },
+    "regular_price": {
+      "label": "정상가",
+      "supported": true,
+      "status": "conditional",
+      "reason": "별도 소비자가 또는 할인가보다 높은 공식 할인 전 금액(product:price:amount)만 기록합니다."
+    },
+    "category": {
+      "label": "카테고리",
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 상품 분류를 수집합니다. 행사 분류만 있는 상품은 상품명에 표시된 종류를 사용합니다."
+    },
+    "main_image": {
+      "label": "대표이미지",
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 상품번호와 색상별 모델명을 대조하고 검사를 통과한 갤러리의 첫 사진을 사용합니다."
+    },
+    "additional_images": {
+      "label": "추가이미지",
+      "supported": true,
+      "status": "conditional",
+      "reason": "추가 사진은 5장입니다. 부족하면 마지막 사진을 반복하며 대표 사진만 있으면 해당 사진을 재사용합니다."
+    },
+    "detail_page": {
+      "label": "상세페이지",
+      "supported": true,
+      "status": "conditional",
+      "reason": "색상별 상세 이미지와 실측·소재가 담긴 상품정보 이미지를 유지합니다. 공통 포장·배송 안내와 빈 이미지는 제외합니다."
+    }
+  },
+  "column_fields": {
+    "품번": "product_code",
+    "상품명": "product_name",
+    "색상": "color",
+    "상품 링크": "product_url",
+    "색상명": "color",
+    "색상코드": "color",
+    "판매가": "price",
+    "정상가": "regular_price",
+    "카테고리": "category",
+    "대표이미지": "main_image",
+    "추가이미지": "additional_images",
+    "상세페이지 HTML": "detail_page"
+  },
+  "code_hash": "b5d6b89dc9953f2172fdea7cd5fbd173bf089d413d684458499accbe57d0c9dd"
+}
