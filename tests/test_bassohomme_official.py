@@ -19,7 +19,6 @@ import automatic_photo_review as review
 import bassohomme_official as sg
 import color_mapping
 import photo_exclusion
-from detail_store import excel_detail
 import test_hybrid_mapping as helpers
 
 CODE = 'WSB1MP96A'
@@ -209,7 +208,8 @@ class BassoHommeTests(unittest.TestCase):
         source['raw'].update({'색상명': '블랙', '색상': '블랙', '추가이미지': row['additional_images'],
                               '상세페이지 HTML': row['detail_page']})
         before = deepcopy(source)
-        with tempfile.TemporaryDirectory() as folder, patch.object(review, 'checked_detail_photo') as fetch:
+        with tempfile.TemporaryDirectory() as folder, patch.object(review, 'checked_detail_photo') as fetch, \
+                patch('detail_information.image_information',side_effect=lambda job,url,hint: [dict(kind='size',url=url)] if '사이즈표' in hint else []):
             job = helpers.HybridMappingTests().job(folder, [source])
             job.brand = deepcopy(BRAND)
             job.selected.append('detail_page')
@@ -222,10 +222,11 @@ class BassoHommeTests(unittest.TestCase):
             edited = color_mapping.visible_items(job)[0]['raw']
             self.assertEqual(edited['대표이미지'], extra[0])
             self.assertFalse(set(edited['추가이미지'].split(',')) & removed)
-            expected = [i['src'] for i in soup(row['detail_page']).select('img') if i['src'] not in removed]
+            chart = soup(row['detail_page']).find('img', alt='사이즈표 및 상품정보고시')['src']
+            expected = [extra[0],chart]
             self.assertEqual([i['src'] for i in soup(edited['상세페이지 HTML']).select('img')], expected)
             photo_exclusion.save(job, dict(expected_revision=saved['revision'], excluded_ids=[]))
             restored = color_mapping.visible_items(job)[0]['raw']
             self.assertEqual(restored['대표이미지'], COVER)
-            self.assertEqual(restored['상세페이지 HTML'], excel_detail(row['detail_page'])[0])
+            self.assertEqual([i['src'] for i in soup(restored['상세페이지 HTML']).select('img')], [COVER,*extra[:2],chart])
             self.assertEqual(job.items, [before])

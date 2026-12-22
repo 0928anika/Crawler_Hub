@@ -72,8 +72,8 @@ class FilaPhotoReviewTests(unittest.TestCase):
             for item in items:
                 raw=item['raw'];code=raw['색상코드'];url=kept[code]['url']
                 self.assertEqual(raw['대표이미지'],url);self.assertEqual(raw['추가이미지'].split(','),[url]*5)
-                doc=BeautifulSoup(raw['상세페이지 HTML'],'html.parser');self.assertEqual([n['src'] for n in doc.select('img')],[url])
-                self.assertEqual(len(doc.select('table')),2);self.assertIn('베트남',doc.get_text());self.assertIn('실측 사이즈',doc.get_text());self.assertIn('60.5',doc.get_text());self.assertIn('cm',doc.get_text())
+                doc=BeautifulSoup(raw['상세페이지 HTML'],'html.parser');self.assertEqual([n['src'] for n in doc.select('img')],[p['url'] for p in view['photos'] if p['id'] not in excluded])
+                self.assertIn('베트남',doc.get_text());self.assertIn('상품정보고시',doc.get_text());self.assertIn('사이즈 정보',doc.get_text());self.assertIn('60.5',doc.get_text());self.assertIn('cm',doc.get_text())
                 self.assertEqual(raw['판매가'],259000)
                 self.assertEqual('2XL(110)' in raw['사이즈'],code!='586')
             workbook=load_workbook(job.dir/'result.xlsx',read_only=True,data_only=True);sheet=list(workbook['결과'].values);workbook.close()
@@ -97,7 +97,7 @@ class FilaPhotoReviewTests(unittest.TestCase):
             job=self.old_job(folder);photos.gallery(job);photos.save(job,dict(expected_revision=0,excluded_ids=[]))
             for item in mapping.visible_items(job):
                 raw=item['raw'];self.assertEqual(len(raw['추가이미지'].split(',')),5)
-                self.assertEqual(len(BeautifulSoup(raw['상세페이지 HTML'],'html.parser').select('img')),18)
+                self.assertEqual(len(BeautifulSoup(raw['상세페이지 HTML'],'html.parser').select('img')),54)
 
     def test_running_original_worker_can_finish_then_review_without_modifying_engine(self):
         with tempfile.TemporaryDirectory() as folder:

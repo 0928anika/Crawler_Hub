@@ -31,6 +31,18 @@ class UniversalPhotoReviewTests(unittest.TestCase):
    for row,size,gtin in zip(job.items,['95','100'],['880000000001','880000000002']):row['raw'].update(사이즈=size,GTIN=gtin)
    v=photos.gallery(job);photos.save(job,dict(expected_revision=v['revision'],excluded_ids=[p['id'] for p in v['photos'] if 'model.jpg' in p['url']]))
    rows=mapping.visible_items(job);self.assertEqual(len(rows),2);self.assertEqual([r['raw']['사이즈'] for r in rows],['95','100']);self.assertEqual([r['raw']['GTIN'] for r in rows],['880000000001','880000000002'])
+ def test_no_color_option_can_empty_and_restore_a_sku(self):
+  with tempfile.TemporaryDirectory() as folder,patch.object(adapter,'prepare_detail_photos'),patch.object(info,'image_information',return_value=[]):
+   job=self.make_job(folder)
+   row=job.items[0];row['color']=''
+   row['raw'].update(색상='',색상명='',색상코드='')
+   view=photos.gallery(job)
+   self.assertEqual(len(view['photos']),3)
+   result=photos.save(job,dict(expected_revision=0,excluded_ids=[p['id'] for p in view['photos']]))
+   self.assertEqual(result['omitted_products'],1)
+   self.assertFalse(mapping.visible_items(job))
+   photos.save(job,dict(expected_revision=result['revision'],excluded_ids=[]))
+   self.assertEqual(mapping.visible_items(job)[0]['raw']['대표이미지'],'https://img/cover.jpg')
  def test_price_only_does_not_require_review_or_mapping(self):
   with tempfile.TemporaryDirectory(dir=ROOT/'tests') as folder:
    job=self.make_job(folder);job.brand['mapping_mode']='manual';job.selected=['price'];self.assertFalse(photos.enabled(job));self.assertFalse(mapping.is_manual(job));self.assertEqual(mapping.visible_items(job),job.items)

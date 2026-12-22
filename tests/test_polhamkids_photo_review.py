@@ -93,10 +93,10 @@ class PolhamKidsPhotoReviewTests(unittest.TestCase):
                 self.assertEqual([url.rsplit('_',1)[-1] for url in extras],['3.jpg','4.jpg','5.jpg','6.jpg','7.jpg'])
                 self.assertNotIn(code+'_BODY.jpg',raw['추가이미지']);self.assertIn(code+'_BODY.jpg',body)
                 doc=BeautifulSoup(body,'html.parser');urls=[node['src'] for node in doc.select('img')]
-                self.assertEqual(len(urls),12)  # eleven kept product photos, then measurement diagram
-                self.assertTrue(all('PKF4DP2016'+code in url for url in urls[:-1]));self.assertTrue(urls[-1].endswith('/realsize/pants.jpg'))
-                self.assertEqual(len(doc.select('table')),2);self.assertLess(body.index('사이즈 정보'),body.index('상품정보고시'))  # A measurement diagram does not replace the actual size table.
-                other='MIN' if code=='DIN' else 'DIN';self.assertNotIn(other+'(',doc.get_text(' ',strip=True))
+                self.assertEqual(urls[:-1],[p['url'] for p in view['photos'] if p['id'] not in removed])
+                self.assertTrue(urls[-1].endswith('/realsize/pants.jpg'))
+                self.assertLess(body.index('사이즈 정보'),body.index('상품정보고시'))
+                self.assertIn('MIN(',doc.get_text());self.assertIn('DIN(',doc.get_text())
                 self.assertEqual(raw['사이즈'],'120,130,140,150,160,170')
             group=mapping.snapshot(job)['groups'][0]
             self.assertNotIn('_M.jpg',mapping.detail_preview(job,group['id'])['html'])
@@ -117,7 +117,7 @@ class PolhamKidsPhotoReviewTests(unittest.TestCase):
             for row in mapping.visible_items(job):
                 raw=row['raw'];self.assertEqual(raw['추가이미지'].split(','),[raw['대표이미지']]*5)
                 urls=[node['src'] for node in BeautifulSoup(raw['상세페이지 HTML'],'html.parser').select('img')]
-                self.assertEqual(urls[0],raw['대표이미지']);self.assertEqual(len(urls),2)
+                self.assertIn(raw['대표이미지'],urls[:-1]);self.assertEqual(len(urls),3)
 
     def test_removing_whole_color_or_all_photos_omits_rows_and_can_restore(self):
         with tempfile.TemporaryDirectory() as folder:

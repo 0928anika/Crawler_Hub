@@ -305,10 +305,16 @@ const PhotoReview=(()=>{
    data.revision=result.revision;data.finalized=!draft;data.draft=draft;dirty=false;
    rememberPending(null);
    S.reviewId=null;S.item=null;S.reviewKey='';
-   if(!draft)S.job={...S.job,mapping_revision:result.revision,mapping_finalized:result.finalized};
+   if(!draft){
+    S.reviewOffset=0;
+    S.job={...S.job,mapping_revision:result.revision,mapping_finalized:result.finalized,
+     color_mapping_required:result.color_mapping_required??S.job.color_mapping_required};
+   }
    renderHeader();
    saveMessage='';
-   toast(draft?'중간 저장했습니다. 사진 제외하기에서 이어서 작업하세요.':!result.finalized?'사진 제외를 저장했습니다. 남은 사진으로 색상을 매핑하세요.':'저장 완료 · '+result.kept+'장 사용 / '+result.excluded+'장 제외. 원본은 보존했습니다.');
+   const omitted=[result.omitted_products&&result.omitted_products+'개 품번',result.omitted_colors&&result.omitted_colors+'개 색상'].filter(Boolean);
+   const notice=omitted.length?' · 사진이 없어 제외된 항목 '+omitted.join(', '):'';
+   toast(draft?'중간 저장했습니다. 사진 제외하기에서 이어서 작업하세요.':!result.finalized?'사진 제외를 저장했습니다.'+notice+' 남은 사진으로 색상을 매핑하세요.':'저장 완료 · '+result.kept+'장 사용 / '+result.excluded+'장 제외.'+notice);
   }catch(e){saveMessage=e.message;throw e}
   finally{busy=false;status()}
   if(mapNext&&canMap(S.job))await navigate('mapping');

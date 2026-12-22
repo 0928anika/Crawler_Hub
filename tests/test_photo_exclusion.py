@@ -16,7 +16,7 @@ class Tests(unittest.TestCase):
    for color in PALETTE:
     for role in ('front','model','back'):
      row=item(len(items),'STYLE'+str(n),color['color_code'],'https://img/'+str(n)+'-'+color['color_code']+'-'+role+'.jpg',True)
-     row['raw']['상세페이지 HTML']='<table><tr><td>'+color['color_code']+' size notice</td></tr></table>'
+     row['raw']['상세페이지 HTML']='<h3>사이즈표</h3><table><tr><th>총장</th><td>72 cm</td></tr></table>'
      row['unmapped'].update(colors=[color],preassigned_color_id=color['id'],review_required=True,detail_mode='site_shared')
      items.append(row)
   job=HybridMappingTests().job(folder,items)
@@ -39,7 +39,9 @@ class Tests(unittest.TestCase):
    rows=mapping.visible_items(job);self.assertEqual(len(rows),4)
    for row in rows:
     markup=row['raw']['상세페이지 HTML'];self.assertNotIn('model.jpg',markup)
-    self.assertIn(row['raw']['색상코드']+' size notice',markup)
+    self.assertEqual(markup.count('72 cm'),1)
+    self.assertEqual(markup.count('<img'),4)
+    self.assertTrue(all((row['code'][-1]+'-'+color['color_code']+'-front.jpg') in markup for color in PALETTE))
    self.assertEqual(job.items,before)
    self.assertEqual(sum(p['excluded'] for p in photos.gallery(job)['photos']),4)
    photos.save(job,dict(expected_revision=result['revision'],excluded_ids=[]))
@@ -54,6 +56,18 @@ class Tests(unittest.TestCase):
    self.assertEqual(saved['rows'],1);self.assertEqual(mapping.visible_items(job)[0]['raw']['색상코드'],'AC')
    photos.save(job,dict(expected_revision=saved['revision'],excluded_ids=[]))
    self.assertEqual(len(mapping.visible_items(job)),2)
+ def test_omitted_hybrid_rows_do_not_return_from_original_automatic_results(self):
+  with tempfile.TemporaryDirectory() as folder:
+   job=self.job(folder,1)
+   job.items.append(item(6,'AUTO','AC','https://img/auto.jpg'))
+   auto=next(p for p in photos.gallery(job)['photos'] if p['code']=='AUTO')
+   result=photos.save(job,dict(expected_revision=0,excluded_ids=[auto['id']],map_next=True))
+   self.assertFalse(result['finalized'])
+   self.assertNotIn('AUTO',[r['code'] for r in mapping.visible_items(job)])
+   mapping.finalize(job,dict(expected_revision=result['revision']))
+   self.assertEqual([r['code'] for r in mapping.visible_items(job)],['STYLE0','STYLE0'])
+   photos.save(job,dict(expected_revision=mapping.snapshot(job)['revision'],excluded_ids=[]))
+   self.assertIn('AUTO',[r['code'] for r in mapping.visible_items(job)])
  def test_existing_manual_exclusions_survive_first_open_and_save(self):
   with tempfile.TemporaryDirectory() as folder:
    job=self.job(folder,1);v=mapping.snapshot(job);g=v['groups'][0];color=g['colors'][0]
@@ -93,7 +107,7 @@ class Tests(unittest.TestCase):
    job=self.job(folder,1);view=mapping.snapshot(job)
    with patch.object(schema,'excel_detail',side_effect=AssertionError('duplicate format')):
     rows=mapping.final_items(job,view)
-   self.assertEqual(len(rows),2);self.assertIn('size notice',rows[0]['raw']['상세페이지 HTML'])
+   self.assertEqual(len(rows),2);self.assertIn('72 cm',rows[0]['raw']['상세페이지 HTML'])
    with self.assertRaises(ValueError):schema.preview(['품번','상세페이지 HTML'],['CODE','<p>one</p>'],['detail_page'],prepared_detail=('<p>other</p>',False))
  def test_stale_or_invalid_save_does_not_change_saved_state(self):
   with tempfile.TemporaryDirectory() as folder:

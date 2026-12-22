@@ -165,26 +165,14 @@ def save(job,data):
                 atomic_json(job.dir/'color_mapping.json',previous);raise
             return dict(revision=state['revision'],draft=True,kept=len(valid)-len(excluded_set),excluded=len(excluded_set))
         state.pop('photo_review_draft',None)
-        # '저장 후 색상 매핑'은 제외 목록만 확정한다. 최종 엑셀은 매핑 완료 시 만든다.
-        map_next=data.get('map_next') is True and mapping.needs_color_mapping(job,view)
         report('색상별 사진 정리 중')
-        state.update(photo_excluded=sorted(excluded_set),photo_review_confirmed=True,revision=previous.get('revision',0)+1,finalized=not map_next,fingerprint=view['fingerprint'])
+        state.update(photo_excluded=sorted(excluded_set),photo_review_confirmed=True,revision=previous.get('revision',0)+1,finalized=True,fingerprint=view['fingerprint'])
         new_view=mapping.snapshot(job,groups=mapping.source_groups(job),state=state)
-        # Applying a filter is not a color confirmation. Keep the working
-        # palette and all saved per-color selections untouched, even on restore.
-        # Older saves did not record which action completed the mapping.
-        state['color_finalized']=previous.get('color_finalized',bool(previous.get('finalized') and not previous.get('photo_review_confirmed')))
-        for source,group in zip(view['groups'],new_view['groups']):
-            if group['photo_only']:continue
-            if not group['images'] and not source['complete']:
-                raise ValueError(group['code']+'의 사진을 한 장 이상 남겨주세요.')
-            if state['color_finalized'] and previous.get('finalized'):
-                for color in source['colors']:
-                    cid=color['id']
-                    if mapping.local_images.ordered_images(source,cid) and not mapping.local_images.ordered_images(group,cid):
-                        raise ValueError(group['code']+' '+color['label']+'에 연결된 사진을 한 장 이상 남겨주세요.')
-                if source.get('detail',{}).get('confirmed') and not group.get('detail',{}).get('confirmed'):
-                    raise ValueError(group['code']+'의 상세페이지 사진을 한 장 이상 남겨주세요.')
+        # If the last mappable product was discarded, publish the remaining
+        # rows (possibly just headers) instead of opening an empty editor.
+        needs_mapping=mapping.needs_color_mapping(job,new_view)
+        map_next=data.get('map_next') is True and needs_mapping and any(not g.get('automatic_only') for g in new_view['groups'])
+        if map_next:new_view['finalized']=False
         state['finalized']=new_view['finalized']
         rows=None
         if new_view['finalized']:
@@ -217,40 +205,26 @@ def save(job,data):
             original=backup/'result.xlsx'
             if original.is_file():shutil.copy2(original,job.dir/'result.xlsx')
             raise
-        return dict(revision=state['revision'],finalized=state['finalized'],kept=len(valid)-len(set(excluded)),excluded=len(set(excluded)),rows=len(rows or []),backup=str(backup))
+        return dict(revision=state['revision'],finalized=state['finalized'],kept=len(valid)-len(excluded_set),excluded=len(excluded_set),
+                    color_mapping_required=needs_mapping,omitted_products=len(new_view['omitted_codes']),
+                    omitted_colors=sum(map(len,new_view['omitted_colors'].values())),rows=len(rows or []),backup=str(backup))
 
 
-def rebuild_detail(job,group,color,images,items,*,lookups=None):
-    """Reconstruct all three image roles from one saved exclusion decision."""
+def rebuild_detail(job,group,items,*,lookups=None):
+    """One SKU, one gallery. A cover choice never reintroduces a seller's body."""
     import html
     import detail_information
-    if group.get('detail'):
-        by_id={i['id']:i for i in group['images']}
-        images=[by_id[i] for i in group['detail']['selected'] if i in by_id]
-    chosen=list(dict.fromkeys(image['url'] for image in images))
-    blocked=set(group.get('excluded_urls',()))|{image['url'] for image in group['images'] if image['url'] not in chosen}
-    relevant=[]
+    chosen=list(dict.fromkeys(image['url'] for image in group['images']))
+    # Do not append a removed option's color-specific notice or diagram.
+    active=[]
     for item in items:
-        info=item.get('unmapped') or {}
-        palette=info.get('colors') or ([automatic_photo_review.palette(item)] if not info else [])
-        if any(c and mapping.same_color(c,color) for c in palette):relevant.append(item)
-    if not relevant:relevant=items
-    if job.brand.get('photo_review_detail_mode') == 'linked_images':
-        # Each product photo has the same URL in the gallery and original HTML.
-        # Filter a fresh copy so restoration also restores the exact section order.
-        from bs4 import BeautifulSoup
-        original = automatic_photo_review.original_detail(relevant[0])
-        if not blocked:
-            return original
-        doc = BeautifulSoup(original, 'html.parser')
-        for node in doc.select('img[src]'):
-            if node['src'] in blocked:
-                node.decompose()
-        return str(doc)
-    tail=detail_information.sections(job,relevant,blocked,chosen,lookups=lookups)
-    return '<div style="width:100%;max-width:860px;margin:0 auto;text-align:center">'+''.join('<img src="'+html.escape(url,quote=True)+'" alt="상품 사진" style="display:block;width:100%;height:auto;margin:0 auto">' for url in chosen)+tail+'</div>'
+        palette=(item.get('unmapped') or {}).get('colors') or [automatic_photo_review.palette(item)]
+        if any(automatic_photo_review.same_color(c,kept) for c in palette for kept in group['colors']):
+            active.append(item)
+    tail=detail_information.sections(job,active or items,group.get('excluded_urls',()),chosen,lookups=lookups)
+    return ''.join('<img src="'+html.escape(url,quote=True)+'" alt="상품 사진">' for url in chosen)+tail
 
 
-def local_detail_entry(job,group,color,images,items):
+def local_detail_entry(job,group,items):
     import detail_information
-    return detail_information.local_composite(job,group,color,images,rebuild_detail(job,group,color,images,items))
+    return detail_information.local_composite(job,group,rebuild_detail(job,group,items))

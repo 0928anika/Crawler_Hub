@@ -202,7 +202,7 @@ def prepare_export(job,view,revision,*,details=None,copying=None):
             from photo_exclusion import local_detail_entry
             from color_mapping import successful_items
             items=[item for item in successful_items(job) if str(item.get('code','')).strip().upper()==group['code']]
-            entries=[local_detail_entry(job,group,color,ordered_images(group,color['id']),items) for color in group['colors'] if ordered_images(group,color['id'])]
+            entries=[local_detail_entry(job,group,items)] if 'detail_page' in job.selected else []
         else:entries=[detail_entry(job,group['code'])]
         detail_entries.extend(entries)
     for detail in detail_entries:
@@ -230,7 +230,7 @@ def prepare_export(job,view,revision,*,details=None,copying=None):
     except Exception:
         shutil.rmtree(fs_path(staging),ignore_errors=True);raise
     exported=dict(folder=folder.relative_to(job.dir).as_posix(),files=list(roles),layout='roles-v1')
-    if job.brand.get('id')=='local_image_folder':exported['detail_scope']='product'
+    if job.brand.get('id')=='local_image_folder' or view.get('photo_review_confirmed'):exported['detail_scope']='product'
     return exported
 
 

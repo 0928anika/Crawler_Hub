@@ -163,7 +163,8 @@ def value(item,label):
 def palette(item):
     name=value(item,'색상명') or str(item.get('color') or '')
     code=value(item,'색상코드')
-    if not name and not code:return None
+    if not name and not code:
+        return dict(id=key('uncoded'),color_name='',color_code='',label='색상 구분 없음',uncoded=True)
     color=normalize_palette([dict(color_name=name,color_code=code)])[0]
     size=next((str(v or '') for h,v in item.get('raw',{}).items() if field_for(h)=='size'),'')
     if size:color['size']=size
@@ -171,6 +172,7 @@ def palette(item):
 
 
 def same_color(left,right):
+    if left.get('uncoded') and right.get('uncoded'):return True
     lc,rc=left.get('color_code','').casefold(),right.get('color_code','').casefold()
     ln,rn=left.get('color_name','').casefold(),right.get('color_name','').casefold()
     return bool(lc and rc and lc==rc) or bool(ln and rn and ln==rn and (not lc or not rc or lc==rc))
@@ -195,7 +197,7 @@ def groups(items,job=None):
         if job is not None and job.brand.get('id')=='fila_official':
             entries=detail_cache(job)['images']
             originals=[entries.get(url,{}).get('url',url) for url in originals]
-        if not urls or color is None:continue
+        if not urls:continue
         code=str(item['code']).strip().upper();gid=key(code)
         group=result.setdefault(gid,dict(id=gid,code=code,name=item['name'],colors=[],images=[],review_required=False))
         match=next((entry for entry in group['colors'] if same_color(entry,color)),None)
@@ -258,12 +260,9 @@ def project_rows(job,media,headers):
     result=[];by_code={}
     for row in media:
         target=palette(row)
-        if target:by_code.setdefault(str(row.get('code','')).strip().upper(),[]).append((target,row))
+        by_code.setdefault(str(row.get('code','')).strip().upper(),[]).append((target,row))
     for original in mapping.successful_items(job):
         color=palette(original)
-        if color is None:
-            result.append(dict(original,id=str(len(result)),index=len(result)))
-            continue
         code=str(original.get('code','')).strip().upper()
         updated=next((row for target,row in by_code.get(code,[]) if same_color(target,color)),None)
         if updated is None:continue

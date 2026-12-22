@@ -80,7 +80,7 @@ class BrentwoodPhotoReviewTests(unittest.TestCase):
             saved=photos.save(job,dict(expected_revision=saved['revision'],excluded_ids=removed))
             by_color={item['raw']['색상코드']:item['raw'] for item in mapping.visible_items(job)}
             black=by_color['BK'];self.assertNotIn('BK-model',str(black));self.assertNotIn('BK-original-detail',black['상세페이지 HTML'])
-            for part in ('BK-front','BK-back','BK-diagram','BK wool','72','단위: cm'):self.assertIn(part,black['상세페이지 HTML'])
+            for part in ('BK-front','BK-back','BK-diagram','GR-front','BK wool','GR wool','72','단위: cm'):self.assertIn(part,black['상세페이지 HTML'])
             self.assertIn('GR-front',by_color['GR']['상세페이지 HTML']);self.assertNotIn('GR-original-detail',by_color['GR']['상세페이지 HTML'])
             self.assertEqual((job.dir/'results.jsonl').read_bytes(),journal);self.assertEqual((job.dir/'engine/old-brentwood.py').read_bytes(),engine)
             photos.save(job,dict(expected_revision=saved['revision'],excluded_ids=[]))
@@ -153,7 +153,7 @@ class BrentwoodPhotoReviewTests(unittest.TestCase):
             for row in mapping.visible_items(job):
                 raw=row['raw'];code=raw['색상코드']
                 self.assertEqual(raw['대표이미지'],'https://img.kolonmall.com/'+code+'-original-detail.jpg')
-                self.assertIn(code+'-original-detail.jpg',raw['추가이미지']);self.assertIn(code+'-diagram.jpg',raw['상세페이지 HTML'])
+                self.assertIn(code+'-original-detail.jpg',raw['추가이미지']);self.assertIn('BK-diagram.jpg',raw['상세페이지 HTML'])
                 for suffix in ('-model.jpg','-front.jpg','-back.jpg'):self.assertNotIn(suffix,str(raw))
             self.assertEqual(job.items,original)
             reopened=Job.load(job.dir)
@@ -187,7 +187,7 @@ class BrentwoodPhotoReviewTests(unittest.TestCase):
             self.assertTrue(all(not photo['excluded'] for photo in view['photos'] if 'original-detail' in photo['url']))
             rows={row['raw']['색상코드']:row['raw'] for row in mapping.visible_items(job)}
             self.assertNotIn('BK-model',str(rows['BK']));self.assertIn('BK-original-detail',rows['BK']['추가이미지'])
-            self.assertIn('GR-front',rows['GR']['상세페이지 HTML']);self.assertIn('GR wool',rows['GR']['상세페이지 HTML'])
+            self.assertIn('GR-front',rows['GR']['상세페이지 HTML']);self.assertEqual(rows['BK']['상세페이지 HTML'],rows['GR']['상세페이지 HTML'])
             self.assertNotIn('BK-model',str(mapping.export_sheet(job)))
             excluded=[photo['id'] for photo in view['photos'] if photo['excluded']]
             photos.save(job,dict(expected_revision=view['revision'],excluded_ids=excluded))
@@ -215,8 +215,7 @@ class BrentwoodPhotoReviewTests(unittest.TestCase):
             extras=black['추가이미지'].split(',')
             self.assertEqual(len(extras),5);self.assertNotIn('https://img.kolonmall.com/BK-detail-7.jpg',extras)
             self.assertIn('BK-detail-7.jpg',black['상세페이지 HTML']);self.assertNotIn('-model.jpg',str(black))
-            group=mapping.snapshot(job)['groups'][0];color=next(color for color in group['colors'] if color['color_code']=='BK')
-            kept=sum(color['id'] in image['assigned_colors'] for image in group['images'])
+            kept=len(view['photos'])-len(excluded)
             self.assertEqual(black['상세페이지 HTML'].count('<img'),kept+1)  # the size diagram remains after every kept photo
 
     def test_additional_only_export_keeps_the_first_photo_and_stops_at_five(self):

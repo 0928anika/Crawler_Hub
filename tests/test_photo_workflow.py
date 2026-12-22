@@ -5,6 +5,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+from bs4 import BeautifulSoup
 from openpyxl import load_workbook
 
 ROOT=Path(__file__).resolve().parents[1]
@@ -76,13 +77,17 @@ class PhotoWorkflow(unittest.TestCase):
         book.close()
         self.assertEqual(len(sheet),3)
         self.assertNotIn('img.example/3.jpg',str(sheet))
+        self.assertEqual(len({r['상세페이지 HTML'] for r in rows}),1)
+        kept=[p['url'] for p in photos.gallery(job)['photos'] if not p['excluded']]
         for row,values,main,extras in zip(rows,sheet[1:],'27',['14567','88888']):
             raw={field_for(h):v for h,v in row.items()}
             self.assertEqual(raw['main_image'],'https://img.example/'+main+'.jpg')
             self.assertEqual(raw['additional_images'].split(','),['https://img.example/'+n+'.jpg' for n in extras])
             self.assertEqual(values[sheet[0].index('추가이미지')],raw['additional_images'])
             self.assertNotIn('/3.jpg',raw['detail_page'])
-            self.assertIn('면 100%',raw['detail_page'])
+            self.assertEqual(raw['detail_page'].count('면 100%'),1)
+            self.assertEqual([n['src'] for n in BeautifulSoup(raw['detail_page'],'html.parser').select('img')],kept)
+            self.assertEqual(values[sheet[0].index('상세페이지 HTML')],raw['detail_page'])
 
     def test_exclude_first_then_map_then_exclude_and_restore(self):
         self.assertFalse(self.exclude(0)['finalized'])
@@ -101,9 +106,69 @@ class PhotoWorkflow(unittest.TestCase):
         self.assign()
         self.assertTrue(self.exclude(3)['finalized'])
         self.check_output()
-        with self.assertRaisesRegex(ValueError,'화이트'):
-            self.exclude(3,7,8)
+        saved=self.exclude(3,7,8)
+        self.assertTrue(saved['finalized'])
+        self.assertEqual(saved['omitted_colors'],1)
+        job=tasks.Job.load(self.job.dir)
+        self.assertEqual([c['color_name'] for c in mapping.snapshot(job)['groups'][0]['colors']],['블랙'])
+        self.assertEqual([r['raw']['색상명'] for r in mapping.visible_items(job)],['블랙'])
+        self.assertEqual(len(mapping.export_sheet(job)),2)
+        self.assertEqual(len(photos.gallery(job)['photos']),9)
+        self.exclude(3)
         self.check_output()
+
+    def test_empty_before_mapping_saves_an_empty_workbook_even_with_map_next(self):
+        gallery=photos.gallery(self.job)
+        saved=photos.save(self.job,dict(expected_revision=gallery['revision'],map_next=True,
+                                       excluded_ids=[p['id'] for p in gallery['photos']]))
+        self.assertTrue(saved['finalized'])
+        self.assertFalse(saved['color_mapping_required'])
+        self.assertEqual(saved['omitted_products'],1)
+        job=tasks.Job.load(self.job.dir)
+        self.assertEqual(mapping.snapshot(job)['groups'],[])
+        self.assertEqual(mapping.visible_items(job),[])
+        self.assertEqual(job.summary()['count'],0)
+        book=load_workbook(job.dir/'result.xlsx',read_only=True)
+        self.assertEqual(len(list(book['결과'].values)),1)
+        book.close()
+        self.assertTrue(all(p['excluded'] for p in photos.gallery(job)['photos']))
+        self.assertFalse(self.exclude()['finalized'])
+        self.assertEqual(len(mapping.snapshot(self.job)['groups'][0]['images']),9)
+
+    def test_exclude_every_mapped_photo_then_restore_without_remapping(self):
+        self.assign()
+        self.exclude()  # Compare two exports using the photo-review detail layout.
+        before=mapping.export_sheet(self.job)
+        saved=self.exclude(*range(9))
+        self.assertEqual((saved['finalized'],saved['rows']),(True,0))
+        self.assertEqual(mapping.visible_items(tasks.Job.load(self.job.dir)),[])
+        self.assertTrue(self.exclude()['finalized'])
+        self.assertEqual(mapping.export_sheet(tasks.Job.load(self.job.dir)),before)
+
+    def test_review_replaces_custom_detail_selection_even_if_all_its_photos_are_removed(self):
+        self.job.brand['mapping_detail_mode']='manual_ordered'
+        group=mapping.snapshot(self.job)['groups'][0]
+        mapping.save_color(self.job,dict(expected_revision=0,group_id=group['id'],
+            color_id=mapping.DETAIL_OPTION_ID,image_ids=[group['images'][3]['id']]))
+        self.assign()
+        saved=self.exclude(3)
+        self.assertTrue(saved['finalized'])
+        self.assertNotIn('detail',mapping.snapshot(self.job)['groups'][0])
+        for item in mapping.visible_items(self.job):
+            markup=item['raw']['상세페이지 HTML']
+            self.assertEqual(markup.count('<img'),8)
+            self.assertNotIn('/3.jpg',markup)
+
+    def test_empty_confirmed_color_does_not_confirm_an_unmapped_option(self):
+        group=mapping.snapshot(self.job)['groups'][0]
+        mapping.save_color(self.job,dict(expected_revision=0,group_id=group['id'],
+            color_id=group['colors'][0]['id'],image_ids=[group['images'][0]['id']]))
+        self.assertFalse(self.exclude(0)['finalized'])
+        view=mapping.snapshot(self.job)
+        self.assertEqual((view['saved_colors'],view['total_colors']),(0,1))
+        self.assertEqual(view['groups'][0]['colors'][0]['color_name'],'화이트')
+        self.assertFalse(self.exclude()['finalized'])
+        self.assertEqual(mapping.snapshot(self.job)['saved_colors'],1)
 
     def test_finish_after_exclusion_reuses_evidence_and_validated_rows(self):
         self.exclude(0)

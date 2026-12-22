@@ -70,10 +70,9 @@ class GiordanoPhotoReviewTests(unittest.TestCase):
             for row in rows:
                 raw=row['raw'];markup=raw['상세페이지 HTML'];urls=[img['src'] for img in c.parse(markup).select('img')]
                 self.assertNotIn('-model.jpg',str(raw));self.assertTrue(raw['대표이미지'].endswith('-front.jpg'))
-                self.assertEqual(len(urls),8)  # all six kept photos, then size and notice
-                self.assertTrue(urls[5].endswith('-detail4.jpg'));self.assertTrue(urls[-2].endswith('size.jpg'));self.assertTrue(urls[-1].endswith('info.jpg'))
-                option=next(option for option in c.colors(self.doc,'05586901') if option['color_code']==raw['색상코드'])
-                self.assertTrue(all('/'+option['option_id']+'-' in url for url in urls[:-2]))
+                self.assertEqual(urls[:-2],[p['url'] for p in view['photos'] if p['id'] not in removed])
+                self.assertTrue(urls[-2].endswith('size.jpg'));self.assertTrue(urls[-1].endswith('info.jpg'))
+            self.assertEqual(len({row['raw']['상세페이지 HTML'] for row in rows}),1)
             group=mapping.snapshot(job)['groups'][0]
             self.assertNotIn('-model.jpg',mapping.detail_preview(job,group['id'])['html'])
             book=load_workbook(Path(folder)/'result.xlsx',read_only=True,data_only=True)

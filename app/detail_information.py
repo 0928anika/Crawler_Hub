@@ -51,7 +51,9 @@ def text_sections(markup):
         if table.find_parent('table'):continue
         label=table.get_text(' ',strip=True)
         heading=table.find_previous(['h2','h3','h4','caption'])
-        role=kind(str(table.get('id',''))+' '+str(table.get('class',''))+' '+label) or (kind(heading.get_text()) if heading else None)
+        # A notice cell such as '사이즈표 참고' does not turn the notice into a chart.
+        title=kind(heading.get_text()) if heading else None
+        role=kind(str(table.get('id',''))+' '+str(table.get('class',''))) or title or kind(label)
         if not role:continue
         if role=='diagram':role='size'
         cleaned=table_markup(table)
@@ -118,24 +120,42 @@ def ocr_lines(image):
     return sorted({(r['text'],r['top'],r['bottom']):r for r in lines}.values(),key=lambda r:r['top'])
 
 def regions(lines,width,height):
-    """Use explicit section headings and preserve the complete full-width block."""
+    """Find complete chart blocks without treating footnotes as new headings."""
     starts=[]
     for line in lines:
-        text=re.sub(r'\s+','',line['text'])
-        role='size' if re.search(r'사이즈(?:표|정보|가이드|조견표)|실측사이즈|SIZE(?:CHART|GUIDE|TABLE|INFO)|MEASUREMENTS',text,re.I) else 'notice' if re.search(r'상품정보(?:제공)?고시|상품고시|제품정보|제품소재|상품정보|PRODUCTINFO',text) else None
-        if role:starts.append((max(0,line['top']-12),role))
-        elif BANNER.search(text):starts.append((line['top'],'stop'))
+        text=re.sub(r'\s+','',line['text']).strip('※*▶●■·:-：[]')
+        title=re.sub(r'[(（]?(?:단위[:：]?)?(?:cm|mm|inch|인치)[)）]?$', '', text, flags=re.I)
+        if re.fullmatch(r'(?:실측)?사이즈(?:표|정보|가이드|조견표|스펙)|실측사이즈|SIZE(?:CHART|GUIDE|TABLE|INFO(?:RMATION)?)|MEASUREMENTS?',title,re.I):
+            role='size'
+        elif re.fullmatch(r'상품정보(?:제공)?고시|상품고시|제품정보|제품소재|상품정보|PRODUCTINFO(?:RMATION)?',text,re.I):
+            role='notice'
+        elif BANNER.search(text) or re.search(r'모델(?:컷|정보|착용)|착용컷|MODEL(?:INFO|CUT|SIZE)|LOOKBOOK',text,re.I):
+            role='stop'
+        else:
+            continue
+        starts.append((max(0,line['top']-12),role))
     result=[];last={}
     for i,(top,role) in enumerate(starts):
         if role=='stop':continue
         bottom=next((y for y,_ in starts[i+1:] if y>top+30),height)
-        block=' '.join(line['text'] for line in lines if top<=line['top']<bottom)
-        evidence=(len(re.findall(r'\d+(?:\.\d+)?',block))>=4) if role=='size' else (len(re.findall(r'소재|혼용|제조|수입|보증|색상|치수',block))>=2)
+        # The measurement drawing between SIZE INFO and the first row has
+        # little or no text. Allow it, but stop at large gaps after the grid.
+        end=top;block=[];numbers=0
+        for line in lines:
+            if line['top']<top:continue
+            gap=width if role=='size' and numbers<4 else max(100,width//4)
+            if line['top']>=bottom or line['top']-end>gap:break
+            end=max(end,line['bottom'])
+            block.append(line['text'])
+            if len(line['text'])<60 and not re.search('입니다|있습니다|참조|참고',line['text']):
+                numbers+=len(re.findall(r'\d+(?:\.\d+)?',line['text']))
+        bottom=min(bottom,end+max(12,width//16))
+        evidence=numbers>=4 if role=='size' else len(set(re.findall(r'소재|혼용|제조|수입|보증|색상|치수',' '.join(block))))>=2
         if not evidence or bottom-top<40:continue
-        # Repeated OCR tiles of the same heading must not duplicate a table.
         if role in last and top<=last[role]+80:continue
-        last[role]=top;result.append(dict(kind=role,rect=[0,top,width,min(height,bottom)-top]))
+        last[role]=top;result.append(dict(kind=role,rect=[0,top,width,bottom-top]))
     return result
+
 
 def crop_url(source,rect,template=CROP_TEMPLATE):
     parsed=urlsplit(source)
@@ -155,12 +175,15 @@ def image_information(job,url,hint=''):
     path=job.dir/'information-images.json'
     try:data=json.loads(path.read_text('utf-8'))
     except (OSError,ValueError):data={}
-    cache_key=hashlib.sha256((url+'|'+hint).encode()).hexdigest()
+    cache_key=hashlib.sha256(('chart-v2|'+url+'|'+hint).encode()).hexdigest()
     if cache_key in data:return data[cache_key]
     if not (kind(hint) and len(url)<=MAX_URL) and not crop_url(url,[0,0,1,1],job.brand.get('information_crop_template',CROP_TEMPLATE)):return []
     result=check_public_image(url,timeout=12,retries=0,max_bytes=64_000_000)
     if result.get('status')!='accessible':return []
-    role=kind(hint);output=[]
+    role=kind(hint);output=[];retry_later=False
+    # A long composite may have a size label but also model shots. Preserve
+    # dedicated, already bounded size crops and inspect other long images.
+    if role and result.get('height',0)>2*result.get('width',0) and not re.search(r'[?&]ch=\d+',url):role=None
     if role and len(url)<=MAX_URL:
         output=[dict(kind=role,url=url,source=url)]
     else:
@@ -171,10 +194,14 @@ def image_information(job,url,hint=''):
             for region in found:
                 cropped=crop_url(url,region['rect'],job.brand.get('information_crop_template',CROP_TEMPLATE))
                 if not cropped:continue
-                checked=check_public_image(cropped,timeout=12,retries=0,max_bytes=10_000_000)
-                if checked.get('status')=='accessible':output.append(dict(region,url=cropped,source=url))
+                checked=check_public_image(cropped,timeout=12,retries=1,max_bytes=10_000_000)
+                if checked.get('status')=='unknown':retry_later=True
+                # A server ignoring crop parameters would return the whole model sheet.
+                if checked.get('status')=='accessible' and [checked['width'],checked['height']]==region['rect'][2:]:
+                    output.append(dict(region,url=cropped,source=url))
         except (OSError,ValueError,subprocess.SubprocessError):return []
-    data[cache_key]=output;atomic_json(path,data)
+    if not retry_later:
+        data[cache_key]=output;atomic_json(path,data)
     return output
 
 def original_markup(item):
@@ -183,7 +210,7 @@ def original_markup(item):
 
 def _phantom_sections(items,omit):
     """팬텀은 색상별 고시와 실측 자료를 수집 시 이미 검증해 HTML로 저장한다."""
-    parts={'notice':[],'size':[]}
+    parts={'size':[],'notice':[]}
     # 같은 색상 사진마다 같은 HTML이 반복된다. 본문 사진은 갤러리에서만 가져온다.
     for markup in dict.fromkeys(original_markup(item) for item in items):
         if not markup:continue
@@ -209,8 +236,8 @@ def _phantom_sections(items,omit):
                    for role,title in [('size','사이즈 정보'),('notice','상품정보고시')] if parts[role])
 
 def sections(job,items,blocked=(),kept=(),*,lookups=None):
-    # Reuse evidence, including failed requests, only within this build.
-    # Each color still applies its own exclusions and product selection.
+    roles={'size':'사이즈 정보','notice':'상품정보고시'}
+    # Cache evidence only within this build. Never merge seller body markup.
     if lookups is None:lookups={}
     seen_sources=set()
     sources={}
@@ -218,11 +245,19 @@ def sections(job,items,blocked=(),kept=(),*,lookups=None):
     kept=set(kept)|{public_url(url,'') for url in kept}
     if job.brand.get('id') in ('phantom_official','phantom_official_no_model'):
         return _phantom_sections(items,blocked|kept)
-    texts={'size':[],'notice':[]};images={'size':[],'notice':[],'diagram':[]};visited=set()
+    texts={role:[] for role in roles}
+    images={role:[] for role in (*roles,'diagram')}
+    visited=set()
+    def add_image(evidence):
+        role=evidence['kind'];url=evidence['url']
+        if role not in images or url in blocked or url in kept or url in images[role]:return
+        if len(url)>MAX_URL and urlsplit(url).netloc:return
+        if role=='diagram' and images[role]:return
+        images[role].append(url)
     for item in items:
         if job.brand.get('image_mode')=='local':
             for evidence in local_information(job,item,blocked):
-                if evidence['url'] not in images[evidence['kind']]:images[evidence['kind']].append(evidence['url'])
+                add_image(evidence)
         base=next((str(v or '') for h,v in item.get('raw',{}).items() if field_for(h)=='product_url'),'')
         sources.setdefault((str(item.get('code') or '').strip().upper(),base),item)
         raw=original_markup(item)
@@ -230,20 +265,23 @@ def sections(job,items,blocked=(),kept=(),*,lookups=None):
         seen_sources.add((raw,base))
         doc=BeautifulSoup(raw,'html.parser');parsed=text_sections(raw)
         for role in texts:
+            if role=='size' and texts[role]:continue
             for table in parsed[role]:
                 if table not in texts[role]:texts[role].append(table)
+        if all(images[role] for role in roles):continue
         for node in doc.select('img'):
             url=public_url(node.get('data-src') or node.get('src') or '',base)
             if not url or url in blocked or url in visited:continue
             visited.add(url)
             label=urlsplit(url).path+' '+str(node.get('alt') or '')+' '+str(node.get('title') or '')
-            if BANNER.search(label):continue
-            if url in kept and not kind(label):continue
+            if url in kept or BANNER.search(label):continue
+            # FILA provides measurements as tables. The original body URLs
+            # are unpadded versions of the same photos, not chart candidates.
+            if job.brand.get('id')=='fila_official':continue
+            if job.brand.get('photo_review_detail_mode')=='linked_images' and not kind(label):continue
             key=('image',url,label)
             if key not in lookups:lookups[key]=image_information(job,url,label)
-            for evidence in lookups[key]:
-                role=evidence['kind']
-                if evidence['url'] not in images[role]:images[role].append(evidence['url'])
+            for evidence in lookups[key]:add_image(evidence)
     missing=[role for role in texts if not images[role] and not texts[role]]
     if missing:
         for (code,base),item in sources.items():
@@ -253,26 +291,27 @@ def sections(job,items,blocked=(),kept=(),*,lookups=None):
             for role in missing:
                 for table in native.get(role,[]):
                     if table not in texts[role]:texts[role].append(table)
+            if all(texts[role] for role in missing):break
     output=[]
-    for role,title in [('size','사이즈 정보'),('notice','상품정보고시')]:
+    for role,title in roles.items():
         body=''.join('<img src="'+html.escape(url,quote=True)+'" alt="'+title+'" style="display:block;width:100%;height:auto;margin:0 auto">' for url in images[role]) or ''.join(texts[role])
         if role=='size':body=''.join('<img src="'+html.escape(url,quote=True)+'" alt="사이즈 측정 그림" style="display:block;width:100%;height:auto;margin:0 auto">' for url in images['diagram'])+body
         if body:output.append('<section><h3>'+title+'</h3>'+body+'</section>')
     return ''.join(output)
 
-def local_composite(job,group,color,images,markup):
-    """Export a new per-color JPEG. Never reuse the old unfiltered detail file."""
+def local_composite(job,group,markup):
+    """Export a single reviewed detail JPEG shared by every color of the SKU."""
     import local_images
     from PIL import ImageDraw,ImageFont
     digest=hashlib.sha256(markup.encode()).hexdigest()
     folder=job.dir/'images/review-details';folder.mkdir(parents=True,exist_ok=True)
     cache_file=folder/(digest+'.json')
-    entry=dict(filename=local_images.token(group['code'])+'_'+local_images.token(color.get('color_code') or color['color_name'])+'_detail.jpg')
+    entry=dict(filename=local_images.token(group['code'])+'_detail.jpg')
     if cache_file.is_file():
         cached=json.loads(cache_file.read_text('utf-8'))
         if (job.dir/cached['asset_path']).is_file():return dict(entry,asset_path=cached['asset_path'])
     width=860;parts=[]
-    for image in images:
+    for image in group['images']:
         source=image.get('asset_path')
         if not source:continue
         with Image.open(local_images.asset_path(job,source)) as opened:
@@ -331,7 +370,7 @@ def local_information(job,item,blocked=()):
     if not relative:return []
     source=local_images.asset_path(job,relative);preview=local_images.preview_url(job,relative)
     if preview in blocked:return []
-    index=job.dir/'images/review-information'/('i-'+source.stem+'.json')
+    index=job.dir/'images/review-information'/('chart-v2-'+source.stem+'.json')
     if index.is_file():return json.loads(index.read_text('utf-8'))
     output=[]
     try:

@@ -92,13 +92,14 @@ class TandyPhotoReviewTests(unittest.TestCase):
             by_url={photo['url']:photo for photo in photos.gallery(job)['photos']}
             for row in rows:
                 raw=row['raw'];body=self.body_urls(raw);self.assertEqual(len(raw['추가이미지'].split(',')),5)
-                self.assertEqual(body[0],raw['대표이미지']);self.assertTrue(all(url in by_url and not by_url[url]['excluded'] for url in body))
+                self.assertIn(raw['대표이미지'],body);self.assertTrue(all(url in by_url and not by_url[url]['excluded'] for url in body))
                 self.assertTrue(all(url in body for url in raw['추가이미지'].split(',')))
                 for photo in excluded:self.assertNotIn(photo['url'],str(raw))
                 self.assertTrue(all(len(url)<=200 for url in body))
                 for token in ('배송','반품','상세정보 확인','상세페이지 참조','***','A/S'):self.assertNotIn(token,raw['상세페이지 HTML'])
                 self.assertEqual(len(BeautifulSoup(raw['상세페이지 HTML'],'html.parser').select('table')),1)
-            self.assertEqual([len(self.body_urls(row['raw'])) for row in rows],[4,3])
+            self.assertEqual(len({row['raw']['상세페이지 HTML'] for row in rows}),1)
+            self.assertEqual(self.body_urls(rows[0]['raw']),[url for url,p in by_url.items() if not p['excluded']])
             group=mapping.snapshot(job)['groups'][0];detail=mapping.detail_preview(job,group['id'])['html']
             for photo in excluded:self.assertNotIn(photo['url'],self.body_urls({'상세페이지 HTML':detail}))
             original_body=[node['src'] for node in BeautifulSoup(self.source,'html.parser').select('img')]
@@ -130,7 +131,7 @@ class TandyPhotoReviewTests(unittest.TestCase):
             job=self.job(folder);view=self.assign(job,first_count=7)
             photos.save(job,dict(expected_revision=view['revision'],excluded_ids=[]))
             raw=mapping.visible_items(job)[0]['raw'];body=self.body_urls(raw)
-            self.assertEqual(len(body),7);self.assertEqual(raw['추가이미지'].split(','),body[1:6]);self.assertNotIn(body[-1],raw['추가이미지'])
+            self.assertEqual(body,[p['url'] for p in view['photos']]);self.assertEqual(raw['추가이미지'].split(','),body[1:6]);self.assertNotIn(body[-1],raw['추가이미지'])
 
     def test_single_color_uses_photo_review_without_manual_color_choice(self):
         with tempfile.TemporaryDirectory() as folder:
