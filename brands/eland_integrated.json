@@ -1,0 +1,215 @@
+{
+  "id": "eland_integrated",
+  "name": "이랜드몰 통합",
+  "category": "종합몰",
+  "crawl_source": "이랜드몰 지정 판매자",
+  "collection_type": "seller",
+  "source_type": "eland",
+  "site_url": "https://www.elandmall.co.kr",
+  "crawler_label": "이랜드몰 통합 · 판매자번호 지정",
+  "collection_note": "판매자번호는 여러 개 입력할 수 있습니다. 각 품번에서 지정한 판매자의 상품만 수집합니다. 판매자번호는 상품 주소의 lowerVendNo 값입니다.",
+  "script": "eland_integrated.py",
+  "execution_level": 1,
+  "mapping_mode": "manual",
+  "image_mode": "url",
+  "image_color_mapping": "manual",
+  "official_color_codes": true,
+  "additional_image_count": 5,
+  "mapping_detail_mode": "primary_listing",
+  "output_headers": [
+    "품번",
+    "상품명",
+    "색상",
+    "상품 링크",
+    "판매자번호",
+    "상품번호",
+    "색상명",
+    "색상코드",
+    "사이즈",
+    "판매가",
+    "정상가",
+    "카테고리",
+    "대표이미지",
+    "추가이미지",
+    "상세페이지 HTML",
+    "원본 상품명",
+    "원본 옵션"
+  ],
+  "extensions": [
+    "판매자번호",
+    "상품번호",
+    "원본 상품명",
+    "원본 옵션"
+  ],
+  "input_schema": {
+    "code_label": "품번",
+    "default_mode": "direct",
+    "code_pattern": "[A-Za-z0-9가-힣][A-Za-z0-9가-힣._/+()-]*",
+    "code_error": "상품 주소 대신 이랜드몰 품번을 입력하세요.",
+    "fields": [
+      {
+        "key": "seller_id",
+        "label": "판매자번호 (여러 개 가능)",
+        "column": "판매자번호",
+        "multiple": true,
+        "uppercase": true,
+        "required": true,
+        "job_wide": true,
+        "pattern": "(?:LV[0-9]{8}|CN[0-9]{6})",
+        "placeholder": "LV17008491, LV18012326\n줄바꿈, 쉼표 또는 공백으로 구분",
+        "error": "판매자번호는 상품 주소의 lowerVendNo 값을 입력하세요. 예: LV17008491, CN003546"
+      }
+    ]
+  },
+  "guide": {
+    "example": "TGTM26T01",
+    "examples": [
+      "TGTM26T01",
+      "ANJS26165"
+    ],
+    "format": "판매자번호를 한 개 이상 입력한 다음 품번을 한 줄씩 붙여 넣거나 품번 열이 있는 엑셀을 올리세요.",
+    "notes": "상품 주소에서 lowerVendNo= 뒤의 번호를 복사하세요. LV17008491, LV18012326처럼 쉼표·공백·줄바꿈으로 구분합니다. 동일 번호는 한 번만 사용합니다.",
+    "method": "품번별로 지정한 판매자 상품을 모두 검색하고 상품 및 옵션의 판매자번호를 재확인합니다. 단일 색상은 해당 사진을 미리 연결하고, 여러 색상은 사진 매핑에서 선택합니다.",
+    "required_columns": [
+      "품번"
+    ],
+    "invalid_examples": [
+      "판매자번호 누락",
+      "판매자명만 입력"
+    ],
+    "validation_note": "각 품번에서 지정한 판매자만 조회합니다. 일치하는 상품이 없으면 해당 품번에 사유를 표시합니다."
+  },
+  "notes": "브랜드 공통. 직접 입력·엑셀 품번에 동일한 판매자 목록을 적용합니다. 지정한 판매자 순서대로 상품별로 수집하며 사진 매핑 전에는 원본 상품번호와 판매자번호를 확인할 수 있습니다. 판매자가 올린 매장 사진도 갤러리 검수 대상에 포함합니다.",
+  "capabilities": {
+    "size": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "조회 판매자의 실제 색상별 하위 옵션과 품절 사이즈를 포함합니다."
+    },
+    "price": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "상품 및 옵션의 판매가가 다르면 빈칸으로 표시합니다."
+    },
+    "regular_price": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "상품 상세의 독립 정상가 orgSellprice를 사용합니다."
+    },
+    "category": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "이랜드몰 상품의 세부 분류를 사용합니다."
+    },
+    "main_image": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "상품 갤러리를 규격 검사 후 색상별로 매핑합니다."
+    },
+    "additional_images": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "동일 상품의 갤러리에서 추가 이미지를 선택합니다."
+    },
+    "detail_page": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "해당 판매자의 상품 설명 본문을 사용합니다."
+    }
+  },
+  "interface": "portal_v1",
+  "fields": {
+    "product_code": {
+      "label": "품번",
+      "supported": true,
+      "status": "conditional",
+      "reason": "출력 컬럼 지원 · 상품별 누락 가능"
+    },
+    "product_name": {
+      "label": "상품명",
+      "supported": true,
+      "status": "conditional",
+      "reason": "출력 컬럼 지원 · 상품별 누락 가능"
+    },
+    "color": {
+      "label": "색상",
+      "supported": true,
+      "status": "conditional",
+      "reason": "출력 컬럼 지원 · 상품별 누락 가능"
+    },
+    "product_url": {
+      "label": "상품 링크",
+      "supported": true,
+      "status": "conditional",
+      "reason": "출력 컬럼 지원 · 상품별 누락 가능"
+    },
+    "size": {
+      "label": "사이즈",
+      "supported": true,
+      "status": "conditional",
+      "reason": "조회 판매자의 실제 색상별 하위 옵션과 품절 사이즈를 포함합니다."
+    },
+    "barcode": {
+      "label": "바코드",
+      "supported": false,
+      "status": "unsupported",
+      "reason": "독립 결과 컬럼 없음"
+    },
+    "price": {
+      "label": "판매가",
+      "supported": true,
+      "status": "conditional",
+      "reason": "상품 및 옵션의 판매가가 다르면 빈칸으로 표시합니다."
+    },
+    "regular_price": {
+      "label": "정상가",
+      "supported": true,
+      "status": "conditional",
+      "reason": "상품 상세의 독립 정상가 orgSellprice를 사용합니다."
+    },
+    "category": {
+      "label": "카테고리",
+      "supported": true,
+      "status": "conditional",
+      "reason": "이랜드몰 상품의 세부 분류를 사용합니다."
+    },
+    "main_image": {
+      "label": "대표이미지",
+      "supported": true,
+      "status": "conditional",
+      "reason": "상품 갤러리를 규격 검사 후 색상별로 매핑합니다."
+    },
+    "additional_images": {
+      "label": "추가이미지",
+      "supported": true,
+      "status": "conditional",
+      "reason": "동일 상품의 갤러리에서 추가 이미지를 선택합니다."
+    },
+    "detail_page": {
+      "label": "상세페이지",
+      "supported": true,
+      "status": "conditional",
+      "reason": "해당 판매자의 상품 설명 본문을 사용합니다."
+    }
+  },
+  "column_fields": {
+    "품번": "product_code",
+    "상품명": "product_name",
+    "색상": "color",
+    "상품 링크": "product_url",
+    "판매자번호": null,
+    "상품번호": null,
+    "색상명": "color",
+    "색상코드": "color",
+    "사이즈": "size",
+    "판매가": "price",
+    "정상가": "regular_price",
+    "카테고리": "category",
+    "대표이미지": "main_image",
+    "추가이미지": "additional_images",
+    "상세페이지 HTML": "detail_page",
+    "원본 상품명": null,
+    "원본 옵션": null
+  },
+  "code_hash": "c0241931d94fd9650b1b77d765a2bc0e32a6506edb73a557f4c764fec5acc081"
+}

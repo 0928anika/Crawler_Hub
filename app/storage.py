@@ -115,6 +115,32 @@ def parse_input(data,brand):
         elif vendor:
             headers.append(header)
             for row in clean:row.append(vendor)
+    for field in brand.get('input_schema',{}).get('fields',[]):
+        if field['key']=='store_url' and brand.get('store_input'):
+            continue
+        value=str(data.get(field['key']) or '').strip()
+        if not value and field.get('required'):
+            raise ValueError(field['label']+' 값을 입력하세요.')
+        if field.get('multiple') and value:
+            parts = [part for part in re.split(r'[\s,;，、]+', value) if part]
+            if field.get('uppercase'):
+                parts = [part.upper() for part in parts]
+            if not parts or (field.get('pattern') and any(not re.fullmatch(field['pattern'], part) for part in parts)):
+                raise ValueError(field.get('error') or field['label']+' 형식을 확인하세요.')
+            value = ','.join(dict.fromkeys(parts))
+            if len(value) > 12000:
+                raise ValueError(field['label']+' 입력 목록이 너무 깁니다. 나누어 실행하세요.')
+        elif value and field.get('pattern') and not re.fullmatch(field['pattern'],value):
+            raise ValueError(field.get('error') or field['label']+' 형식을 확인하세요.')
+        column=field['column']
+        if headers.count(column)>1:
+            raise ValueError('입력 엑셀에 중복된 열이 있습니다: '+column)
+        if column not in headers:
+            headers.append(column)
+            for row in clean:row.append(value)
+        else:
+            index=headers.index(column)
+            for row in clean:row[index]=value
     return headers,clean
 
 def validate_input(data,brand):
@@ -125,12 +151,15 @@ def validate_input(data,brand):
         aliases=guide.get('aliases',{}).get(col,[col])
         if not any(x in headers for x in aliases):missing.append(col)
     errors=[];warnings=[]
+    code_schema=brand.get('input_schema',{})
     for i,row in enumerate(rows):
         code=row[0]
         if not code:errors.append(dict(row=i+2,code=code,message='품번이 비어 있습니다.'));continue
         norm=code.upper()
         if not data.get('demo',False) and guide.get('pattern') and not re.fullmatch(guide['pattern'],norm):
             warnings.append(dict(row=i+2,code=code,message='기존 크롤러의 입력 형식과 다를 수 있습니다.'))
+        if not data.get('demo',False) and code_schema.get('code_pattern') and not re.fullmatch(code_schema['code_pattern'],code):
+            errors.append(dict(row=i+2,code=code,message=code_schema.get('code_error','입력 형식을 확인하세요.')))
         if not data.get('demo',False):
             for col in guide.get('required_columns',[]):
                 match=next((h for h in guide.get('aliases',{}).get(col,[col]) if h in headers),None)

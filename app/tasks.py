@@ -221,6 +221,9 @@ class Job:
             for q,code in edits:
                 if code.upper() in live and code.upper()!=q['code'].upper():raise ValueError(f'{code}: 이미 대상 목록에 있는 품번입니다.')
             added,duplicates=[],[]
+            fixed_columns = [self.headers.index(field['column'])
+                             for field in self.brand.get('input_schema', {}).get('fields', [])
+                             if field.get('job_wide') and field.get('column') in self.headers]
             for line in str(data.get('add') or '').splitlines():
                 if not line.strip():continue
                 values=[v.strip() for v in line.split('\t')] if width>1 and '\t' in line else [line.strip()]
@@ -228,6 +231,8 @@ class Job:
                 code=re.sub(r'\s+','',str(values[0] or ''))
                 if not code:continue
                 if code.upper() in live:duplicates.append(code);continue
+                for column in fixed_columns:
+                    values[column] = self.rows[0][column]
                 for col in guide.get('required_columns',[]):
                     match=next((h for h in guide.get('aliases',{}).get(col,[col]) if h in self.headers),None)
                     if match and values[self.headers.index(match)] in ('',None):

@@ -548,18 +548,22 @@ def final_items(job,view,*,on_group=None,rebuilding=False):
     grouped={}
     for item in successful_items(job):grouped.setdefault(str(item.get('code','')).strip().upper(),[]).append(item)
     lookups={}
+    primary_listing = job.brand.get('mapping_detail_mode') == 'primary_listing' and not automatic_photo_review.enabled(job)
     for index,group in enumerate(view['groups'],1):
         if on_group:on_group(index,group['code'])
         group_items=grouped.get(group['code'],[])
         first_link=first_product_link(job,group['code'],group_items)
         detail=local_images.detail_entry(job,group['code']) if local_images.enabled(job) and not view.get('photo_review_confirmed') else None
-        compact,overflow=('',False) if view.get('photo_review_confirmed') or automatic_photo_review.enabled(job) or job.brand.get('mapping_detail_mode')=='selected_images_with_tail' else (detail['filename'],False) if detail else excel_detail(selected_detail(job,group) if manual_detail(job) else shared_detail(job,group,group_items)) if 'detail_page' in job.selected else ('',False)
+        compact,overflow=('',False) if primary_listing or view.get('photo_review_confirmed') or automatic_photo_review.enabled(job) or job.brand.get('mapping_detail_mode')=='selected_images_with_tail' else (detail['filename'],False) if detail else excel_detail(selected_detail(job,group) if manual_detail(job) else shared_detail(job,group,group_items)) if 'detail_page' in job.selected else ('',False)
         if overflow:raise ValueError(group['code']+': 공통 상세 HTML이 셀 한도를 초과합니다.')
         if group.get('folder_import') and saved_details is None:
             detail=folder_import.composite(job,group)
         for color in group['colors']:
             images=local_images.ordered_images(group,color['id'])
             if not images:continue  # Explicitly saved empty colors are omitted.
+            base=(automatic_photo_review.source_item(group_items,color) if automatic_photo_review.enabled(job) else None) or by_id[images[0]['item_id']]
+            # Multiple sellers can list the same style. Use the selected cover's listing for its details and link.
+            detail_items = [base] if primary_listing else group_items
             if group.get('folder_import'):
                 if saved_details is not None:
                     detail_key=local_images.token(group['code']) if folder_export.get('detail_scope')=='product' else local_images.image_base(group,color)
@@ -569,8 +573,11 @@ def final_items(job,view,*,on_group=None,rebuilding=False):
                 if local_images.enabled(job):
                     detail=photo_exclusion.local_detail_entry(job,group,color,images,group_items)
                     compact,overflow=detail['filename'],False
-                else:compact,overflow=excel_detail(photo_exclusion.rebuild_detail(job,group,color,images,group_items,lookups=lookups))
+                else:compact,overflow=excel_detail(photo_exclusion.rebuild_detail(job,group,color,images,detail_items,lookups=lookups))
                 if overflow:raise ValueError(group['code']+': 사진 제외 후 상세 HTML 셀 한도 초과')
+            elif primary_listing and 'detail_page' in job.selected:
+                compact,overflow=excel_detail(shared_detail(job,group,detail_items))
+                if overflow:raise ValueError(group['code']+': 판매자 상세 HTML이 셀 한도를 초과합니다.')
             elif automatic_photo_review.enabled(job) and 'detail_page' in job.selected:
                 compact,overflow=excel_detail(automatic_photo_review.detail(group,color,images,group_items,job=job))
                 if overflow:raise ValueError(group['code']+': 사진 제외 후 상세 HTML이 셀 한도를 초과합니다.')
@@ -584,19 +591,22 @@ def final_items(job,view,*,on_group=None,rebuilding=False):
                 compact,overflow=excel_detail(markup)
                 if overflow:raise ValueError(group['code']+': 선택 사진 상세 HTML이 셀 한도를 초과합니다.')
 
-            base=(automatic_photo_review.source_item(group_items,color) if automatic_photo_review.enabled(job) else None) or by_id[images[0]['item_id']];record={}
+            record={}
             for header,value in base['raw'].items():
                 field=field_for(header)
                 if field not in ('color','main_image','additional_images','detail_page'):record[header]=value
             record.update({'품번':group['code'],'상품명':group['name'],'색상':(color['color_name']+color['color_code'] if job.brand.get('color_label_format')=='name_code' else color['color_name'] or color['color_code']),
                            '색상명':color['color_name'],'색상코드':color['color_code']})
-            for header in headers:
-                if field_for(header) is not None:continue
-                values=[]
-                for image in images:
-                    value=by_id[image['item_id']]['raw'].get(header)
-                    if value is not None and value!='' and value not in values:values.append(value)
-                record[header]=values[0] if len(values)==1 else '\n'.join(str(v) for v in values) if values else None
+            if primary_listing:
+                record['상품명'] = base['name']
+            else:
+                for header in headers:
+                    if field_for(header) is not None:continue
+                    values=[]
+                    for image in images:
+                        value=by_id[image['item_id']]['raw'].get(header)
+                        if value is not None and value!='' and value not in values:values.append(value)
+                    record[header]=values[0] if len(values)==1 else '\n'.join(str(v) for v in values) if values else None
             if color.get('uncoded'):record.update(색상='',색상명='',색상코드='')
             entries=local_plan[(group['id'],color['id'])] if local_plan is not None else None
             urls=[e['filename'] for e in entries] if entries is not None else [i['url'] for i in images]
@@ -611,10 +621,12 @@ def final_items(job,view,*,on_group=None,rebuilding=False):
                 field=field_for(header)
                 value=record.get(header,record.get(next((h for h in record if field_for(h)==field),'')))
                 if field=='main_image':value=urls[0]
-                elif field=='product_url':value=first_link
+                elif field=='product_url':value=base['source_url'] if primary_listing else first_link
                 elif field=='additional_images':value=','.join(extras)
                 elif field=='detail_page':value=compact
-                elif field=='size' and 'size' in job.selected and 'size' in color:value=color['size']
+                elif field=='size' and 'size' in job.selected and 'size' in color:
+                    source_color = next((c for c in base['unmapped']['colors'] if same_color(c,color)), {}) if primary_listing else color
+                    value = source_color.get('size', value)
                 values.append(value)
             item=preview(headers,values,job.selected,allow_empty_product_name=bool(getattr(job,'brand',{}).get('allow_empty_product_name',False)),prepared_detail=(compact,overflow))
             if group.get('folder_import'):item['missing']=[]  # Local photos require neither a store link nor a color.
