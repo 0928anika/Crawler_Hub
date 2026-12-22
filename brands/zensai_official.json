@@ -50,7 +50,7 @@
     "main_image": {
       "supported": true,
       "status": "conditional",
-      "reason": "색상별 상품의 공식 #prod_image_list 원본 사진. 공개 접근·규격 검사."
+      "reason": "색상별 공식 갤러리 원본. 정지 GIF는 원본 크기의 JPG로 변환 후 실제 형식·크기·공개 접근 검사."
     },
     "additional_images": {
       "supported": true,
@@ -80,7 +80,7 @@
     ],
     "validation_note": "입력 형식 검사이며 실제 상품 존재 확인은 실행 시 수행"
   },
-  "notes": "젠사이 공식몰(아임웹). 색상마다 상품(SKU=품번+영문 색상코드)이 따로 있고 상품명 [색상] 표기를 색상명으로 사용해 자동 매핑. 사이즈는 공식 load_option.cm(POST, 로그인 없음) 응답. 사진은 cdn-optimized 주소를 같은 파일의 원본 CDN(cdn.imweb.me)으로 사용(원본 크롤러에서 운영 확인). 상품 설명 문단은 상세에서 제외. 검증 범위: 사용자 단독 크롤러(젠사이 크롤러)에서 운영 확인된 URL·선택자·응답 키를 Crawler Hub SDK 규약으로 이식. 이 코드를 작성한 환경은 해당 사이트 접속이 차단되어 실사이트 실행은 미검증이며, SDK 계약·선택 항목 생략·표 재구성은 오프라인 fixture 테스트(tests/test_oberon_brands.py)로만 확인함.",
+  "notes": "젠사이 공식몰(아임웹). 색상별 상세 SKU를 확인해 자동 매핑. 사이즈는 공식 load_option.cm 응답. 상품 설명 문단은 상세에서 제외. 확대컷·썸네일은 같은 원본 단위로 확인하며, 정지 GIF는 앱의 이미지 변환 서비스 또는 아임웹 CDN을 통해 검증된 JPG만 사용. 움직이는 GIF 제외. 검색 결과가 없을 때 일부 제목에서 누락된 코드 문자를 고려해 재조회하고 상세 SKU로 대조.",
   "interface": "portal_v1",
   "fields": {
     "product_code": {
@@ -135,7 +135,7 @@
       "label": "대표이미지",
       "supported": true,
       "status": "conditional",
-      "reason": "색상별 상품의 공식 #prod_image_list 원본 사진. 공개 접근·규격 검사."
+      "reason": "색상별 공식 갤러리 원본. 정지 GIF는 원본 크기의 JPG로 변환 후 실제 형식·크기·공개 접근 검사."
     },
     "additional_images": {
       "label": "추가이미지",
@@ -166,5 +166,5 @@
     "상세페이지 HTML": "detail_page",
     "원본 상품명": null
   },
-  "code_hash": "6ef224634377b11a8a10110b604b9359cd35dc94d3305d7f92c6f6b2c015e0f5"
+  "code_hash": "ada2d83ba1b8e5eb5cdb3fd113a584340b11d92e96fb3d94f641cc6530f75ac2"
 }

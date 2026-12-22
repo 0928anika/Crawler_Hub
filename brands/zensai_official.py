@@ -1,9 +1,9 @@
 PORTAL_API_VERSION = 1
 """젠사이 (공식 홈페이지) — 자동 색상 매핑 크롤러
 
-검증 범위: 사용자 단독 크롤러(젠사이 크롤러)에서 운영 확인된 URL·선택자·응답 키를 Crawler Hub SDK 규약으로 이식. 이 코드를 작성한 환경은 해당 사이트 접속이 차단되어 실사이트 실행은 미검증이며, SDK 계약·선택 항목 생략·표 재구성은 오프라인 fixture 테스트(tests/test_oberon_brands.py)로만 확인함.
+색상별 공식 갤러리에서 정지 GIF는 동일 크기 JPG로 변환한 후 검증한다.
 """
-REVISION = '2026-11-18-oberon-2'
+REVISION = 'zensai-gallery-3'
 
 # ───────────────────────── 공통 도우미 (브랜드 파일마다 동일하게 포함) ─────────────────────────
 import hashlib
@@ -19,6 +19,7 @@ from bs4 import BeautifulSoup
 from PIL import Image, UnidentifiedImageError
 from crawler_rules import check_public_image, validate_gallery_image, gallery_slots
 from detail_store import excel_detail
+from local_images import crop_url, wing_image_url_allowed
 from regular_price import amount, collect_regular_price, merge_regular_prices
 
 POLICY = {'checked_on': '2026-11-12', 'source': 'https://marketplace.coupang.com/mba/listing',
@@ -199,15 +200,15 @@ def inspect(ctx, url, cache, max_bytes=None):
     return cache[key]
 
 
-def shot_problem(result, url, context=''):
+def shot_problem(result, url, context='', *, gif_source=False):
     """대표·추가 후보 규칙. 빈 문자열이면 통과."""
     if result['status'] != 'accessible':
         return '공개 접근/해독 불가(' + result['status'] + '): ' + ', '.join(result.get('reasons') or [])
     width, height, fmt = result.get('width') or 0, result.get('height') or 0, result.get('format')
-    if fmt not in POLICY['formats']:
-        return '정책 외 형식 ' + str(fmt)
     if result.get('animated'):
         return '애니메이션 이미지'
+    if fmt not in POLICY['formats'] and not (gif_source and fmt == 'GIF'):
+        return '정책 외 형식 ' + str(fmt)
     if len(result['data']) > POLICY['max_bytes']:
         return '10,000,000바이트 초과'
     if min(width, height) < POLICY['min_side']:
@@ -219,6 +220,23 @@ def shot_problem(result, url, context=''):
     return ''
 
 
+def static_jpeg(ctx, source, info, cache):
+    """공개 상품컷만 변환하고, CDN의 포맷 인자 대신 실제 응답을 확인한다."""
+    variants = [
+        crop_url(source, source_format='GIF'),
+        source.replace('://cdn.imweb.me/', '://cdn-optimized.imweb.me/') + '?w=1920&f=jpg',
+    ]
+    for url in variants:
+        if not wing_image_url_allowed(url, ctx.log):
+            continue
+        result = inspect(ctx, url, cache)
+        problem = shot_problem(result, url)
+        if not problem and result['format'] == 'JPEG' and (result['width'], result['height']) == (info['width'], info['height']):
+            return url, result
+        ctx.log('정지 GIF 변환 제외: ' + (problem or '원본 크기의 JPG가 아님') + ' / ' + url, 'WARNING')
+    return '', None
+
+
 def screen_shots(ctx, urls, cache, seen=None, contexts=None):
     """규칙을 통과한 개별 컷 URL 목록(원래 순서). 같은 바이트는 1장만."""
     seen = set() if seen is None else seen
@@ -226,10 +244,15 @@ def screen_shots(ctx, urls, cache, seen=None, contexts=None):
     for url in urls:
         ctx.checkpoint()
         result = inspect(ctx, url, cache)
-        problem = shot_problem(result, url, (contexts or {}).get(url, ''))
+        gif_source = result.get('format') == 'GIF' and url.startswith('https://cdn.imweb.me/upload/') and not urlsplit(url).query
+        problem = shot_problem(result, url, (contexts or {}).get(url, ''), gif_source=gif_source)
         if problem:
             ctx.log('사진 후보 제외: ' + problem + ' / ' + url, 'WARNING')
             continue
+        if gif_source:
+            url, result = static_jpeg(ctx, url, result, cache)
+            if not url:
+                continue
         if result['digest'] in seen:
             continue
         seen.add(result['digest'])
@@ -382,11 +405,15 @@ def mine(sku, base):
 
 
 def original(url):
-    """아임웹 최적화 CDN 주소 → 같은 파일의 원본 CDN(cdn.imweb.me). 사용자 단독 크롤러에서 운영 확인한 경로."""
-    return url.replace('://cdn-optimized.imweb.me/', '://cdn.imweb.me/')
+    """확대컷과 썸네일이 가리키는 같은 업로드 원본은 한 번만 확인한다."""
+    url = url.replace('://cdn-optimized.imweb.me/', '://cdn.imweb.me/')
+    parts = urlsplit(url)
+    if url.startswith('https://cdn.imweb.me/upload/') and set(parse_qs(parts.query, keep_blank_values=True)) <= {'w', 'f'}:
+        return parts._replace(query='').geturl()
+    return url
 
 
-def search(ctx, base):
+def search_titles(ctx, base):
     text, final = get_html(ctx, SITE + '/search?' + urlencode({'keyword': base}), HOSTS)
     hits = []
     for a in soup(text).select('a[href*="idx="]'):
@@ -396,6 +423,21 @@ def search(ctx, base):
         if match and code and mine(key(code[1]), base) and match[1] not in [h[1] for h in hits]:
             hits.append((absolute(final, a['href'].split('#')[0]), match[1]))
     return hits
+
+
+def search(ctx, base):
+    hits = search_titles(ctx, base)
+    if hits:
+        return hits
+    # 공식 검색은 제목 끝의 코드만 찾기도 한다. 제목에서 빠진 문자만
+    # 보완해 후보를 찾되, crawl의 상세 SKU·색상 일치 조건은 그대로 둔다.
+    short = re.fullmatch(r'([A-Z]{3}\d[A-Z]{2}\d{2})\d(?:[A-Z]{2,3})?', base)
+    prefixed = re.fullmatch(r'V(Z[A-Z]{2}\d[A-Z]{2}\d{3}(?:[A-Z]{2,3})?)', base)
+    if short or prefixed:
+        query = (short or prefixed)[1]
+        ctx.log('검색 결과 없음 · 제목 후보 재조회 후 공식 SKU 대조: ' + query, 'INFO')
+        return search_titles(ctx, query)
+    return []
 
 
 def sizes_of(ctx, idx, referer):
@@ -490,6 +532,8 @@ def crawl(ctx):
                             body.append(src)
                 if ctx.enabled('main_image') or ctx.enabled('additional_images'):
                     accepted = screen_shots(ctx, photos, cache)
+                    if not accepted:
+                        ctx.log('대표·추가이미지 미수집: ' + sku + ' / 갤러리 원본 ' + str(len(photos)) + '장, 규격 통과 0장', 'WARNING')
                     main, extras = auto_slots(ctx, accepted, cache, '색상별 상품(SKU ' + sku + ')의 공식 #prod_image_list') if accepted else ('', [])
                     apply_images(ctx, record, main, extras)
                 if ctx.enabled('detail_page'):
