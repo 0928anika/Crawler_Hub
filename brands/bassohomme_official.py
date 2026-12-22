@@ -1,4 +1,4 @@
-"""SG Mall BASSO.Homme · category-scoped, exact style lookup."""
+"""SG Mall exact style lookup, preferring the BASSO.Homme category."""
 import hashlib
 import re
 import time
@@ -66,8 +66,8 @@ def has_code(title, code):
     return re.search(r'(?<![A-Z0-9])' + re.escape(code) + r'(?![A-Z0-9])', title, re.I)
 
 
-def lookup(ctx, code):
-    params = urlencode(dict(category_no=50, keyword=code))
+def search_hits(ctx, code, *, category=None):
+    params = urlencode({'category_no': category, 'keyword': code} if category else {'keyword': code})
     results = page(ctx, SITE + '/product/search.html?' + params)
     cards = results.select('.xans-search-result [id^="anchorBoxId_"]')
     if not cards and not results.select_one('.searchResult, .noData:not(.displaynone)'):
@@ -78,8 +78,18 @@ def lookup(ctx, code):
         link = card.select_one('.name a[href]')
         if number.isdigit() and link and has_code(text(link), code):
             hits.add(number)
+    return hits
+
+
+def lookup(ctx, code):
+    hits = search_hits(ctx, code, category=50)
     if not hits:
-        raise ProductError(code + ' · 바쏘옴므 전용관에 정확히 일치하는 품번이 없습니다.')
+        ctx.stage(code + ' SG Mall 전체 검색')
+        hits = search_hits(ctx, code)
+        if hits:
+            ctx.log(code + ' · 전용관 외 SG Mall 전체 검색에서 품번 일치')
+    if not hits:
+        raise ProductError(code + ' · SG Mall 전체 검색에서도 정확히 일치하는 품번이 없습니다.')
     if len(hits) > 1:
         raise ProductError(code + ' · 같은 품번의 공식 상품이 여러 개입니다. 상품번호 확인 필요 · ' + ', '.join(sorted(hits)))
     return hits.pop()
@@ -112,7 +122,7 @@ def identity(doc, number, code, requested):
         raise ProductError(code + ' · 요청한 색상코드가 공식 컬러 옵션과 다릅니다.')
     name = BRAND.sub('', title)
     name = re.sub(r'[\[(]?' + re.escape(code) + r'[\])]?', '', name, flags=re.I)
-    name = clean_product_name(name, ['BASSO HOMME', '바쏘옴므', '바쏘 옴므'], [])
+    name = clean_product_name(name, ['BASSO HOMME', '바쏘옴므', '바쏘 옴므', 'BASSO', '바쏘'], [])
     match = COLOR.search(name)
     color_name = match[1] if match else ''
     if match:

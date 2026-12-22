@@ -101,12 +101,41 @@ class BassoHommeTests(unittest.TestCase):
         ctx.fail_item.assert_not_called()
         params = parse_qs(urlsplit(page.call_args_list[0].args[1]).query)
         self.assertEqual(params, {'category_no': ['50'], 'keyword': [CODE]})
+        self.assertEqual(page.call_count, 2)  # No whole-mall request for a category hit.
         row = ctx.emit_result.call_args.args[0]
         self.assertEqual((row['product_code'], row['product_name'], row['category']),
                          (CODE, '컴포트 슬랙스', '슬랙스'))
         self.assertEqual((row['color_name'], row['color_code'], row['size']), ('블랙', 'BK', '78,82'))
         self.assertEqual((row['price'], row['regular_price']), (65800, 120000))
         self.assertNotIn('main_image', row)
+
+    def test_whole_mall_search_after_empty_category_or_set_only_match(self):
+        for first in (soup('<div class="searchResult">0</div>'), results(('2', CODE + 'WSB1JT96A'))):
+            ctx = Mock(product_code=CODE + '_BK')
+            ctx.enabled.return_value = False
+            doc = product(f'[BASSO] 컴포트 슬랙스 블랙 {CODE}')
+            with patch.object(sg, 'page', side_effect=[first, results(('4097', CODE)), doc]) as page:
+                sg.crawl(ctx)
+            ctx.fail_item.assert_not_called()
+            self.assertEqual(parse_qs(urlsplit(page.call_args_list[1].args[1]).query), {'keyword': [CODE]})
+            row = ctx.emit_result.call_args.args[0]
+            self.assertEqual(row['product_name'], '컴포트 슬랙스')
+            self.assertEqual(row['color_code'], 'BK')
+            self.assertEqual(row['product_url'], sg.SITE + '/product/detail.html?product_no=4097')
+
+    def test_whole_mall_is_still_exact_and_color_checked(self):
+        empty = soup('<div class="searchResult">0</div>')
+        for pages, reason in [
+            ([empty, results(('1', CODE + 'WSB1JT96A'))], '전체 검색'),
+            ([empty, results(('1', CODE), ('2', CODE))], '여러 개'),
+            ([empty, results(('4097', CODE)), product()], '색상코드'),
+            ([empty, results(('4097', CODE)), product('다른 품번')], '상세 품번 불일치'),
+        ]:
+            ctx = Mock(product_code=CODE + '_NY')
+            with patch.object(sg, 'page', side_effect=pages):
+                sg.crawl(ctx)
+            ctx.emit_result.assert_not_called()
+            self.assertIn(reason, ctx.fail_item.call_args.args[0])
 
     def test_suit_is_not_a_match_for_separates(self):
         suit = CODE + 'WSB1JT96A'
