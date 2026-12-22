@@ -1,0 +1,195 @@
+{
+  "id": "adidasgolf_official",
+  "name": "아디다스골프",
+  "category": "골프웨어",
+  "crawl_source": "공식 홈페이지",
+  "execution_level": 1,
+  "mapping_mode": "automatic",
+  "image_mode": "url",
+  "output_headers": [
+    "품번",
+    "상품명",
+    "색상",
+    "상품 링크",
+    "색상명",
+    "색상코드",
+    "사이즈",
+    "바코드",
+    "판매가",
+    "정상가",
+    "카테고리",
+    "대표이미지",
+    "추가이미지",
+    "상세페이지 HTML",
+    "원본 상품명"
+  ],
+  "extensions": [],
+  "official_color_codes": false,
+  "image_color_mapping": "verified",
+  "capabilities": {
+    "size": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 variation_list의 사이즈를 수집합니다. 화면에서 수집할 때는 사이즈 선택 버튼을 확인합니다."
+    },
+    "price": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 currentPrice 또는 sale_price를 사용하고, 상품 화면에서는 주 상품에 표시된 가격만 읽습니다."
+    },
+    "regular_price": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 standard_price 또는 할인 가격과 별도로 명시된 정상가를 사용합니다. 단일 표시 가격을 복사하지 않습니다."
+    },
+    "category": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 상품의 breadcrumb_list 또는 상품 분류 경로입니다."
+    },
+    "main_image": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 view_list 또는 현재 상품 갤러리에서 규격을 통과한 첫 사진을 사용합니다."
+    },
+    "additional_images": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "추가 사진은 최대 5장입니다. 부족하면 마지막 사진 또는 대표 사진으로 5장을 채웁니다."
+    },
+    "detail_page": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "해당 품번의 공식 사진 전체와 확인된 상품정보고시, 사이즈표를 포함합니다. 공식몰에서 제공되지 않은 자료는 생략합니다."
+    },
+    "barcode": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 variation_list의 size와 gtin을 같은 행에서 연결. 선택하면 사이즈별 행으로 전개하며 GTIN은 문자열로 보존. 없는 값은 공백."
+    }
+  },
+  "guide": {
+    "pattern": "(?i)^(?:[A-Z]{1,3}[0-9]{3,5}|https?://(?:www\\.)?adidas\\.co\\.kr/(?:[^/?#]+/)?[A-Z]{1,3}[0-9]{3,5}\\.html(?:[?#].*)?)$",
+    "format": "아디다스골프 색상별 품번 또는 한국 공식몰 상품 상세 링크",
+    "notes": "품번이나 링크를 한 줄에 하나씩 입력하세요. 바코드를 선택하면 사이즈별로 한 행씩 출력합니다.",
+    "method": "아디다스 공식 상품코드와 골프 분류를 대조합니다. API 조회가 어려우면 기존 Chrome에서 같은 품번의 상품 화면을 확인합니다.",
+    "example": "KI1387",
+    "examples": [
+      "KI1387",
+      "JX9264",
+      "KR5443",
+      "https://www.adidas.co.kr/코드케이오스-27-보아-스파이크리스-골프화/KI1387.html"
+    ],
+    "required_columns": [
+      "품번"
+    ],
+    "invalid_examples": [
+      " ",
+      "KI1387ZZ",
+      "https://www.adidas.co.kr/golf"
+    ],
+    "validation_note": "입력 형식 검사이며 실제 상품 존재 확인은 실행 시 수행"
+  },
+  "notes": "아디다스 한국 공식몰의 골프 상품을 색상별 품번으로 수집합니다. 일반 조회에 실패하면 기존 Chrome 연결을 사용합니다. 처음 연결할 때 Chrome의 원격 디버깅 승인 창이 뜨면 직접 허용해 주세요.",
+  "interface": "portal_v1",
+  "field_dependencies": {
+    "barcode": [
+      "size"
+    ]
+  },
+  "additional_image_count": 5,
+  "photo_exclusion": true,
+  "script": "adidasgolf_official.py",
+  "fields": {
+    "product_code": {
+      "label": "품번",
+      "supported": true,
+      "status": "conditional",
+      "reason": "출력 컬럼 지원 · 상품별 누락 가능"
+    },
+    "product_name": {
+      "label": "상품명",
+      "supported": true,
+      "status": "conditional",
+      "reason": "출력 컬럼 지원 · 상품별 누락 가능"
+    },
+    "color": {
+      "label": "색상",
+      "supported": true,
+      "status": "conditional",
+      "reason": "출력 컬럼 지원 · 상품별 누락 가능"
+    },
+    "product_url": {
+      "label": "상품 링크",
+      "supported": true,
+      "status": "conditional",
+      "reason": "출력 컬럼 지원 · 상품별 누락 가능"
+    },
+    "size": {
+      "label": "사이즈",
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 variation_list의 사이즈를 수집합니다. 화면에서 수집할 때는 사이즈 선택 버튼을 확인합니다."
+    },
+    "barcode": {
+      "label": "바코드",
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 variation_list의 size와 gtin을 같은 행에서 연결. 선택하면 사이즈별 행으로 전개하며 GTIN은 문자열로 보존. 없는 값은 공백."
+    },
+    "price": {
+      "label": "판매가",
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 currentPrice 또는 sale_price를 사용하고, 상품 화면에서는 주 상품에 표시된 가격만 읽습니다."
+    },
+    "regular_price": {
+      "label": "정상가",
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 standard_price 또는 할인 가격과 별도로 명시된 정상가를 사용합니다. 단일 표시 가격을 복사하지 않습니다."
+    },
+    "category": {
+      "label": "카테고리",
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 상품의 breadcrumb_list 또는 상품 분류 경로입니다."
+    },
+    "main_image": {
+      "label": "대표이미지",
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 view_list 또는 현재 상품 갤러리에서 규격을 통과한 첫 사진을 사용합니다."
+    },
+    "additional_images": {
+      "label": "추가이미지",
+      "supported": true,
+      "status": "conditional",
+      "reason": "추가 사진은 최대 5장입니다. 부족하면 마지막 사진 또는 대표 사진으로 5장을 채웁니다."
+    },
+    "detail_page": {
+      "label": "상세페이지",
+      "supported": true,
+      "status": "conditional",
+      "reason": "해당 품번의 공식 사진 전체와 확인된 상품정보고시, 사이즈표를 포함합니다. 공식몰에서 제공되지 않은 자료는 생략합니다."
+    }
+  },
+  "column_fields": {
+    "품번": "product_code",
+    "상품명": "product_name",
+    "색상": "color",
+    "상품 링크": "product_url",
+    "색상명": "color",
+    "색상코드": "color",
+    "사이즈": "size",
+    "바코드": "barcode",
+    "판매가": "price",
+    "정상가": "regular_price",
+    "카테고리": "category",
+    "대표이미지": "main_image",
+    "추가이미지": "additional_images",
+    "상세페이지 HTML": "detail_page",
+    "원본 상품명": null
+  },
+  "code_hash": "a52e3564b5b647a8713ca7b4017aa2720d606eaa5f4958f667c494ee51b42065"
+}

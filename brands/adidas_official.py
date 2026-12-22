@@ -65,7 +65,7 @@ def fetch(ctx, url, hosts, *, data=None, headers=None, limit=8000000, timeout=20
             code = exc.code
             exc.close()
             failure = 'HTTP ' + str(code) + ': ' + url
-            if code in (400, 401, 403, 404, 410):
+            if code in (400, 401, 403, 404, 410, 429):
                 raise CrawlError(failure) from None
         except (URLError, TimeoutError, OSError) as exc:
             failure = '통신 오류: ' + url + ': ' + str(exc)
@@ -506,12 +506,17 @@ def crawl(ctx):
     if not re.fullmatch(r'[A-Z]{1,3}\d{3,5}', raw):
         ctx.fail_item('아디다스 상품코드 형식 오류(예: JZ3160)')
         raise CrawlError('품번 형식 오류')
-    if ctx.enabled('barcode') and not ctx.enabled('size'):ctx.selected=ctx.selected|{'size'}
     ctx.log('아디다스 코드 버전: ' + REVISION, 'INFO')
+    collect_article(ctx, raw, fetch_product)
+
+
+def collect_article(ctx, raw, loader, *, photo_loader=None, chart_loader=None):
+    # 두 공식몰 항목 모두 같은 상품코드·가격·사이즈·바코드 출력 규칙을 사용한다.
+    if ctx.enabled('barcode') and not ctx.enabled('size'):ctx.selected=ctx.selected|{'size'}
     cache = {}
     try:
         ctx.stage('아디다스 공식 상품 조회: ' + raw)
-        product = fetch_product(ctx, raw)
+        product = loader(ctx, raw)
         attrs = product.get('attribute_list') or {}
         name_raw = str(product.get('name') or '').strip()
         if not name_raw:
@@ -539,6 +544,8 @@ def crawl(ctx):
             crumbs = [b.get('text') for b in product.get('breadcrumb_list') or [] if b.get('text')]
             record['category'] = ' > '.join(crumbs)
         photos = gallery(product) if (ctx.enabled('main_image') or ctx.enabled('additional_images') or ctx.enabled('detail_page')) else []
+        if photo_loader and photos:
+            photos = photo_loader(ctx, raw, photos, cache)
         if ctx.enabled('main_image') or ctx.enabled('additional_images'):
             accepted = screen_shots(ctx, photos, cache)
             main, extras = auto_slots(ctx, accepted, cache, '아디다스 상품코드 ' + raw + '(색상 1개)의 공식 view_list') if accepted else ('', [])
@@ -546,7 +553,7 @@ def crawl(ctx):
         if ctx.enabled('detail_page'):
             certificate = product.get('product_certificates') or {}
             notice = notice_table([(label, certificate.get(key)) for label, key in NOTICE_FIELDS])
-            record['detail_page'] = build_detail(ctx, detail_images(ctx, photos, cache), notice, size_chart(ctx, product))
+            record['detail_page'] = build_detail(ctx, detail_images(ctx, photos, cache), notice, (chart_loader or size_chart)(ctx, product))
         if ctx.enabled('barcode'):
             variations=product.get('variation_list') or []
             if not variations:
@@ -695,11 +702,11 @@ def connection_alive(info):
 
 
 
-def ensure_connection(ctx):
+def ensure_connection(ctx, *, require_golf=False):
     folder=connection_folder();folder.mkdir(parents=True,exist_ok=True);info=connection_info()
     if info and info.get('ready'):
         try:
-            if connection_call(info,'/health').get('ok'):return info
+            if connection_call(info,'/health').get('ok') and (not require_golf or info.get('golf')):return info
             connection_call(info,'/stop',{})
             info=None
         except Exception:
@@ -724,7 +731,7 @@ def ensure_connection(ctx):
 
 def browser_request(ctx,path,data):
     from concurrent.futures import ThreadPoolExecutor
-    info=ensure_connection(ctx);pool=ThreadPoolExecutor(max_workers=1);future=pool.submit(connection_call,info,path,data,100)
+    info=ensure_connection(ctx,require_golf=path=='/golf');pool=ThreadPoolExecutor(max_workers=1);future=pool.submit(connection_call,info,path,data,100)
     try:
         while not future.done():ctx.checkpoint();time.sleep(.1)
         result=future.result()
@@ -759,7 +766,10 @@ def run_existing_adidas_browser():
                 length=int(self.headers.get('Content-Length','0'))
                 if not 0<length<10000:raise CrawlError('잘못된 요청 크기')
                 data=json.loads(self.rfile.read(length))
-                if self.path=='/product':
+                if self.path=='/golf':
+                    from adidasgolf_official import browser_golf
+                    result=browser_golf(Handler.context,data)
+                elif self.path=='/product':
                     pid=str(data.get('article') or '').upper()
                     if not re.fullmatch(r'[A-Z]{1,3}[0-9]{3,5}',pid):raise CrawlError('상품코드 형식 오류')
                     result=browser_product(Handler.context,pid)
@@ -771,7 +781,7 @@ def run_existing_adidas_browser():
                 self.send_json({'ok':True,'data':result})
             except Exception as exc:self.send_json({'ok':False,'error':str(exc)})
     server=HTTPServer(('127.0.0.1',0),Handler);server.timeout=.2
-    info={'port':server.server_port,'token':token,'ready':False,'pid':os.getpid(),'started':time.time()}
+    info={'port':server.server_port,'token':token,'golf':True,'ready':False,'pid':os.getpid(),'started':time.time()}
     def save():
         target=folder/'connection.json';temporary=target.with_suffix('.tmp');temporary.write_text(json.dumps(info),encoding='utf-8');temporary.replace(target)
     save()

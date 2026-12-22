@@ -179,7 +179,7 @@
     "원본 상품명": null,
     "바코드": "barcode"
   },
-  "code_hash": "d3dd4e52667f3f372edc30aca342c7e52a602c14ff7731865ebdd14700deec66",
+  "code_hash": "4bbd238d19bd28f4b20bfc167d04f2c8f1e1af45b1ce6f93b19333b79c3aea9f",
   "field_dependencies": {
     "barcode": [
       "size"
