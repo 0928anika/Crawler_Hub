@@ -7,6 +7,7 @@ from urllib.request import build_opener
 from urllib.parse import urlsplit, unquote, urlencode, urljoin, parse_qs
 from concurrent.futures import ThreadPoolExecutor
 from bs4 import BeautifulSoup
+from naver_brand_search import search_results
 from PIL import Image, ImageChops, ImageOps
 from crawler_rules import check_public_image
 from local_images import wing_image_url_allowed
@@ -110,11 +111,14 @@ def navigate_search(ctx,page,identifier,url):
         page.wait_for_timeout(250);current=urlsplit(page.url)
         if current.hostname!='brand.naver.com' or current.path.rstrip('/')!='/'+STORE+'/search' or parse_qs(current.query).get('q')!=[identifier]:
             raise ValueError('[검색 접근 실패] 공식 품번 검색 주소 불일치 또는 로그인·접근 인증 필요')
-        state=state_from(page.content())
+        source=page.content()
+        state=state_from(source)
         if (state.get('channel') or {}).get('channelUid')!=CHANNEL_UID:raise ValueError('공식 검색 스토어 채널 불일치')
         condition=state.get('keywordSearchCondition') or {}
         effective=str(condition.get('keyword') or '').strip()
-        if not effective or effective.casefold()==identifier.casefold():return state
+        if not effective or effective.casefold()==identifier.casefold():
+            state['keywordSearch']=search_results(source,state,identifier,url)
+            return state
         if attempt:raise ValueError('[검색어 원문 확인 실패] 네이버가 요청 품번을 다른 검색어로 변환했습니다: '+identifier+' → '+effective)
         ctx.log('네이버 검색어 자동 변환 감지: '+identifier+' → '+effective+' / 입력 품번 그대로 다시 검색합니다.','INFO')
         url=search_url(identifier,int((parse_qs(current.query).get('page') or ['1'])[0]))

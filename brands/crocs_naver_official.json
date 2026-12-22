@@ -102,9 +102,9 @@
     },
     "product_url": {
       "label": "상품 링크",
-      "supported": false,
-      "status": "unsupported",
-      "reason": "독립 결과 컬럼 없음"
+      "supported": true,
+      "status": "conditional",
+      "reason": "출력 컬럼 지원 · 상품별 누락 가능"
     },
     "size": {
       "label": "사이즈",
@@ -112,11 +112,23 @@
       "status": "conditional",
       "reason": "공식 옵션 조합의 사이즈 원문. 품절 포함, 220_M3W5 같은 mm/US 복합 표기 유지."
     },
+    "barcode": {
+      "label": "바코드",
+      "supported": false,
+      "status": "unsupported",
+      "reason": "독립 결과 컬럼 없음"
+    },
     "price": {
       "label": "판매가",
       "supported": true,
       "status": "conditional",
       "reason": "공식 discountedSalePrice 또는 benefitsView.discountedSalePrice의 공개 판매가. 옵션 추가금 반영. 쿠폰/회원가 제외."
+    },
+    "regular_price": {
+      "label": "정상가",
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 할인 전 salePrice와 별도 할인 판매가를 대조. 실제 할인 전 가격이 독립 표시되는 경우만 정상가, 확인 불가 시 빈칸."
     },
     "category": {
       "label": "카테고리",
@@ -141,29 +153,23 @@
       "supported": true,
       "status": "conditional",
       "reason": "공식 본문 원본 이미지를 유지해 이미지 안 사이즈표 보존. 별도 사이즈표 생성 없음. 고시 표에서 A/S 책임자와 전화번호 제외. 별도 공통 안내 파일은 제외하되, 본문과 합쳐진 배송 안내는 원본 URL 방식에서 함께 유지."
-    },
-    "regular_price": {
-      "label": "정상가",
-      "supported": true,
-      "status": "conditional",
-      "reason": "공식 할인 전 salePrice와 별도 할인 판매가를 대조. 실제 할인 전 가격이 독립 표시되는 경우만 정상가, 확인 불가 시 빈칸."
     }
   },
   "column_fields": {
     "품번": "product_code",
     "상품명": "product_name",
     "색상": "color",
+    "상품 링크": "product_url",
     "색상명": "color",
     "색상코드": "color",
     "사이즈": "size",
     "판매가": "price",
+    "정상가": "regular_price",
     "카테고리": "category",
     "대표이미지": "main_image",
     "추가이미지": "additional_images",
-    "상세페이지 HTML": "detail_page",
-    "정상가": "regular_price",
-    "상품 링크": "product_url"
+    "상세페이지 HTML": "detail_page"
   },
   "image_mode": "url",
-  "code_hash": "ac13c0144491478706eb0882ef70e897871f6c5f08d0bf5b39facedd366e0674"
+  "code_hash": "5e7b8f70141a1abfcb44a410506c10b292acad4e1445987415a85af9d0f5acab"
 }

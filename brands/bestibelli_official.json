@@ -69,17 +69,17 @@
     ],
     "pattern": "^[A-Za-z0-9][A-Za-z0-9-]{4,29}$",
     "format": "색상 접미사 없는 기본 품번",
-    "notes": "사진의 색상을 수동 매핑합니다. 품번_색상코드 지정은 지원하지 않습니다.",
-    "method": "공식 스토어 검색 q와 keywordSearch.simpleProducts의 모델명 확인, 상품 응답의 모델명·상품번호·채널 ID 재확인.",
+    "notes": "Chrome에서 베스띠벨리 공식 스토어를 열어두고 연결 허용을 켜세요. 처음 연결 시 허용 후 다음 품번에도 연결을 유지합니다. 다른 탭이나 프로그램에서 작업해도 수집이 진행됩니다. 사진 색상은 수동 매핑합니다.",
+    "method": "로그인한 기존 Chrome에 연결을 유지하고 스토어 내부 원문 검색(ignoreExp=1)의 공식 모델명 또는 정확한 품번 카드를 확인합니다. 상품번호·공식 채널·모델명을 재확인합니다.",
     "required_columns": [
       "품번"
     ],
     "invalid_examples": [
       "BPDJX7626_GY"
     ],
-    "validation_note": "형식 검사이며 실제 상품 존재는 실행 시 확인. 최초 요청서의 ER3CL862는 미검증. 사용자 제공 검색·상품·상세 HTML로 ES4OKL55를 검증했으며 스마트스토어 자동 접속 성공을 의미하지 않음."
+    "validation_note": "검색 0건·정확한 품번 미확인·접근 제한·본문 미로딩을 구분합니다. 다른 품번을 임의로 열지 않습니다."
   },
-  "notes": "Microsoft Edge와 Playwright가 필요합니다. 일반 Edge 비로그인 공개 상품 응답을 수집하며 로그인 쿠키·인증정보를 코드에 넣지 않습니다. 모든 개별 상품 사진과 공식 색상 후보를 수동 매핑 화면에 전달합니다. 사이즈/가격이 전 색상 공통인 경우에만 기입하며 차이가 있으면 빈칸입니다. 공식 품번 폴더의 본문 이미지만 보존하며 이미지에 포함된 고시를 별도 표로 생성하지 않습니다. 정상가는 독립 공식 필드 미확인으로 미지원입니다. 네이버 접근 제한은 우회하지 않고 원인을 표시합니다.",
+  "notes": "팜스프링스와 같은 기존 Chrome 연결 허용 방식. Chrome의 chrome://inspect/#remote-debugging 연결 허용을 켜고 베스띠벨리 스토어 탭을 열어두세요. 별도 연결 도우미가 로그인 세션을 재사용하며 Chrome 창을 닫거나 앞으로 가져오지 않습니다. 다른 탭/프로그램 작업 중에도 검색과 상세 로딩을 유지합니다. 동적 검색 화면의 정확한 품번 카드와 공식 모델명·채널을 검증합니다. 모든 유효 갤러리 사진을 수동 매핑 후보로 전달하고 품번별 본문 원본만 보존합니다. 고시/사이즈표 별도 생성 없음. 독립 정상가는 미지원이며 접근 제한·인증은 직접 해결해야 합니다. 업데이트 후 새 수집부터 적용됩니다.",
   "interface": "portal_v1",
   "fields": {
     "product_code": {
@@ -102,9 +102,9 @@
     },
     "product_url": {
       "label": "상품 링크",
-      "supported": false,
-      "status": "unsupported",
-      "reason": "독립 결과 컬럼 없음"
+      "supported": true,
+      "status": "conditional",
+      "reason": "출력 컬럼 지원 · 상품별 누락 가능"
     },
     "size": {
       "label": "사이즈",
@@ -112,11 +112,23 @@
       "status": "conditional",
       "reason": "공식 options와 optionCombinations로 색상별 사이즈 전체를 확인. 품절 포함. 전 색상이 동일한 경우에만 공통 값 출력, 다르면 빈칸."
     },
+    "barcode": {
+      "label": "바코드",
+      "supported": false,
+      "status": "unsupported",
+      "reason": "독립 결과 컬럼 없음"
+    },
     "price": {
       "label": "판매가",
       "supported": true,
       "status": "conditional",
       "reason": "공식 benefitsView.discountedSalePrice 현재 공개 판매가. 모든 옵션 추가금 0이 확인된 경우만 공통 값 출력, 다른 경우 빈칸."
+    },
+    "regular_price": {
+      "label": "정상가",
+      "supported": false,
+      "status": "unsupported",
+      "reason": "독립 정상가/소비자가 필드 미확인. salePrice는 할인 전 기본 판매가 필드이므로 정상가 대체값으로 재사용하지 않음."
     },
     "category": {
       "label": "카테고리",
@@ -141,29 +153,23 @@
       "supported": true,
       "status": "conditional",
       "reason": "실제 contents.renderContent의 공식 품번 폴더 본문 이미지 보존. 고시는 본문 이미지에 포함되므로 별도 표 생성 없음. event/공통 안내/배송/관리/리뷰/추천 제외."
-    },
-    "regular_price": {
-      "label": "정상가",
-      "supported": false,
-      "status": "unsupported",
-      "reason": "독립 정상가/소비자가 필드 미확인. salePrice는 할인 전 기본 판매가 필드이므로 정상가 대체값으로 재사용하지 않음."
     }
   },
   "column_fields": {
     "품번": "product_code",
     "상품명": "product_name",
     "색상": "color",
+    "상품 링크": "product_url",
     "색상명": "color",
     "색상코드": "color",
     "사이즈": "size",
     "판매가": "price",
+    "정상가": "regular_price",
     "카테고리": "category",
     "대표이미지": "main_image",
     "추가이미지": "additional_images",
-    "상세페이지 HTML": "detail_page",
-    "정상가": "regular_price",
-    "상품 링크": "product_url"
+    "상세페이지 HTML": "detail_page"
   },
-  "code_hash": "e6d1aa5168129480f7abfd460243717e0f4bb61199527812de53498fd23d490c",
+  "code_hash": "fe67fc8fb261b6d23be0387cce06abac4a88f5e6db7f5858bf2151f7909c8aa9",
   "image_mode": "url"
 }

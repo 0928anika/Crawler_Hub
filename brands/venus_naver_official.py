@@ -14,6 +14,7 @@ from urllib.request import build_opener
 from urllib.error import URLError
 from urllib.parse import urlsplit, unquote, urlencode, urljoin
 from bs4 import BeautifulSoup
+from naver_brand_search import search_results
 from PIL import Image
 from crawler_rules import check_public_image, gallery_slots
 SITE = 'https://brand.naver.com'
@@ -362,13 +363,26 @@ def resolve_numbers(ctx,browser,identifier,page=None):
     if re.fullmatch(r'[1-9][0-9]{5,19}',identifier):return [identifier]
     page=page if page is not None else existing_product_tab(browser);numbers=[];seen=set()
     for index in range(1,11):
-        ctx.checkpoint();url=SITE+'/'+STORE+'/search?'+urlencode({'q':identifier,'page':index})
+        ctx.checkpoint();url=SITE+'/'+STORE+'/search?'+urlencode({'q':identifier,'page':index,'ignoreExp':1})
         response=page.goto(url,wait_until='domcontentloaded',timeout=30000)
         if response and response.status>=400:raise ValueError('[검색 접근 제한] 네이버 HTTP '+str(response.status)+' / 상품 없음이 아닙니다.')
         page.wait_for_timeout(1000)
         if urlsplit(page.url).hostname!='brand.naver.com':raise ValueError('[검색 접근 실패] 로그인·접근 인증이 필요합니다.')
         source=page.content()
         if any(word in source for word in ('비정상적인 접근', '접속이 제한', '접근이 제한')):raise ValueError('[검색 접근 제한] 상품 없음이 아닙니다.')
+        data=search_results(source,state_from(source),identifier,url)
+        rows=data.get('simpleProducts')
+        if isinstance(rows,list) and isinstance(data.get('totalCount'),int) and str(data.get('keyword') or '').casefold()==identifier.casefold():
+            if not data['totalCount']:raise ValueError('[검색 결과 0건] '+identifier)
+            count=len(seen)
+            for row in rows:
+                number=str(row.get('id') or '')
+                if not number.isdigit():raise ValueError('공식 검색 상품번호 누락')
+                seen.add(number)
+                if exact_model(row,identifier) and number not in numbers:numbers.append(number)
+            if len(seen)>=data['totalCount']:break
+            if len(seen)==count:raise ValueError('공식 검색 페이지 반복/누락')
+            continue
         links=page.locator('a[href]').evaluate_all('(nodes) => nodes.map(n => n.href)')
         added=[]
         for link in links:
@@ -791,7 +805,7 @@ def broker_folder():
     return home/'browser-profiles/venus_naver_official/existing-connection'
 
 
-def broker_version():return 'venus-naver-v5'
+def broker_version():return 'venus-naver-v6'
 
 def compatible_broker_versions():return {broker_version()}
 

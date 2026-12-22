@@ -2,11 +2,12 @@ PORTAL_API_VERSION = 1
 import hashlib, html, io, json, re, time, base64, binascii
 from urllib.parse import parse_qs, quote, urlencode, urljoin, urlsplit, unquote
 from bs4 import BeautifulSoup
+from naver_brand_search import search_results
 from PIL import Image
 from crawler_rules import check_public_image, gallery_slots
 SITE = 'https://brand.naver.com'
 STORE = 'crocs'
-REVISION = '2026-11-16-crocs-naver-5-restore-body'
+REVISION = 'crocs-naver-query-state-1'
 POLICY = dict(min_side=500,max_bytes=10000000,max_aspect=1.8,formats=['JPEG','PNG','WEBP'])
 
 
@@ -38,7 +39,7 @@ def navigate(ctx,page,url):
 
 
 def discover(ctx,page,code):
-    pending = [SITE+'/'+STORE+'/search?'+urlencode({'q':code})]
+    pending = [SITE+'/'+STORE+'/search?'+urlencode({'q':code,'ignoreExp':1})]
     visited, seen, found = set(),set(),{}
     channel_uid = None
     models = set()
@@ -48,7 +49,9 @@ def discover(ctx,page,code):
         if url in visited:continue
         if len(visited)>=30:raise ValueError('검색 페이지 안전 한도 초과')
         visited.add(url);navigate(ctx,page,url)
-        state = state_from(page.content());search = state.get('keywordSearch') or {}
+        source = page.content()
+        state = state_from(source)
+        search = search_results(source,state,code,url)
         channel_uid = (state.get('channel') or {}).get('channelUid')
         rows = search.get('simpleProducts')
         if search.get('keyword','').upper()!=code or not isinstance(rows,list) or not isinstance(search.get('totalCount'),int):
