@@ -1,0 +1,183 @@
+{
+  "id": "bassohomme_official",
+  "name": "바쏘옴므",
+  "category": "남성의류",
+  "crawl_source": "공식 홈페이지 (SG Mall)",
+  "site_url": "https://official-sg.co.kr/product/list.html?cate_no=50",
+  "script": "bassohomme_official.py",
+  "execution_level": 1,
+  "mapping_mode": "automatic",
+  "image_mode": "url",
+  "image_color_mapping": "verified",
+  "official_color_codes": true,
+  "photo_exclusion": true,
+  "photo_review_detail_mode": "linked_images",
+  "additional_image_count": 5,
+  "output_headers": [
+    "품번",
+    "상품명",
+    "색상",
+    "상품 링크",
+    "색상명",
+    "색상코드",
+    "사이즈",
+    "판매가",
+    "정상가",
+    "카테고리",
+    "대표이미지",
+    "추가이미지",
+    "상세페이지 HTML"
+  ],
+  "extensions": [],
+  "guide": {
+    "example": "WSB1MP96A",
+    "examples": [
+      "WSB1MP96A",
+      "WSB1MP97A_NY",
+      "WSY4CJ12A",
+      "WSZ5UA29A"
+    ],
+    "pattern": "(?i)(?:[A-Z]{2}[A-Z0-9]\\d[A-Z]{2}\\d{2}[A-Z0-9]){1,2}(?:_[A-Z0-9]{1,8})?",
+    "format": "SG Mall의 바쏘옴므 전체 품번을 한 줄에 하나씩 입력하세요. 품번_색상코드도 가능합니다.",
+    "notes": "색상별로 품번이 다릅니다. 단품과 세트의 품번은 구분합니다. 한글 색상명이 없으면 공식 코드만 사용합니다. 수집 후 사진 제외에서 개별 사진을 제외하거나 복원할 수 있습니다.",
+    "method": "바쏘옴므 전용관에서 품번을 정확히 검색하고 상품번호·품번·컬러 옵션을 대조합니다. SG몰 대표 사진과 상세 원본의 개별 컷을 검증해 수집합니다.",
+    "required_columns": [
+      "품번"
+    ],
+    "invalid_examples": [
+      "WSB1MP9",
+      "블랙",
+      "WSB1MP96A_"
+    ],
+    "validation_note": "검색 결과가 없거나 다른 색상코드를 입력하면 품번별로 사유를 표시합니다."
+  },
+  "capabilities": {
+    "size": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 사이즈 선택 목록에서 품절 및 비활성 옵션까지 표시 순서대로 수집합니다."
+    },
+    "price": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식몰의 할인가 또는 표시 판매가입니다. 회원 전용 쿠폰은 포함하지 않습니다."
+    },
+    "regular_price": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 소비자가가 있을 때만 수집합니다."
+    },
+    "category": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식몰 분류를 사용합니다. 행사 분류만 있으면 상품명에 명시된 종류를 사용합니다."
+    },
+    "main_image": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "품번과 공식 컬러 옵션을 검증한 대표 사진을 사용합니다."
+    },
+    "additional_images": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "상세 원본의 독립 상품컷을 공통 크롭 서비스로 분리합니다. 5장 미만이면 마지막 사진을 반복합니다. 사진 제외와 복원을 지원합니다."
+    },
+    "detail_page": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "공통 홍보·배송 배너는 제외하고 사이즈표와 상품정보는 유지합니다. 컷 경계가 불확실한 경우 상세 원본을 사용합니다."
+    }
+  },
+  "notes": "",
+  "interface": "portal_v1",
+  "fields": {
+    "product_code": {
+      "label": "품번",
+      "supported": true,
+      "status": "conditional",
+      "reason": "출력 컬럼 지원 · 상품별 누락 가능"
+    },
+    "product_name": {
+      "label": "상품명",
+      "supported": true,
+      "status": "conditional",
+      "reason": "출력 컬럼 지원 · 상품별 누락 가능"
+    },
+    "color": {
+      "label": "색상",
+      "supported": true,
+      "status": "conditional",
+      "reason": "출력 컬럼 지원 · 상품별 누락 가능"
+    },
+    "product_url": {
+      "label": "상품 링크",
+      "supported": true,
+      "status": "conditional",
+      "reason": "출력 컬럼 지원 · 상품별 누락 가능"
+    },
+    "size": {
+      "label": "사이즈",
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 사이즈 선택 목록에서 품절 및 비활성 옵션까지 표시 순서대로 수집합니다."
+    },
+    "barcode": {
+      "label": "바코드",
+      "supported": false,
+      "status": "unsupported",
+      "reason": "독립 결과 컬럼 없음"
+    },
+    "price": {
+      "label": "판매가",
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식몰의 할인가 또는 표시 판매가입니다. 회원 전용 쿠폰은 포함하지 않습니다."
+    },
+    "regular_price": {
+      "label": "정상가",
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 소비자가가 있을 때만 수집합니다."
+    },
+    "category": {
+      "label": "카테고리",
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식몰 분류를 사용합니다. 행사 분류만 있으면 상품명에 명시된 종류를 사용합니다."
+    },
+    "main_image": {
+      "label": "대표이미지",
+      "supported": true,
+      "status": "conditional",
+      "reason": "품번과 공식 컬러 옵션을 검증한 대표 사진을 사용합니다."
+    },
+    "additional_images": {
+      "label": "추가이미지",
+      "supported": true,
+      "status": "conditional",
+      "reason": "상세 원본의 독립 상품컷을 공통 크롭 서비스로 분리합니다. 5장 미만이면 마지막 사진을 반복합니다. 사진 제외와 복원을 지원합니다."
+    },
+    "detail_page": {
+      "label": "상세페이지",
+      "supported": true,
+      "status": "conditional",
+      "reason": "공통 홍보·배송 배너는 제외하고 사이즈표와 상품정보는 유지합니다. 컷 경계가 불확실한 경우 상세 원본을 사용합니다."
+    }
+  },
+  "column_fields": {
+    "품번": "product_code",
+    "상품명": "product_name",
+    "색상": "color",
+    "상품 링크": "product_url",
+    "색상명": "color",
+    "색상코드": "color",
+    "사이즈": "size",
+    "판매가": "price",
+    "정상가": "regular_price",
+    "카테고리": "category",
+    "대표이미지": "main_image",
+    "추가이미지": "additional_images",
+    "상세페이지 HTML": "detail_page"
+  },
+  "code_hash": "43b73b08147a492c8351236a8a303848b5658f744bc359354305d8d4c3407512"
+}

@@ -69,7 +69,7 @@ def body_image_urls(markup,base_url):
     urls=[]
     for node in BeautifulSoup(markup,'html.parser').find_all(['img','h2','h3','h4']):
         if info_heading(node):break
-        if node.name!='img':continue
+        if node.name!='img' or node.get('data-photo-review')=='ignore':continue
         raw=node.get('data-src') or node.get('src') or ''
         url=urljoin(base_url,raw);parsed=urlsplit(url)
         if parsed.scheme not in ('http','https') or not parsed.hostname or parsed.username or parsed.password:continue
