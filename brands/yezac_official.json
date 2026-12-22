@@ -1,0 +1,185 @@
+{
+  "id": "yezac_official",
+  "name": "예작",
+  "category": "남성의류",
+  "crawl_source": "공식 홈페이지 (하이진닷컴)",
+  "site_url": "https://www.hy-zin.com/yezac/index.php",
+  "execution_level": 1,
+  "mapping_mode": "automatic",
+  "image_mode": "url",
+  "image_color_mapping": "verified",
+  "official_color_codes": true,
+  "photo_exclusion": true,
+  "photo_review_detail_mode": "linked_images",
+  "additional_image_count": 5,
+  "output_headers": [
+    "품번",
+    "상품명",
+    "색상",
+    "상품 링크",
+    "색상명",
+    "색상코드",
+    "사이즈",
+    "판매가",
+    "정상가",
+    "카테고리",
+    "대표이미지",
+    "추가이미지",
+    "상세페이지 HTML",
+    "원본 상품명"
+  ],
+  "extensions": [],
+  "capabilities": {
+    "size": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "구매 옵션에 표시된 품절 포함 전체 사이즈입니다. 옵션이 없으면 상품정보고시의 치수를 확인합니다."
+    },
+    "price": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 상품 판매가(set_goods_price)를 수집합니다. 쿠폰 가격은 적용하지 않습니다."
+    },
+    "regular_price": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 정상가(set_goods_fixedPrice)가 있는 경우에만 수집합니다."
+    },
+    "category": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "상품의 공식 분류 경로를 사용합니다. 신상품 등 기획 분류만 있을 때는 상품명에 명시된 종류를 확인합니다."
+    },
+    "main_image": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 색상별 개별 상품 갤러리에서 규격을 통과한 첫 사진을 사용합니다."
+    },
+    "additional_images": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "추가 사진은 5장입니다. 부족하면 마지막 유효 사진을 반복하며, 대표 사진만 있으면 해당 사진을 재사용합니다."
+    },
+    "detail_page": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "상품 본문 사진과 제공된 사이즈표, 상품정보고시를 포함합니다. 배송 및 교환 안내, 추천 상품은 제외합니다."
+    }
+  },
+  "guide": {
+    "example": "YJFWUA755",
+    "examples": [
+      "YJFWUA755",
+      "YJFWUA755NY",
+      "YJESUS534_BL",
+      "https://www.hy-zin.com/goods/goods_view.php?goodsNo=1000013715"
+    ],
+    "pattern": "(?i)^(?:Y[A-Z0-9]{8}(?:[_-]?[A-Z0-9]{2})?|https?://(?:(?:www|m)\\.)?hy-zin\\.com/goods/goods_view\\.php\\?(?:[^#\\s]*&)?goodsNo=[0-9]+(?:[&#]\\S*)?)$",
+    "format": "예작(YEZAC) 품번, 색상코드 포함 품번 또는 하이진닷컴 상품 링크",
+    "notes": "YJFWUA755는 전체 색상을 수집합니다. YJFWUA755NY와 YJFWUA755_NY는 네이비만 수집합니다. 링크는 해당 상품 색상만 수집합니다.",
+    "method": "하이진닷컴에서 예작 브랜드와 상세 품번을 대조하고 각 상품의 선택 색상과 갤러리를 자동 연결합니다.",
+    "required_columns": [
+      "품번"
+    ],
+    "invalid_examples": [
+      "YJ",
+      "YJFWUA755N",
+      " "
+    ],
+    "validation_note": "입력 형식만 검사하며 상품과 색상은 공식몰에서 확인합니다."
+  },
+  "notes": "",
+  "script": "yezac_official.py",
+  "interface": "portal_v1",
+  "fields": {
+    "product_code": {
+      "label": "품번",
+      "supported": true,
+      "status": "conditional",
+      "reason": "출력 컬럼 지원 · 상품별 누락 가능"
+    },
+    "product_name": {
+      "label": "상품명",
+      "supported": true,
+      "status": "conditional",
+      "reason": "출력 컬럼 지원 · 상품별 누락 가능"
+    },
+    "color": {
+      "label": "색상",
+      "supported": true,
+      "status": "conditional",
+      "reason": "출력 컬럼 지원 · 상품별 누락 가능"
+    },
+    "product_url": {
+      "label": "상품 링크",
+      "supported": true,
+      "status": "conditional",
+      "reason": "출력 컬럼 지원 · 상품별 누락 가능"
+    },
+    "size": {
+      "label": "사이즈",
+      "supported": true,
+      "status": "conditional",
+      "reason": "구매 옵션에 표시된 품절 포함 전체 사이즈입니다. 옵션이 없으면 상품정보고시의 치수를 확인합니다."
+    },
+    "barcode": {
+      "label": "바코드",
+      "supported": false,
+      "status": "unsupported",
+      "reason": "독립 결과 컬럼 없음"
+    },
+    "price": {
+      "label": "판매가",
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 상품 판매가(set_goods_price)를 수집합니다. 쿠폰 가격은 적용하지 않습니다."
+    },
+    "regular_price": {
+      "label": "정상가",
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 정상가(set_goods_fixedPrice)가 있는 경우에만 수집합니다."
+    },
+    "category": {
+      "label": "카테고리",
+      "supported": true,
+      "status": "conditional",
+      "reason": "상품의 공식 분류 경로를 사용합니다. 신상품 등 기획 분류만 있을 때는 상품명에 명시된 종류를 확인합니다."
+    },
+    "main_image": {
+      "label": "대표이미지",
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 색상별 개별 상품 갤러리에서 규격을 통과한 첫 사진을 사용합니다."
+    },
+    "additional_images": {
+      "label": "추가이미지",
+      "supported": true,
+      "status": "conditional",
+      "reason": "추가 사진은 5장입니다. 부족하면 마지막 유효 사진을 반복하며, 대표 사진만 있으면 해당 사진을 재사용합니다."
+    },
+    "detail_page": {
+      "label": "상세페이지",
+      "supported": true,
+      "status": "conditional",
+      "reason": "상품 본문 사진과 제공된 사이즈표, 상품정보고시를 포함합니다. 배송 및 교환 안내, 추천 상품은 제외합니다."
+    }
+  },
+  "column_fields": {
+    "품번": "product_code",
+    "상품명": "product_name",
+    "색상": "color",
+    "상품 링크": "product_url",
+    "색상명": "color",
+    "색상코드": "color",
+    "사이즈": "size",
+    "판매가": "price",
+    "정상가": "regular_price",
+    "카테고리": "category",
+    "대표이미지": "main_image",
+    "추가이미지": "additional_images",
+    "상세페이지 HTML": "detail_page",
+    "원본 상품명": null
+  },
+  "code_hash": "830f39030f01aab1ac1ba88bc2af3e47478dc9c614702810ac6bcfd87a8332a3"
+}
