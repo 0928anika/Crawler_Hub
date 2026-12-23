@@ -11,8 +11,8 @@ vm.runInContext(source.slice(source.indexOf('const mappingPendingKey='),source.i
  S.mappingDrafts['g:a']=new Set(['y','x']);S.mappingDirty.add('g:a');await ctx.saveMappingOption('g','a');
  assert.equal(calls,0);assert.equal(S.mappingActive.g,'b');assert(store.size);assert.deepEqual(Array.from(S.mapping.groups[0].orders.a),['y','x']);
  S.mapping.groups=[group()];S.mappingDrafts={};S.mappingPending={};ctx.restoreMappingPending();assert(S.mapping.groups[0].confirmed.includes('a'));assert.deepEqual(Array.from(S.mappingDrafts['g:a']),['y','x']);
- S.mappingDrafts['g:b']=new Set(['x']);await ctx.saveMappingOption('g','b');assert.equal(calls,1);assert.equal(store.size,0);assert.equal(Object.keys(S.mappingPending).length,0);
+ S.mappingDrafts['g:b']=new Set(['x']);await ctx.saveMappingOption('g','b');assert.equal(calls,0);assert(store.size);await ctx.flushMappingSelections();assert.equal(calls,1);assert.equal(store.size,0);assert.equal(Object.keys(S.mappingPending).length,0);
  S.mappingDrafts['g:a']=new Set(['x']);await ctx.saveMappingColor('g','a');fail=true;await assert.rejects(ctx.flushMappingSelections(),/offline/);assert.equal(Object.keys(S.mappingPending).length,1);assert(store.size);assert(!S.mappingBusy);
  fail=false;await ctx.flushMappingSelections();assert.equal(Object.keys(S.mappingPending).length,0);
- console.log('Batch mapping: immediate next option, one request per product, recovery and failed-request retry passed');
+ console.log('Batch mapping: immediate next option, one request at exit, recovery and failed-request retry passed');
 })().catch(e=>{console.error(e);process.exitCode=1});

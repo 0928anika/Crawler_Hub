@@ -35,10 +35,15 @@ console.log('Select remaining uses current draft on the first click');
  const ctx={S:{jobId:'job',mapping:{revision:4,groups},mappingDrafts:{'g:a':new Set(),'g:b':new Set(['photo']),'other:a':new Set()},mappingDirty:new Set(['g:a','g:b','other:a']),mappingActive:{},mappingAddOpen:{}},
   saveMappingDrafts:()=>{throw Error('Deletion must not save empty photo drafts')},renderMappingProgress:()=>{},renderHeader:()=>{},renderMapping:()=>{},mappingKey:(g,c)=>g+':'+c};
  ctx.mappingGroup=id=>ctx.S.mapping.groups.find(g=>g.id===id);
- let calls=0;ctx.api=async(path,body)=>{calls++;if(body){assert.equal(body.action,'delete');assert.equal(body.expected_revision,4);return {revision:5,groups:[{id:'g',colors:[{id:'b'}]},groups[1]]}}return {}};
- ctx.flushMappingSelections=async()=>{};vm.createContext(ctx);vm.runInContext(s.slice(s.indexOf('function mappingRequiredOptions('),s.indexOf('function mappingDraft(')),ctx);vm.runInContext(s.slice(s.indexOf('async function changeMappingOptions('),s.indexOf('async function changeMappingOptions(')+s.slice(s.indexOf('async function changeMappingOptions(')).indexOf('\n')),ctx);
+ let calls=0;ctx.api=async()=>{calls++;throw Error('Unexpected network')};
+ ctx.refreshMappingProduct=()=>{};for(const group of groups)group.confirmed=[];
+ ctx.S.mappingPending={};ctx.S.mappingEdits={};ctx.S.mappingBusy=false;ctx.localStorage={setItem(){},removeItem(){}};
+ vm.createContext(ctx);
+ vm.runInContext(s.slice(s.indexOf('function mappingRequiredOptions('),s.indexOf('function mappingDraft(')),ctx);
+ vm.runInContext(s.slice(s.indexOf('const mappingPendingKey='),s.indexOf('async function saveMappingColor(')),ctx);
+ vm.runInContext(s.slice(s.indexOf('function nextMappingProductAfterDelete('),s.indexOf('/* 대상 품번 수정')),ctx);
  await ctx.changeMappingOptions('g','delete',{color_id:'a'});
- assert.equal(calls,2);assert(!ctx.S.mappingDirty.has('g:a'));assert(ctx.S.mappingDirty.has('g:b'));assert(ctx.S.mappingDirty.has('other:a'));
+ assert.equal(calls,0);assert(!ctx.S.mappingDirty.has('g:a'));assert(ctx.S.mappingDirty.has('g:b'));assert(ctx.S.mappingDirty.has('other:a'));
  assert.deepEqual([...ctx.S.mappingDrafts['g:b']],['photo']);assert.equal(ctx.S.mappingDrafts['other:a'].size,0);assert.equal(ctx.S.mappingBusy,false);
  console.log('Option deletion accepts empty drafts and preserves all surviving unsaved selections');
 })().catch(e=>{console.error(e);process.exitCode=1});
