@@ -50,4 +50,45 @@ class Tests(unittest.TestCase):
    j=self.job(f);j.brand['mapping_detail_mode']='manual_ordered';v=m.snapshot(j);entries=self.entries(v);g=v['groups'][0]
    ids=[i['id'] for i in g['images']];entries.append(dict(group_id=g['id'],color_id=m.DETAIL_OPTION_ID,image_ids=ids[::-1]))
    m.save_colors(j,dict(expected_revision=v['revision'],entries=entries));v=m._snapshot(j);self.assertEqual(v['groups'][0]['detail']['selected'],ids[::-1]);self.assertTrue(v['groups'][0]['complete'])
+ def test_one_revision_across_products_with_manual_option_and_deletions(self):
+  with tempfile.TemporaryDirectory() as f:
+   j=self.job(f);j.items.extend([item(3,'KEEP','60','https://img/keep.jpg',True),item(4,'REMOVE','60','https://img/remove.jpg',True)])
+   v=m.snapshot(j);a,b,c=v['groups']
+   added=dict(id='new-1',color_name='새 색상',color_code='NEW')
+   edits=[dict(group_id=a['id'],colors=[added]),dict(group_id=b['id'],colors=b['colors'][:1]),dict(group_id=c['id'],delete_product=True)]
+   ordered=[a['images'][i]['id'] for i in (2,0,1)]
+   entries=[dict(group_id=a['id'],color_id='new-1',image_ids=ordered),dict(group_id=b['id'],color_id=b['colors'][0]['id'],image_ids=[b['images'][0]['id']])]
+   with patch.object(m,'atomic_json',wraps=m.atomic_json) as write:
+    result=m.save_colors(j,dict(expected_revision=0,option_edits=edits,entries=entries))
+    self.assertEqual(write.call_count,1)
+   self.assertEqual(result['revision'],1);self.assertEqual(result,m._snapshot(j))
+   self.assertEqual([g['code'] for g in result['groups']],['STYLE','KEEP'])
+   self.assertEqual(result['saved_colors'],2);self.assertEqual(result['total_colors'],2)
+   cid=normalize_palette([added])[0]['id']
+   self.assertEqual(result['groups'][0]['orders'][cid],ordered)
+   self.assertNotIn('new-1',(j.dir/'color_mapping.json').read_text('utf8'))
+   done=m.finalize(j,dict(expected_revision=1))
+   self.assertTrue(done['finalized']);self.assertEqual(len(m.final_items(j,done)),2)
+ def test_options_only_and_rollback_on_bad_selection(self):
+  with tempfile.TemporaryDirectory() as f:
+   j=self.job(f);g=m.snapshot(j)['groups'][0];gid=g['id']
+   edit=dict(group_id=gid,colors=g['colors'][:1])
+   data=dict(expected_revision=0,option_edits=[edit])
+   with self.assertRaises(ValueError):m.save_colors(j,dict(data,entries=self.entries(m.snapshot(j))))
+   self.assertFalse((j.dir/'color_mapping.json').exists())
+   with self.assertRaises(ValueError):m.save_colors(j,dict(data,option_edits=[dict(edit,colors=[{'id':'invalid'}])]))
+   v=m.save_colors(j,data)
+   self.assertEqual(len(v['groups'][0]['colors']),1)
+   with self.assertRaisesRegex(ValueError,'다른 창'):m.save_colors(j,data)
+   done=m.save_colors(j,dict(expected_revision=1,option_edits=[dict(group_id=gid,colors=[])]))
+   self.assertTrue(done['groups'][0]['complete'])
+ def test_reset_and_hidden_color_restore_original_order(self):
+  with tempfile.TemporaryDirectory() as f:
+   j=self.job(f);v=m.snapshot(j);g=v['groups'][0];gid=g['id']
+   entries=self.entries(v);m.save_colors(j,dict(expected_revision=0,entries=entries))
+   v=m.save_colors(j,dict(expected_revision=1,option_edits=[dict(group_id=gid,colors=g['colors'][:1])]))
+   hidden=v['groups'][0]['hidden_options'][0];self.assertTrue(hidden['confirmed'])
+   self.assertEqual(hidden['image_ids'],entries[1]['image_ids'])
+   v=m.save_colors(j,dict(expected_revision=2,option_edits=[dict(group_id=gid,reset=True,colors=g['colors'])]))
+   self.assertTrue(v['groups'][0]['complete']);self.assertEqual(v['saved_colors'],2)
 if __name__=='__main__':unittest.main()

@@ -276,6 +276,16 @@ def _snapshot(job, *, groups=None, state=None):
         # Brands marked mapping_image_order=source keep the official cover first (gallery order).
         group['orders']={} if job.brand.get('mapping_image_order')=='source' else {cid:[iid for iid in ids if iid in valid_images and cid in assignments.get(iid,[])]
                          for cid,ids in saved.get('orders',{}).items() if cid in valid_colors}
+        if saved.get('hidden_colors'):
+            hidden=set(saved['hidden_colors'])
+            group['hidden_options']=[]
+            for color in group['original_colors']+saved.get('added_colors',[]):
+                cid=color['id']
+                if cid not in hidden:continue
+                ids=[i['id'] for i in group['images'] if cid in saved.get('assignments',{}).get(i['id'],[])]
+                order=[] if job.brand.get('mapping_image_order')=='source' else saved.get('orders',{}).get(cid,[])
+                group['hidden_options'].append(dict(color=color,image_ids=list(dict.fromkeys([i for i in order if i in ids]+ids)),
+                    confirmed=bool(ids and signature_matches and cid in saved.get('confirmed',[]))))
         group['complete']=len(confirmed)==len(valid_colors)
         if manual_detail(job) and not reviewing and ('detail_page' in job.selected or saved.get('detail_confirmed')):
             selected=list(dict.fromkeys(i for i in saved.get('detail_selected',[]) if i in valid_images))
@@ -306,19 +316,80 @@ def save_color(job,data):
     return save_colors(job,dict(data,entries=[data]),compact=False)
 
 
+def apply_option_edits(job, state, groups, edits):
+    """Apply each changed palette once, resolving temporary IDs before assigning photos."""
+    aliases={}
+    seen=set()
+    for edit in edits:
+        gid=edit.get('group_id')
+        if not isinstance(gid,str) or gid not in groups or gid in seen:
+            raise ValueError('변경한 옵션의 품번을 확인하세요.')
+        seen.add(gid)
+        group=groups[gid]
+        if edit.get('delete_product'):
+            state.setdefault('deleted_groups',{})[gid]={k:group[k] for k in ('id','code','name')}
+            del groups[gid]
+            continue
+        colors=edit.get('colors')
+        if not isinstance(colors,list):raise ValueError('변경한 옵션 목록을 확인하세요.')
+        saved=state.setdefault('groups',{}).setdefault(gid,initial_saved(group))
+        if edit.get('reset'):
+            if group.get('am_mode'):
+                configure_options(saved,group,[dict(source='am',id=c['id']) for c in group['am_options']])
+            else:
+                saved.update(hidden_colors=[],added_colors=[],option_sources={})
+        known={c['id']:c for c in group['original_colors']+saved.get('added_colors',[])}
+        selected={}
+        for row in colors:
+            if not isinstance(row,dict) or not isinstance(row.get('id'),str):raise ValueError('색상 옵션을 확인하세요.')
+            cid=row['id']
+            if cid.startswith('new-'):
+                name,code=row.get('color_name',''),row.get('color_code','')
+                if not isinstance(name,str) or not isinstance(code,str) or max(len(name),len(code))>80:
+                    raise ValueError('색상명·코드는 각각 80자 이하로 입력하세요.')
+                color=normalize_palette([dict(color_name=name,color_code=code)])[0]
+                if (gid,cid) in aliases or any(same_color(c,color) for c in selected.values()):
+                    raise ValueError('같은 색상 옵션이 이미 있습니다.')
+                previous=next((c for c in known.values() if same_color(c,color)),None)
+                if previous:color=previous
+                else:
+                    saved.setdefault('added_colors',[]).append(color)
+                    known[color['id']]=color
+                aliases[gid,cid]=color['id']
+            else:
+                color=known.get(cid)
+            if not color or color['id'] in selected or (manual_detail(job) and reserved_detail(color)):
+                raise ValueError('중복되거나 잘못된 색상 옵션입니다.')
+            selected[color['id']]=color
+        # Keep photo-excluded options recoverable when photos are restored later.
+        visible={c['id'] for c in group['colors']}
+        if edit.get('reset'):visible.update(c['id'] for c in (group['am_options'] if group.get('am_mode') else group['original_colors']))
+        saved['hidden_colors']=sorted((set(saved.get('hidden_colors',[])) | visible)-set(selected))
+        group['colors']=list(selected.values())
+    return aliases
+
+
 def save_colors(job,data, *, compact=True):
-    """Validate a whole product first, then commit once; never write partial batches."""
+    """Validate all option edits and selections before committing a single revision."""
     if job.state in ('running','pausing','paused','stopping','saving'):raise ValueError('수집을 완료하거나 중지한 뒤 매핑하세요.')
-    entries=data.get('entries')
-    if not isinstance(entries,list) or not entries or any(not isinstance(row,dict) for row in entries):raise ValueError('저장할 옵션 목록이 필요합니다.')
-    if len({(row.get('group_id'),row.get('color_id')) for row in entries})!=len(entries):raise ValueError('같은 옵션을 중복 저장할 수 없습니다.')
+    entries=data.get('entries',[])
+    edits=data.get('option_edits',[])
+    if not isinstance(entries,list) or not isinstance(edits,list) or not (entries or edits) or any(not isinstance(row,dict) for row in entries+edits):
+        raise ValueError('저장할 옵션 목록이 필요합니다.')
     with job.data_lock:
         view=snapshot(job);state=read_state(job)
         if data.get('expected_revision')!=view['revision'] or state.get('revision',0)!=view['revision']:raise ValueError('다른 창에서 매핑이 변경되었습니다. 매핑 화면을 다시 열어주세요.')
+        by_id={g['id']:g for g in view['groups']}
+        aliases=apply_option_edits(job,state,by_id,edits)
+        seen=set()
         for data in entries:
-            group=next((g for g in view['groups'] if g['id']==data.get('group_id')),None)
+            gid,cid=data.get('group_id'),data.get('color_id')
+            if not isinstance(gid,str) or not isinstance(cid,str):raise ValueError('품번과 색상 옵션을 확인하세요.')
+            group=by_id.get(gid)
             if not group:raise ValueError('품번을 찾을 수 없습니다.')
-            color=data.get('color_id')
+            color=aliases.get((gid,cid),cid)
+            if (gid,color) in seen:raise ValueError('같은 옵션을 중복 저장할 수 없습니다.')
+            seen.add((gid,color))
             if color==DETAIL_OPTION_ID:
                 if not manual_detail(job) or view.get('photo_review_confirmed'):raise ValueError('상세페이지 수동 매핑 작업이 아닙니다.')
                 selected=data.get('image_ids');valid={i['id'] for i in group['images']}
@@ -348,6 +419,8 @@ def save_colors(job,data, *, compact=True):
             confirmed.add(color);saved['confirmed']=sorted(confirmed);saved['image_signature']=group['signature']
         state.update(revision=view['revision']+1,finalized=False,fingerprint=view['fingerprint'])
         atomic_json(job.dir/'color_mapping.json',state)
+        # Structural edits may hide a whole product or restore previous options.
+        if edits:return snapshot(job)
         # Reuse the cached raw palette/photo catalog, not all raw result HTML rows.
         groups=[]
         for group in view['groups']:

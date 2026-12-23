@@ -158,7 +158,7 @@ function bindV03(){
 }
 
 
-S.mappingPending={};S.mapping=null;S.mappingDrafts={};S.mappingDirty=new Set();S.mappingActive={};S.mappingFocused=null;S.mappingDrag=null;S.mappingSuppressClick=false;S.mappingBusy=false;S.mappingAddOpen={};S.mappingPhotoOpen={};
+S.mappingEdits={};S.mappingPending={};S.mapping=null;S.mappingDrafts={};S.mappingDirty=new Set();S.mappingActive={};S.mappingFocused=null;S.mappingDrag=null;S.mappingSuppressClick=false;S.mappingBusy=false;S.mappingAddOpen={};S.mappingPhotoOpen={};
 const mappingKey=(gid,cid)=>gid+':'+cid;
 function mappingRequiredOptions(group){return [...(group.detail?[group.detail]:[]),...group.colors]}
 function mappingConfirmed(group,cid){return group.detail?.id===cid?group.detail.confirmed:(group.confirmed||[]).includes(cid)}
@@ -198,19 +198,47 @@ function mappingPhotoForm(group){
  form.onsubmit=run(async e=>{e.preventDefault();const list=urls.value.split(/\s+/).map(v=>v.trim()).filter(Boolean),picked=[...(files.files||[])];if(!list.length&&!picked.length)throw Error('이미지 URL 또는 파일을 넣어주세요.');await addMappingPhotos(group.id,list,picked)});return form;
 }
 function readImageFile(file){return new Promise((resolve,reject)=>{if(file.size>20*1024*1024){reject(Error(file.name+': 20MB 이하 이미지만 추가할 수 있습니다.'));return}const reader=new FileReader();reader.onload=()=>resolve({name:file.name,data:String(reader.result).split(',').pop()});reader.onerror=()=>reject(Error(file.name+': 파일을 읽지 못했습니다.'));reader.readAsDataURL(file)})}
-async function addMappingPhotos(gid,urls,files){if(S.mappingBusy)throw Error('저장 중입니다. 잠시 기다려주세요.');await flushMappingSelections();S.mappingBusy=true;renderMappingProgress();const failed=[];let added=0;
- try{for(const source of [...urls.map(url=>({url})),...files.map(file=>({file}))]){try{const body=source.file?{file:await readImageFile(source.file)}:{url:source.url};S.mapping=await api('/api/jobs/'+S.jobId+'/mapping/images',{group_id:gid,action:'add',...body,expected_revision:S.mapping.revision});added++}catch(e){failed.push((source.url||source.file.name)+' · '+e.message)}}
+// Photo uploads change the gallery on the server, not the pending palettes.
+function acceptMappingGallery(view,gid,removed){
+ if(!S.mappingDirty||!mappingHasChanges()){S.mapping=view;return;}
+ const group=mappingGroup(gid),fresh=view.groups.find(g=>g.id===gid);
+ if(!fresh)throw Error('변경한 품번을 찾을 수 없습니다.');
+ const current=new Map(group.images.map(i=>[i.id,i]));
+ group.images=fresh.images.map(i=>current.get(i.id)||i);
+ S.mapping.revision=view.revision;
+ S.mapping.fingerprint=view.fingerprint;
+ if(removed){
+  for(const color of mappingRequiredOptions(group)){
+   const key=mappingKey(gid,color.id),entry=S.mappingPending[key];
+   if(entry){
+    entry.image_ids=entry.image_ids.filter(id=>id!==removed);
+    if(!entry.image_ids.length)delete S.mappingPending[key];
+   }
+   if(group.detail?.id===color.id){
+    group.detail.selected=group.detail.selected.filter(id=>id!==removed);
+    if(!group.detail.selected.length)group.detail.confirmed=false;
+   }else if(!group.images.some(i=>i.assigned_colors?.includes(color.id))){
+    group.confirmed=group.confirmed.filter(cid=>cid!==color.id);
+   }
+  }
+  for(const prior of group.hidden_options||[])prior.image_ids=prior.image_ids.filter(id=>id!==removed);
+ }
+ updateMappingTotals();
+ persistMappingPending();
+}
+async function addMappingPhotos(gid,urls,files){if(S.mappingBusy)throw Error('저장 중입니다. 잠시 기다려주세요.');S.mappingBusy=true;renderMappingProgress();const failed=[];let added=0;
+ try{for(const source of [...urls.map(url=>({url})),...files.map(file=>({file}))]){try{const body=source.file?{file:await readImageFile(source.file)}:{url:source.url};acceptMappingGallery(await api('/api/jobs/'+S.jobId+'/mapping/images',{group_id:gid,action:'add',...body,expected_revision:S.mapping.revision}),gid);added++}catch(e){failed.push((source.url||source.file.name)+' · '+e.message)}}
   if(added)S.mappingPhotoOpen[gid]=false;S.job=await api('/api/jobs/'+S.jobId);renderHeader();renderMapping();
   if(failed.length)toast('추가 실패 '+failed.length+'건: '+failed.join(' / '),true);else toast('사진 '+added+'장을 추가했습니다. 색상을 고르고 사진을 선택해 저장하세요.');
  }finally{S.mappingBusy=false;renderMappingProgress()}}
-async function deleteMappingPhoto(gid,iid){if(S.mappingBusy)throw Error('저장 중입니다. 잠시 기다려주세요.');await flushMappingSelections();S.mappingBusy=true;renderMappingProgress();try{S.mapping=await api('/api/jobs/'+S.jobId+'/mapping/images',{group_id:gid,action:'delete',image_id:iid,expected_revision:S.mapping.revision});for(const key of Object.keys(S.mappingDrafts))if(key.startsWith(gid+':'))S.mappingDrafts[key].delete(iid);S.job=await api('/api/jobs/'+S.jobId);renderHeader();renderMapping();toast('직접 추가한 사진을 삭제했습니다.')}finally{S.mappingBusy=false;renderMappingProgress()}}
+async function deleteMappingPhoto(gid,iid){if(S.mappingBusy)throw Error('저장 중입니다. 잠시 기다려주세요.');S.mappingBusy=true;renderMappingProgress();try{acceptMappingGallery(await api('/api/jobs/'+S.jobId+'/mapping/images',{group_id:gid,action:'delete',image_id:iid,expected_revision:S.mapping.revision}),gid,iid);for(const key of Object.keys(S.mappingDrafts))if(key.startsWith(gid+':'))S.mappingDrafts[key].delete(iid);S.job=await api('/api/jobs/'+S.jobId);renderHeader();renderMapping();toast('직접 추가한 사진을 삭제했습니다.')}finally{S.mappingBusy=false;renderMappingProgress()}}
 function mappingProduct(group){
  const box=el('section',undefined,'mapping-product panel');box.id='mapping-product-'+group.id;box.dataset.mappingGroup=group.id;
  let cid=S.mappingActive[group.id]||mappingRequiredOptions(group).find(c=>!mappingConfirmed(group,c.id))?.id||mappingRequiredOptions(group)[0]?.id;S.mappingActive[group.id]=cid;
  const chosen=mappingDisplayColors(group).find(c=>c.id===cid),draft=chosen?mappingDraft(group,cid):new Set();
- const head=el('div',undefined,'mapping-product-head'),title=el('div',undefined,'mapping-product-title');title.append(el('span',group.code,'eyebrow'),el('h2',group.name),el('p',group.images.length+'장 · '+(group.confirmed.length+(group.detail?.confirmed?1:0))+'/'+(group.colors.length+(group.detail?1:0))+(group.detail?'개 항목 저장':'개 색상 저장'),'description'));head.append(title);if(S.mapping.image_mode==='local')head.append(el('p','이미지 저장 · 대표: 품번_색상코드.jpg / 추가: _02부터. 색상코드가 없으면 색상명을 사용합니다. 사전 매핑된 사진은 저장된 선택으로 표시되며 직접 수정할 수 있습니다.','description'));
+ const head=el('div',undefined,'mapping-product-head'),title=el('div',undefined,'mapping-product-title');title.append(el('span',group.code,'eyebrow'),el('h2',group.name),el('p',group.images.length+'장 · '+(group.confirmed.length+(group.detail?.confirmed?1:0))+'/'+(group.colors.length+(group.detail?1:0))+(group.detail?'개 항목 반영':'개 색상 반영'),'description'));head.append(title);if(S.mapping.image_mode==='local')head.append(el('p','이미지 저장 · 대표: 품번_색상코드.jpg / 추가: _02부터. 색상코드가 없으면 색상명을 사용합니다. 사전 매핑된 사진은 저장된 선택으로 표시되며 직접 수정할 수 있습니다.','description'));
  const colors=el('div',undefined,'mapping-colors');
- if(group.detail){const detail=group.detail,pill=button('▤ 상세페이지 · '+mappingDraft(group,detail.id).size+'장'+(detail.confirmed&&!S.mappingDirty.has(mappingKey(group.id,detail.id))?' · 저장됨':''),()=>{S.mappingActive[group.id]=detail.id;refreshMappingProduct(group.id)},'mapping-detail-option'+(cid===detail.id?' selected':''));pill.setAttribute('aria-pressed',String(cid===detail.id));pill.title='선택한 순서대로 공통 상세페이지 구성 · 삭제 불가';colors.append(pill)}
+ if(group.detail){const detail=group.detail,pill=button('▤ 상세페이지 · '+mappingDraft(group,detail.id).size+'장'+(detail.confirmed&&!S.mappingDirty.has(mappingKey(group.id,detail.id))?' · 반영됨':''),()=>{S.mappingActive[group.id]=detail.id;refreshMappingProduct(group.id)},'mapping-detail-option'+(cid===detail.id?' selected':''));pill.setAttribute('aria-pressed',String(cid===detail.id));pill.title='선택한 순서대로 공통 상세페이지 구성 · 삭제 불가';colors.append(pill)}
  const optionPill=(color,reference=false)=>{const key=mappingKey(group.id,color.id),enabled=group.colors.some(c=>c.id===color.id),saved=group.confirmed.includes(color.id)&&!S.mappingDirty.has(key),inactive=reference&&!group.confirmed.includes(color.id),b=button(color.label+' · '+mappingDraft(group,color.id).size+'장',()=>{S.mappingActive[group.id]=color.id;refreshMappingProduct(group.id)},'mapping-color '+(inactive?'is-reference':saved?'is-saved':group.confirmed.includes(color.id)?'is-modified':'is-unsaved')+(color.id===cid?' selected':''));b.setAttribute('aria-pressed',String(color.id===cid));if(inactive)b.title='사진을 선택하고 저장하면 활성화됩니다.';const pill=el('div',undefined,'mapping-option');pill.append(b);if(enabled&&(!reference||!(group.am_options||[]).some(c=>c.id===color.id))){const remove=button('×',()=>changeMappingOptions(group.id,'delete',{color_id:color.id}),'mapping-option-remove');remove.setAttribute('aria-label',color.label+' 삭제');pill.append(remove);}return pill;};
  if(group.am_mode){
   const crawl=el('div',undefined,'mapping-option-row mapping-crawl-row');crawl.append(el('span','크롤링 옵션','mapping-option-row-label'));for(const color of group.original_colors)crawl.append(optionPill(color,true));colors.append(crawl);
@@ -242,59 +270,147 @@ function mappingProduct(group){
  }
  box.append(grid);return box;
 }
-function refreshMappingProduct(gid){const visible=mappingFilterView(),current=$('mapping-product-'+gid);if(current){if(visible.some(g=>g.id===gid))current.replaceWith(mappingProduct(mappingGroup(gid)));else current.remove()}if(!visible.length)empty($('mappingProducts'),'조건에 맞는 품번이 없습니다','상단 필터를 전체로 바꾸면 모든 품번을 볼 수 있습니다.');renderMappingProgress()}
-function renderMappingProgress(){const view=S.mapping;if(!view)return;if(typeof renderAmSummary==='function')renderAmSummary();document.querySelectorAll('#mappingProducts button').forEach(b=>b.disabled=S.mappingBusy||b.dataset.emptySelection==='true'||b.dataset.noUnsavedOptions==='true');const toolbar=$('mappingProgress').closest('.mapping-toolbar');if(toolbar)document.documentElement.style.setProperty('--mapping-sticky-top',(64+toolbar.offsetHeight+10)+'px');$('mappingProgress').textContent=view.groups.length+'개 품번 · '+view.saved_colors+'/'+view.total_colors+(view.groups.some(g=>g.detail)?'개 항목 저장':'개 색상 저장')+(view.excluded_tasks?.length?' · 실패·미완료 '+view.excluded_tasks.length+'건 제외':'')+(view.deleted_groups?.length?' · 품번 삭제 '+view.deleted_groups.length+'건':'');$('mappingSaveState').textContent=Object.keys(S.mappingPending).length?'선택 반영 '+Object.keys(S.mappingPending).length+'개 · 품번 완료 시 자동 저장 · 브라우저 임시 보관 중':S.mappingDirty.size?'저장하지 않은 선택 '+S.mappingDirty.size+'개 · 중간 저장하고 나가기로 보존할 수 있습니다.':view.finalized&&view.groups.some(g=>g.folder_import)?'결과를 다시 저장하면 대표·추가 사진은 색상별로 유지하고, 상세이미지는 품번별로 통일합니다.':view.finalized?'색상별 최종 결과가 생성되었습니다. 다시 편집할 수 있습니다.':'사진 선택 후 Enter로 저장 · 선택이 없으면 Enter로 남은 사진 모두 선택 · 드래그로 여러 장 선택 · 우클릭으로 확대';$('mappingFinish').textContent=view.finalized?'매핑 완료 · 결과 다시 저장':'매핑 완료 · 결과 재구성';$('mappingFinish').disabled=S.mappingBusy||(!view.groups.length&&!view.deleted_groups?.length);$('mappingExit').disabled=S.mappingBusy;const unsaved=mappingUnsaved(),unsavedCount=mappingProductCount([...unsaved.picked,...unsaved.preset]);$('mappingSaveAll').textContent='선택한 품번 모두 저장'+(unsavedCount?' ('+unsavedCount+'개)':'');$('mappingSaveAll').disabled=S.mappingBusy||!unsavedCount;$('mappingFilter').disabled=S.mappingBusy;if(S.mappingFinishing)displayMappingFinish(S.mappingFinishing)}
+function refreshMappingProduct(gid){if(!S.mapping.groups.length){renderMapping();return;}S.mappingStatuses?.delete(mappingGroup(gid));const visible=mappingFilterView(),current=$('mapping-product-'+gid);if(current){if(visible.some(g=>g.id===gid))current.replaceWith(mappingProduct(mappingGroup(gid)));else current.remove()}if(!visible.length)empty($('mappingProducts'),'조건에 맞는 품번이 없습니다','상단 필터를 전체로 바꾸면 모든 품번을 볼 수 있습니다.');renderMappingProgress()}
+function renderMappingProgress(){
+ const view=S.mapping;if(!view)return;
+ if(typeof renderAmSummary==='function')renderAmSummary();
+ if(S.mappingButtonsBusy!==S.mappingBusy){
+  document.querySelectorAll('#mappingProducts button').forEach(b=>b.disabled=S.mappingBusy||b.dataset.emptySelection==='true'||b.dataset.noUnsavedOptions==='true');
+  S.mappingButtonsBusy=S.mappingBusy;
+ }
+ const toolbar=$('mappingProgress').closest('.mapping-toolbar');
+ if(toolbar)document.documentElement.style.setProperty('--mapping-sticky-top',(64+toolbar.offsetHeight+10)+'px');
+ $('mappingProgress').textContent=view.groups.length+'개 품번 · '+view.saved_colors+'/'+view.total_colors+(view.groups.some(g=>g.detail)?'개 항목 반영':'개 색상 반영')+(view.excluded_tasks?.length?' · 실패·미완료 '+view.excluded_tasks.length+'건 제외':'')+(view.deleted_groups?.length?' · 품번 삭제 '+view.deleted_groups.length+'건':'');
+ $('mappingSaveState').textContent=mappingHasChanges()?
+  (S.mappingStorageError?'브라우저 임시 보관 실패 · 창을 닫기 전에 중간 저장하세요.':'선택과 옵션 변경은 중간 저장 또는 결과 재구성 시 한 번에 저장됩니다.'):
+  view.finalized&&view.groups.some(g=>g.folder_import)?'결과를 다시 저장하면 대표·추가 사진은 색상별로 유지하고, 상세이미지는 품번별로 통일합니다.':
+  view.finalized?'색상별 최종 결과가 생성되었습니다. 다시 편집할 수 있습니다.':'사진 선택 후 Enter로 반영 · 선택이 없으면 Enter로 남은 사진 모두 선택 · 드래그로 여러 장 선택 · 우클릭으로 확대';
+ $('mappingFinish').textContent=view.finalized?'매핑 완료 · 결과 다시 저장':'매핑 완료 · 결과 재구성';
+ $('mappingFinish').disabled=S.mappingBusy||(!view.groups.length&&!view.deleted_groups?.length);
+ $('mappingExit').disabled=S.mappingBusy;
+ $('mappingFilter').disabled=S.mappingBusy;
+ if(S.mappingFinishing)displayMappingFinish(S.mappingFinishing);
+}
 function mappingFilterView(){const filter=$('mappingFilter').value,groups=S.mapping.groups;
- const states=new Map(groups.map(g=>[g.id,MappingFilters.status(g,S.mappingDrafts,S.mappingDirty)]));
+ const states=S.mappingStatuses??=new WeakMap();
+ for(const g of groups)if(!states.has(g))states.set(g,MappingFilters.status(g,S.mappingDrafts,S.mappingDirty));
  const labels={all:'전체',incomplete:'매핑 미완료',unselected:'미선택 사진 존재',complete:'완료'};
- for(const option of $('mappingFilter').options)option.textContent=labels[option.value]+' ('+groups.filter(g=>MappingFilters.matches(states.get(g.id),option.value)).length+')';
- const visible=groups.filter(g=>MappingFilters.matches(states.get(g.id),filter));
+ for(const option of $('mappingFilter').options)option.textContent=labels[option.value]+' ('+groups.filter(g=>MappingFilters.matches(states.get(g),option.value)).length+')';
+ const visible=groups.filter(g=>MappingFilters.matches(states.get(g),filter));
  $('mappingFilterCount').textContent=visible.length+' / '+groups.length+'개 품번';return visible}
-function renderMapping(){const y=window.scrollY,groups=S.mapping.groups,visible=mappingFilterView();$('mappingProducts').replaceChildren(...visible.map(mappingProduct));
+function renderMapping(){S.mappingStatuses=new WeakMap();const y=window.scrollY,groups=S.mapping.groups,visible=mappingFilterView();$('mappingProducts').replaceChildren(...visible.map(mappingProduct));
  if(!groups.length)empty($('mappingProducts'),S.mapping.deleted_groups?.length?'모든 품번을 삭제했습니다':'매핑할 수집 성공 품번이 없습니다',S.mapping.deleted_groups?.length?'매핑 완료를 누르면 삭제한 품번을 제외한 결과를 저장합니다.':'실패·미완료 품번은 제외됩니다. 필요한 품번을 재실행한 후 다시 열어주세요.');
  else if(!visible.length)empty($('mappingProducts'),'조건에 맞는 품번이 없습니다','상단 필터를 전체로 바꾸면 모든 품번을 볼 수 있습니다.');
  renderMappingProgress();window.scrollTo({top:y})}
 const mappingPendingKey=()=> 'crawlerMappingPending:'+S.jobId;
-function persistMappingPending(){if(Object.keys(S.mappingPending).length)localStorage.setItem(mappingPendingKey(),JSON.stringify({revision:S.mapping.revision,entries:Object.values(S.mappingPending)}));else localStorage.removeItem(mappingPendingKey())}
-function applyMappingSelection(entry){const group=mappingGroup(entry.group_id),cid=entry.color_id,ids=new Set(entry.image_ids);if(group.detail?.id===cid){group.detail.selected=[...ids];group.detail.confirmed=true;}else{if(!group.colors.some(c=>c.id===cid)){const reference=group.original_colors.find(c=>c.id===cid);if(reference)group.colors.push({...reference});}for(const image of group.images){image.assigned_colors=(image.assigned_colors||[]).filter(c=>c!==cid);if(ids.has(image.id))image.assigned_colors.push(cid);image.assigned_to=image.assigned_colors[0]||null;}group.orders=group.orders||{};group.orders[cid]=[...ids];if(!group.confirmed.includes(cid))group.confirmed.push(cid);}group.complete=mappingRequiredOptions(group).every(c=>mappingConfirmed(group,c.id));S.mapping.finalized=false;S.mapping.saved_colors=S.mapping.groups.reduce((n,g)=>n+g.confirmed.length+(g.detail?.confirmed?1:0),0);S.mapping.total_colors=S.mapping.groups.reduce((n,g)=>n+mappingRequiredOptions(g).length,0);}
-function restoreMappingPending(){S.mappingPending={};const raw=localStorage.getItem(mappingPendingKey());if(!raw)return;try{const saved=JSON.parse(raw);if(saved.revision!==S.mapping.revision){toast('이전 임시 선택과 서버 버전이 달라 자동 복원하지 않았습니다.',true);return;}for(const entry of saved.entries){const g=mappingGroup(entry.group_id);if(!g||!mappingDisplayColors(g).some(c=>c.id===entry.color_id)||!entry.image_ids.length||entry.image_ids.some(id=>!g.images.some(i=>i.id===id)))continue;const key=mappingKey(g.id,entry.color_id);S.mappingPending[key]=entry;S.mappingDrafts[key]=new Set(entry.image_ids);applyMappingSelection(entry);}if(Object.keys(S.mappingPending).length)toast('저장 대기 중이던 옵션 선택을 복원했습니다.');}catch{toast('브라우저 임시 선택을 읽지 못했습니다.',true);}}
-async function saveMappingColor(gid,cid){if(S.mappingBusy)throw Error('저장 중입니다. 잠시 기다려주세요.');const group=mappingGroup(gid),key=mappingKey(gid,cid),ids=[...mappingDraft(group,cid)];if(!ids.length)throw Error('사진을 최소 1장 선택한 뒤 저장하세요.');const previous=S.mappingPending[key];S.mappingPending[key]={group_id:gid,color_id:cid,image_ids:ids};try{persistMappingPending();}catch(e){if(previous)S.mappingPending[key]=previous;else delete S.mappingPending[key];throw Error('브라우저 임시 저장 공간이 부족합니다. 중간 저장 후 다시 시도해주세요.');}applyMappingSelection(S.mappingPending[key]);S.mappingDirty.delete(key);renderMappingProgress();}
-async function flushMappingSelections(gid=null){const entries=Object.values(S.mappingPending).filter(e=>!gid||e.group_id===gid);if(!entries.length)return;if(S.mappingBusy)throw Error('저장 중입니다. 잠시 기다려주세요.');S.mappingBusy=true;renderMappingProgress();try{const result=await api('/api/jobs/'+S.jobId+'/mapping/colors',{entries,expected_revision:S.mapping.revision});const changed=new Map(result.groups.map(g=>[g.id,g]));S.mapping.groups=S.mapping.groups.map(g=>changed.get(g.id)||g);for(const key of ['revision','saved_colors','total_colors','finalized','unassigned','fingerprint'])S.mapping[key]=result[key];for(const entry of entries){const key=mappingKey(entry.group_id,entry.color_id);delete S.mappingPending[key];if(!S.mappingDirty.has(key))delete S.mappingDrafts[key];}for(const entry of Object.values(S.mappingPending))applyMappingSelection(entry);persistMappingPending();}finally{S.mappingBusy=false;renderMappingProgress();}}
+function mappingHasChanges(){
+ return S.mappingDirty.size||Object.keys(S.mappingPending).length||Object.keys(S.mappingEdits||{}).length;
+}
+function persistMappingPending(){
+ try{
+  const entries=Object.values(S.mappingPending),option_edits=Object.values(S.mappingEdits||{});
+  if(entries.length||option_edits.length)localStorage.setItem(mappingPendingKey(),JSON.stringify({revision:S.mapping.revision,entries,option_edits}));
+  else localStorage.removeItem(mappingPendingKey());
+  S.mappingStorageError=false;
+ }catch{
+  if(!S.mappingStorageError)toast('브라우저 임시 보관에 실패했습니다. 창을 닫기 전에 중간 저장하세요.',true);
+  S.mappingStorageError=true;
+ }
+}
+function updateMappingTotals(){
+ const view=S.mapping;
+ view.finalized=false;
+ view.saved_colors=view.groups.reduce((n,g)=>n+g.confirmed.length+(g.detail?.confirmed?1:0),0);
+ view.total_colors=view.groups.reduce((n,g)=>n+g.colors.length+(g.detail?1:0),0);
+}
+function applyMappingSelection(entry){
+ const group=mappingGroup(entry.group_id),cid=entry.color_id,ids=new Set(entry.image_ids);
+ if(group.detail?.id===cid){
+  group.detail.selected=[...ids];group.detail.confirmed=true;
+ }else{
+  if(!group.colors.some(c=>c.id===cid)){
+   const reference=group.original_colors.find(c=>c.id===cid);
+   if(reference)group.colors.push({...reference});
+  }
+  for(const image of group.images){
+   image.assigned_colors=(image.assigned_colors||[]).filter(c=>c!==cid);
+   if(ids.has(image.id))image.assigned_colors.push(cid);
+   image.assigned_to=image.assigned_colors[0]||null;
+  }
+  group.orders=group.orders||{};group.orders[cid]=[...ids];
+  if(!group.confirmed.includes(cid))group.confirmed.push(cid);
+ }
+ group.complete=mappingRequiredOptions(group).every(c=>mappingConfirmed(group,c.id));
+}
+function stageMappingSelection(entry){
+ const key=mappingKey(entry.group_id,entry.color_id);
+ S.mappingPending[key]=entry;
+ S.mappingDirty.delete(key);
+ applyMappingSelection(entry);
+}
+function restoreMappingPending(){
+ S.mappingPending={};S.mappingEdits={};S.mappingStorageError=false;
+ try{
+  const raw=localStorage.getItem(mappingPendingKey());if(!raw)return;
+  const saved=JSON.parse(raw);
+  if(saved.revision!==S.mapping.revision){toast('이전 임시 선택과 서버 버전이 달라 자동 복원하지 않았습니다.',true);return;}
+  for(const edit of saved.option_edits||[]){
+   const group=mappingGroup(edit.group_id);
+   if(group)applyMappingPalette(group,edit);
+  }
+  for(const entry of saved.entries){
+   const g=mappingGroup(entry.group_id);
+   if(!g||!mappingDisplayColors(g).some(c=>c.id===entry.color_id)||!entry.image_ids.length||entry.image_ids.some(id=>!g.images.some(i=>i.id===id)))continue;
+   S.mappingDrafts[mappingKey(g.id,entry.color_id)]=new Set(entry.image_ids);
+   stageMappingSelection(entry);
+  }
+  if(mappingHasChanges()){updateMappingTotals();toast('임시 보관한 옵션 변경과 사진 선택을 복원했습니다.');}
+ }catch{toast('브라우저 임시 선택을 읽지 못했습니다.',true);}
+}
+async function saveMappingColor(gid,cid){
+ if(S.mappingBusy)throw Error('저장 중입니다. 잠시 기다려주세요.');
+ const group=mappingGroup(gid),ids=[...mappingDraft(group,cid)];
+ if(!ids.length)throw Error('사진을 최소 1장 선택한 뒤 저장하세요.');
+ stageMappingSelection({group_id:gid,color_id:cid,image_ids:ids});
+ updateMappingTotals();
+ persistMappingPending();
+}
+async function flushMappingSelections(){
+ const entries=Object.values(S.mappingPending),option_edits=Object.values(S.mappingEdits||{});
+ if(!entries.length&&!option_edits.length)return;
+ if(S.mappingBusy)throw Error('저장 중입니다. 잠시 기다려주세요.');
+ S.mappingBusy=true;
+ renderMappingProgress();
+ try{
+  const result=await api('/api/jobs/'+S.jobId+'/mapping/colors',{entries,option_edits,expected_revision:S.mapping.revision});
+  if(option_edits.length){
+   // The server assigns permanent IDs to new options. Drop cached temporary IDs.
+   S.mapping=result;
+   for(const edit of option_edits)delete S.mappingActive[edit.group_id];
+  }else{
+   const changed=new Map(result.groups.map(g=>[g.id,g]));
+   S.mapping.groups=S.mapping.groups.map(g=>changed.get(g.id)||g);
+   for(const key of ['revision','saved_colors','total_colors','finalized','unassigned','fingerprint'])S.mapping[key]=result[key];
+  }
+  S.mappingPending={};S.mappingEdits={};
+  for(const key of Object.keys(S.mappingDrafts))if(!S.mappingDirty.has(key))delete S.mappingDrafts[key];
+  persistMappingPending();
+ }finally{S.mappingBusy=false;renderMappingProgress();}
+}
 async function saveMappingOption(gid,cid){
- await saveMappingColor(gid,cid);const current=mappingGroup(gid),pending=g=>mappingRequiredOptions(g).find(c=>!mappingConfirmed(g,c.id)||S.mappingDirty.has(mappingKey(g.id,c.id)));
- S.mappingFocused=gid;S.mappingActive[gid]=pending(current)?.id||cid;if(pending(current))refreshMappingProduct(gid);
- if(mappingRequiredOptions(current).length&&!pending(current)){
-  await flushMappingSelections(gid);refreshMappingProduct(gid);
+ await saveMappingColor(gid,cid);
+ const current=mappingGroup(gid),pending=g=>mappingRequiredOptions(g).find(c=>!mappingConfirmed(g,c.id)||S.mappingDirty.has(mappingKey(g.id,c.id)));
+ const remaining=pending(current);
+ S.mappingFocused=gid;S.mappingActive[gid]=remaining?.id||cid;
+ refreshMappingProduct(gid);
+ if(!remaining&&mappingRequiredOptions(current).length){
   const groups=S.mapping.groups,index=groups.findIndex(g=>g.id===gid),next=[...groups.slice(index+1),...groups.slice(0,index)].find(g=>pending(g));
-  if(next){S.mappingFocused=next.id;S.mappingActive[next.id]=pending(next).id;
+  if(next){
+   S.mappingFocused=next.id;S.mappingActive[next.id]=pending(next).id;
    if(!mappingFilterView().some(g=>g.id===next.id)){$('mappingFilter').value='incomplete';renderMapping();}else refreshMappingProduct(next.id);
    const target=$('mapping-product-'+next.id);if(target){target.tabIndex=-1;target.style.scrollMarginTop='var(--mapping-sticky-top, 150px)';target.focus({preventScroll:true});target.scrollIntoView({behavior:'smooth',block:'start'});}
   }
  }
- toast(Object.keys(S.mappingPending).length?'선택 반영 · 이 품번의 모든 옵션 선택 후 자동 저장됩니다.':'이 품번의 선택을 저장했습니다.');
-}
-// 저장하지 않은 선택을 모읍니다. picked=직접 고른 선택, preset=자동으로 미리 선택됐지만 확정 전, empty=사진을 모두 뺀 옵션
-function mappingUnsaved(){
- const found={picked:[],preset:[],empty:[]};
- for(const group of S.mapping?.groups||[])for(const color of mappingDisplayColors(group)){
-  const key=mappingKey(group.id,color.id),entry=ids=>({group_id:group.id,color_id:color.id,image_ids:ids});
-  if(S.mappingDirty.has(key)){const ids=[...mappingDraft(group,color.id)];if(ids.length)found.picked.push(entry(ids));else if(mappingRequiredOptions(group).some(c=>c.id===color.id))found.empty.push(entry(ids));}
-  else if(S.mappingPending[key])found.picked.push(S.mappingPending[key]);
-  else if(!mappingConfirmed(group,color.id)&&mappingRequiredOptions(group).some(c=>c.id===color.id)){const ids=[...mappingDraft(group,color.id)];if(ids.length)found.preset.push(entry(ids));}
- }
- return found;
-}
-const mappingProductCount=entries=>new Set(entries.map(e=>e.group_id)).size;
-async function saveAllMappingSelections(){
- if(S.mappingBusy)throw Error('저장 중입니다. 잠시 기다려주세요.');
- const {picked,preset,empty}=mappingUnsaved();let entries=picked;
- if(preset.length&&confirm('자동으로 미리 선택된 품번 '+mappingProductCount(preset)+'개가 아직 저장되지 않았습니다.\n이것도 함께 저장할까요?\n\n확인: 함께 저장\n취소: '+(picked.length?'직접 고른 품번 '+mappingProductCount(picked)+'개만 저장':'저장하지 않음')))entries=[...picked,...preset];
- if(!entries.length){if(!preset.length)toast(empty.length?'사진을 모두 뺀 옵션은 저장할 수 없습니다. 사진을 고르거나 옵션을 삭제하세요.':'저장할 선택이 없습니다.',!!empty.length);return;}
- for(const entry of entries){const key=mappingKey(entry.group_id,entry.color_id);S.mappingPending[key]=entry;S.mappingDirty.delete(key);if(S.mappingActive[entry.group_id]===entry.color_id)delete S.mappingActive[entry.group_id];}
- for(const entry of entries)applyMappingSelection(entry);
- try{persistMappingPending()}catch{} // 바로 서버에 저장하므로 브라우저 임시 보관은 실패해도 됩니다.
- try{await flushMappingSelections();}finally{renderMapping();}
- toast('품번 '+mappingProductCount(entries)+'개 · 옵션 '+entries.length+'개를 저장했습니다.'+(empty.length?' 사진을 모두 뺀 옵션 '+empty.length+'개는 저장하지 않았습니다.':''));
 }
 async function mappingEnter(e){
  if(S.page!=='mapping'||!S.mapping||!['Enter','Escape'].includes(e.key)||e.defaultPrevented||e.isComposing||e.keyCode===229||e.ctrlKey||e.altKey||e.metaKey||e.shiftKey)return;
@@ -309,15 +425,45 @@ async function mappingEnter(e){
  S.mappingFocused=gid;S.mappingActive[gid]=cid;
  if(e.key==='Escape'){S.mappingDrafts[mappingKey(gid,cid)]=new Set();S.mappingDirty.add(mappingKey(gid,cid));refreshMappingProduct(gid);toast('현재 옵션의 사진 선택을 모두 해제했습니다.');return;}
  if(!mappingDraft(group,cid).size){selectRemainingMappingPhotos(group,cid);refreshMappingProduct(gid);if(!mappingDraft(group,cid).size)toast('선택할 남은 사진이 없습니다. 사진을 직접 선택해주세요.',true);return;}
- if(group.confirmed.includes(cid)&&!S.mappingDirty.has(mappingKey(gid,cid)))return;
+ if(mappingConfirmed(group,cid)&&!S.mappingDirty.has(mappingKey(gid,cid)))return;
  await saveMappingOption(gid,cid);
 }
 function segmentHitsPhoto(x0,y0,x1,y1,rect){let near=0,far=1;for(const [a,b,min,max] of [[x0,x1,rect.left,rect.right],[y0,y1,rect.top,rect.bottom]]){const delta=b-a;if(Math.abs(delta)<.00001){if(a<min||a>max)return false;continue}const first=(min-a)/delta,last=(max-a)/delta;near=Math.max(near,Math.min(first,last));far=Math.min(far,Math.max(first,last));if(near>far)return false}return true;}
 function mappingPointerDown(e){if(S.page!=='mapping'||S.mappingBusy||e.button!==0||e.pointerType==='touch'||e.target.classList?.contains('mapping-photo-remove'))return;const tile=e.target.closest('.mapping-photo'),product=tile?.closest('.mapping-product');if(!product)return;const group=mappingGroup(product.dataset.mappingGroup),cid=S.mappingActive[group.id];if(!cid)return;S.mappingFocused=group.id;S.mappingDrag={gid:group.id,cid,pointerId:e.pointerId,x:e.clientX,y:e.clientY,startX:e.clientX,startY:e.clientY,mode:mappingDraft(group,cid).has(tile.dataset.mappingImage)?'remove':'add',dragged:false};}
 function mappingPointerMove(e){const drag=S.mappingDrag;if(!drag||e.pointerId!==drag.pointerId||S.mappingBusy)return;if(!drag.dragged&&Math.hypot(e.clientX-drag.startX,e.clientY-drag.startY)<5)return;e.preventDefault();const container=$('mappingProducts');if(!drag.dragged){drag.dragged=true;container.setPointerCapture?.(e.pointerId);container.classList.add('mapping-dragging')}const group=mappingGroup(drag.gid),product=$('mapping-product-'+drag.gid);if(!group||!product)return;const draft=mappingDraft(group,drag.cid);for(const tile of product.querySelectorAll('.mapping-photo')){if(!segmentHitsPhoto(drag.x,drag.y,e.clientX,e.clientY,tile.getBoundingClientRect()))continue;const iid=tile.dataset.mappingImage;const remove=drag.mode==='remove';if(remove?!draft.has(iid):draft.has(iid)||mappingOwners(group,iid).some(color=>color.id!==drag.cid))continue;if(remove)draft.delete(iid);else draft.add(iid);S.mappingDirty.add(mappingKey(drag.gid,drag.cid));const owners=mappingOwners(group,iid);if(remove)tile.classList.remove('selected');else tile.classList.add('selected');if(remove&&owners.length)tile.classList.add('assigned-other');else tile.classList.remove('assigned-other');tile.setAttribute('aria-pressed',String(!remove));tile.querySelector('.mapping-photo-badge').textContent=mappingPhotoBadge(group,drag.cid,iid,!remove)}if(group.detail?.id===drag.cid)for(const tile of product.querySelectorAll('.mapping-photo')){const id=tile.dataset.mappingImage;tile.dataset.selectionOrder=draft.has(id)?String([...draft].indexOf(id)+1):'';tile.querySelector('.mapping-photo-badge').textContent=mappingPhotoBadge(group,drag.cid,id,draft.has(id))}const save=product.querySelector('.mapping-save');if(save){save.textContent='선택 저장 ('+draft.size+'장)';save.dataset.emptySelection=String(!draft.size);save.disabled=!draft.size}drag.x=e.clientX;drag.y=e.clientY;}
 function mappingPointerEnd(e){const drag=S.mappingDrag;if(!drag||e.pointerId!==undefined&&e.pointerId!==drag.pointerId)return;S.mappingDrag=null;const container=$('mappingProducts');container.classList.remove('mapping-dragging');if(container.hasPointerCapture?.(drag.pointerId))container.releasePointerCapture(drag.pointerId);if(drag.dragged){S.mappingSuppressClick=true;setTimeout(()=>{S.mappingSuppressClick=false},0);if(S.page==='mapping')refreshMappingProduct(drag.gid);}}
-async function showMappingDetail(gid){await flushMappingSelections();const jid=S.jobId,request=S.mappingDetailRequest=(S.mappingDetailRequest||0)+1,dialog=$('mappingDetailDialog'),content=$('mappingDetailContent');$('mappingDetailTitle').textContent=mappingGroup(gid).code+' 상세페이지';hide('mappingDetailOriginal',true);content.replaceChildren(el('p','상세페이지를 불러오는 중입니다.','description'));if(!dialog.open)dialog.showModal();try{const data=await api('/api/jobs/'+jid+'/mapping/detail?group_id='+encodeURIComponent(gid));if(request!==S.mappingDetailRequest||jid!==S.jobId||!dialog.open)return;content.replaceChildren();if(data.notice)content.append(el('p',data.notice,'info-box'));if(data.html){const frame=el('iframe',undefined,'mapping-detail-frame');frame.title=data.code+' 수집된 상세페이지';frame.setAttribute('sandbox','');frame.referrerPolicy='no-referrer';frame.srcdoc='<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src \'none\'; img-src http: https:; style-src \'unsafe-inline\'"><style>body{font:14px/1.8 Arial,sans-serif;padding:12px}img{max-width:100%;height:auto;display:block;margin:12px auto}table{border-collapse:collapse;width:100%}td,th{border:1px solid #ddd;padding:8px}</style></head><body>'+data.html+'</body></html>';content.append(frame)}if(/^https?:\/\//i.test(data.product_url)){$('mappingDetailOriginal').href=data.product_url;hide('mappingDetailOriginal',false)}}catch(e){if(request===S.mappingDetailRequest&&dialog.open)content.replaceChildren(el('p',e.message,'warning-box'));}}
-async function saveMappingDrafts(){if(!S.mapping||(!S.mappingDirty.size&&!Object.keys(S.mappingPending).length))return;for(const key of [...S.mappingDirty]){const [gid,cid]=key.split(':'),group=mappingGroup(gid);if(!mappingRequiredOptions(group).some(c=>c.id===cid)&&!mappingDraft(group,cid).size){S.mappingDirty.delete(key);delete S.mappingDrafts[key];continue;}await saveMappingColor(gid,cid)}await flushMappingSelections();renderMappingProgress()}
+async function showMappingDetail(gid){const jid=S.jobId,request=S.mappingDetailRequest=(S.mappingDetailRequest||0)+1,dialog=$('mappingDetailDialog'),content=$('mappingDetailContent');$('mappingDetailTitle').textContent=mappingGroup(gid).code+' 상세페이지';hide('mappingDetailOriginal',true);content.replaceChildren(el('p','상세페이지를 불러오는 중입니다.','description'));if(!dialog.open)dialog.showModal();try{const data=await api('/api/jobs/'+jid+'/mapping/detail?group_id='+encodeURIComponent(gid));if(request!==S.mappingDetailRequest||jid!==S.jobId||!dialog.open)return;content.replaceChildren();if(data.notice)content.append(el('p',data.notice,'info-box'));if(data.html){const frame=el('iframe',undefined,'mapping-detail-frame');frame.title=data.code+' 수집된 상세페이지';frame.setAttribute('sandbox','');frame.referrerPolicy='no-referrer';frame.srcdoc='<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src \'none\'; img-src http: https:; style-src \'unsafe-inline\'"><style>body{font:14px/1.8 Arial,sans-serif;padding:12px}img{max-width:100%;height:auto;display:block;margin:12px auto}table{border-collapse:collapse;width:100%}td,th{border:1px solid #ddd;padding:8px}</style></head><body>'+data.html+'</body></html>';content.append(frame)}if(/^https?:\/\//i.test(data.product_url)){$('mappingDetailOriginal').href=data.product_url;hide('mappingDetailOriginal',false)}}catch(e){if(request===S.mappingDetailRequest&&dialog.open)content.replaceChildren(el('p',e.message,'warning-box'));}}
+async function saveMappingDrafts(finishing=false){
+ if(!S.mapping||(!finishing&&!mappingHasChanges()))return;
+ if(S.mappingBusy)throw Error('저장 중입니다. 잠시 기다려주세요.');
+ const drafts=[];
+ for(const key of [...S.mappingDirty]){
+  const [gid,cid]=key.split(':'),group=mappingGroup(gid);
+  if(!group)continue;
+  const ids=[...mappingDraft(group,cid)];
+  if(!ids.length){
+   if(!mappingRequiredOptions(group).some(c=>c.id===cid)){S.mappingDirty.delete(key);delete S.mappingDrafts[key];continue;}
+   throw Error(group.code+' · '+mappingRequiredOptions(group).find(c=>c.id===cid).label+' 사진을 최소 1장 선택하거나 사용하지 않는 옵션을 삭제하세요.');
+  }
+  drafts.push({group_id:gid,color_id:cid,image_ids:ids});
+ }
+ // Untouched suggestions still require the operator's approval.
+ if(finishing){
+  const suggested=[];
+  for(const group of S.mapping.groups)for(const c of mappingRequiredOptions(group)){
+   if(mappingConfirmed(group,c.id)||S.mappingDirty.has(mappingKey(group.id,c.id)))continue;
+   const ids=[...mappingDraft(group,c.id)];
+   if(ids.length)suggested.push({group_id:group.id,color_id:c.id,image_ids:ids});
+  }
+  if(suggested.length){
+   if(!confirm('자동으로 미리 선택된 옵션 '+suggested.length+'개도 함께 저장하고 결과를 재구성할까요?'))return false;
+   drafts.push(...suggested);
+  }
+ }
+ for(const entry of drafts)stageMappingSelection(entry);
+ if(drafts.length){updateMappingTotals();persistMappingPending();}
+ await flushMappingSelections();
+}
 function displayMappingFinish(state){
  $('mappingSaveState').textContent=state.message;
  $('mappingFinish').textContent=state.label;
@@ -345,7 +491,7 @@ async function finishMapping(){
  S.mappingFinishing=state;
  displayMappingFinish(state);
  try{
-  await saveMappingDrafts();
+  if(await saveMappingDrafts(true)===false)return;
   S.mappingBusy=true;
   state.label='결과 재구성 중…';
   state.message='저장한 매핑으로 품번별 결과를 만들고 있습니다.';
@@ -365,17 +511,120 @@ async function finishMapping(){
   S.mappingFinishing=null;
   S.mappingBusy=false;
   renderMappingProgress();
-  if(problem)$('mappingSaveState').textContent=problem;
+  if(problem){
+   if(!saved&&S.mapping?.groups)renderMapping();
+   $('mappingSaveState').textContent=problem;
+  }
  }
  renderHeader();S.reviewId=null;S.item=null;S.reviewKey='';
  await navigate('review');
  toast(S.job?.brand_id==='local_image_folder'?'품번별 상세이미지를 저장했습니다. 선택하지 않은 사진은 제외했습니다.':'색상별 결과를 재구성했습니다. 선택하지 않은 사진은 제외했습니다.');
 }
-function bindMapping(){if(typeof bindAmMapping==='function')bindAmMapping();const photos=$('mappingProducts');photos.addEventListener('pointerdown',mappingPointerDown);photos.addEventListener('pointermove',mappingPointerMove);document.addEventListener('pointerup',mappingPointerEnd);document.addEventListener('pointercancel',mappingPointerEnd);window.addEventListener('blur',mappingPointerEnd);photos.addEventListener('dragstart',e=>{if(e.target.closest('.mapping-photo'))e.preventDefault()});photos.addEventListener('click',e=>{if(S.mappingSuppressClick){e.preventDefault();e.stopImmediatePropagation();S.mappingSuppressClick=false}},true);$('mappingDetailClose').onclick=()=>$('mappingDetailDialog').close();$('mappingDetailDialog').addEventListener('click',closeLightboxOnBackdrop);$('mappingDetailDialog').addEventListener('contextmenu',e=>closeLightboxOnBackdrop(e,true));$('mappingDetailDialog').addEventListener('close',()=>{S.mappingDetailRequest=(S.mappingDetailRequest||0)+1;$('mappingDetailContent').replaceChildren()});for(const event of ['pointerdown','focusin'])$('mappingProducts').addEventListener(event,e=>{const product=e.target.closest('.mapping-product');if(product&&!S.mappingBusy)S.mappingFocused=product.dataset.mappingGroup;});document.addEventListener('keydown',run(mappingEnter));$('mappingFilter').onchange=()=>{renderMapping();window.scrollTo({top:0})};window.addEventListener('resize',renderMappingProgress);for(const id of ['reviewMapping','monitorMapping'])$(id).onclick=run(()=>openMapping());for(const id of ['reviewPhotos','monitorPhotos'])$(id).onclick=run(()=>openPhotos());$('mappingExit').onclick=run(async()=>{await saveMappingDrafts();await navigate('review');toast('중간 저장했습니다. 색상 매핑하기로 다시 이어갈 수 있습니다.');});$('mappingSaveAll').onclick=run(saveAllMappingSelections);$('mappingFinish').onclick=run(finishMapping);window.addEventListener('beforeunload',e=>{if(S.mappingFinishing||S.mappingDirty.size||Object.keys(S.mappingPending).length){e.preventDefault();e.returnValue=''}})}
+function bindMapping(){if(typeof bindAmMapping==='function')bindAmMapping();const photos=$('mappingProducts');photos.addEventListener('pointerdown',mappingPointerDown);photos.addEventListener('pointermove',mappingPointerMove);document.addEventListener('pointerup',mappingPointerEnd);document.addEventListener('pointercancel',mappingPointerEnd);window.addEventListener('blur',mappingPointerEnd);photos.addEventListener('dragstart',e=>{if(e.target.closest('.mapping-photo'))e.preventDefault()});photos.addEventListener('click',e=>{if(S.mappingSuppressClick){e.preventDefault();e.stopImmediatePropagation();S.mappingSuppressClick=false}},true);$('mappingDetailClose').onclick=()=>$('mappingDetailDialog').close();$('mappingDetailDialog').addEventListener('click',closeLightboxOnBackdrop);$('mappingDetailDialog').addEventListener('contextmenu',e=>closeLightboxOnBackdrop(e,true));$('mappingDetailDialog').addEventListener('close',()=>{S.mappingDetailRequest=(S.mappingDetailRequest||0)+1;$('mappingDetailContent').replaceChildren()});for(const event of ['pointerdown','focusin'])$('mappingProducts').addEventListener(event,e=>{const product=e.target.closest('.mapping-product');if(product&&!S.mappingBusy)S.mappingFocused=product.dataset.mappingGroup;});document.addEventListener('keydown',run(mappingEnter));$('mappingFilter').onchange=()=>{renderMapping();window.scrollTo({top:0})};window.addEventListener('resize',renderMappingProgress);for(const id of ['reviewMapping','monitorMapping'])$(id).onclick=run(()=>openMapping());for(const id of ['reviewPhotos','monitorPhotos'])$(id).onclick=run(()=>openPhotos());$('mappingExit').onclick=run(async()=>{await saveMappingDrafts();await navigate('review');toast('중간 저장했습니다. 색상 매핑하기로 다시 이어갈 수 있습니다.');});$('mappingFinish').onclick=run(finishMapping);window.addEventListener('beforeunload',e=>{if(S.mappingFinishing||mappingHasChanges()){e.preventDefault();e.returnValue=''}})}
 
-function nextMappingProductAfterDelete(gid,previousOrder){const groups=S.mapping.groups,pending=g=>mappingRequiredOptions(g).find(c=>!mappingConfirmed(g,c.id)||S.mappingDirty.has(mappingKey(g.id,c.id))),order=previousOrder||groups.map(g=>g.id),index=order.indexOf(gid),next=[...order.slice(index+1),...order.slice(0,index)].map(id=>groups.find(g=>g.id===id)).find(g=>g&&g.id!==gid&&pending(g));if(!next)return;S.mappingFocused=next.id;S.mappingActive[next.id]=pending(next).id;if(!mappingFilterView().some(g=>g.id===next.id)){$('mappingFilter').value='incomplete';renderMapping()}else refreshMappingProduct(next.id);const target=$('mapping-product-'+next.id);if(target){target.tabIndex=-1;target.style.scrollMarginTop='var(--mapping-sticky-top, 150px)';target.focus({preventScroll:true});target.scrollIntoView({behavior:'smooth',block:'start'})}}
+function nextMappingProductAfterDelete(gid,previousOrder){const groups=S.mapping.groups,byId=new Map(groups.map(g=>[g.id,g])),pending=g=>mappingRequiredOptions(g).find(c=>!mappingConfirmed(g,c.id)||S.mappingDirty.has(mappingKey(g.id,c.id))),order=previousOrder||groups.map(g=>g.id),index=order.indexOf(gid),next=[...order.slice(index+1),...order.slice(0,index)].map(id=>byId.get(id)).find(g=>g&&g.id!==gid&&pending(g));if(!next)return;S.mappingFocused=next.id;S.mappingActive[next.id]=pending(next).id;if(!mappingFilterView().some(g=>g.id===next.id)){$('mappingFilter').value='incomplete';renderMapping()}else refreshMappingProduct(next.id);const target=$('mapping-product-'+next.id);if(target){target.tabIndex=-1;target.style.scrollMarginTop='var(--mapping-sticky-top, 150px)';target.focus({preventScroll:true});target.scrollIntoView({behavior:'smooth',block:'start'})}}
 async function deleteMappingProduct(gid){const group=mappingGroup(gid);if(!group||S.mappingBusy)return;if(!confirm(group.code+' 품번 전체를 삭제할까요? 이 작업의 모든 색상·사진과 최종 엑셀에서 제외됩니다.'))return;await changeMappingOptions(gid,'delete-product');}
-async function changeMappingOptions(gid,action,extra={}){if(S.mappingBusy)throw Error('저장 중입니다. 잠시 기다려주세요.');await flushMappingSelections();const previousOrder=S.mapping.groups.map(g=>g.id);S.mappingBusy=true;renderMappingProgress();try{S.mapping=await api('/api/jobs/'+S.jobId+'/mapping/options',{group_id:gid,action,...extra,expected_revision:S.mapping.revision});const validKeys=new Set(S.mapping.groups.flatMap(g=>mappingRequiredOptions(g).map(c=>mappingKey(g.id,c.id))));for(const key of Object.keys(S.mappingDrafts)){if(!S.mappingDirty.has(key)||!validKeys.has(key))delete S.mappingDrafts[key]}for(const key of [...S.mappingDirty])if(!validKeys.has(key))S.mappingDirty.delete(key);const g=mappingGroup(gid);if(g)S.mappingActive[gid]=S.mapping.active_color||mappingRequiredOptions(g).find(c=>c.id===S.mappingActive[gid])?.id||mappingRequiredOptions(g).find(c=>!mappingConfirmed(g,c.id))?.id||mappingRequiredOptions(g)[0]?.id;if(!g){delete S.mappingActive[gid];if(S.mappingFocused===gid)S.mappingFocused=null;}S.mappingAddOpen[gid]=false;S.job=await api('/api/jobs/'+S.jobId);renderHeader();renderMapping();if(action==='delete-product')nextMappingProductAfterDelete(gid,previousOrder);if(['delete','delete-unsaved'].includes(action)&&g&&!mappingRequiredOptions(g).some(c=>!mappingConfirmed(g,c.id)||S.mappingDirty.has(mappingKey(g.id,c.id))))nextMappingProductAfterDelete(gid);}finally{S.mappingBusy=false;renderMappingProgress()}}
+function mappingSameColor(a,b){
+ const ac=(a.color_code||'').toLowerCase(),bc=(b.color_code||'').toLowerCase();
+ if(ac&&bc)return ac===bc;
+ return !!a.color_name&&a.color_name.toLowerCase()===(b.color_name||'').toLowerCase();
+}
+function mappingAddedColor(group,extra){
+ const name=extra.color_name?.trim()||'',code=extra.color_code?.trim()||'';
+ if(!name&&!code)throw Error('색상명 또는 색상코드를 입력하세요.');
+ if(name.length>80||code.length>80)throw Error('색상명·코드는 각각 80자 이하로 입력하세요.');
+ if(group.detail&&(name||code).replaceAll(' ','')==='상세페이지')throw Error('상세페이지 옵션은 항상 맨 앞에 고정되어 있습니다.');
+ const color={color_name:name,color_code:code,label:name&&code?name+' ('+code+')':name||code,manual:true};
+ if(group.colors.some(c=>mappingSameColor(c,color)))throw Error('같은 색상 옵션이 이미 있습니다.');
+ const known=[...(group.original_colors||[]),...(group.hidden_options||[]).map(h=>h.color)];
+ const existing=known.find(c=>mappingSameColor(c,color));
+ if(existing)return existing;
+ let i=1;
+ while([...group.colors,...known].some(c=>c.id==='new-'+i))i++;
+ return {...color,id:'new-'+i};
+}
+// Keep only the final palette for each edited product, including across reloads.
+function applyMappingPalette(group,edit){
+ const gid=group.id;
+ S.mappingEdits[gid]=edit;
+ if(edit.delete_product){
+  S.mapping.groups=S.mapping.groups.filter(g=>g.id!==gid);
+  (S.mapping.deleted_groups??=[]).push({id:gid,code:group.code,name:group.name});
+  delete S.mappingActive[gid];
+  if(S.mappingFocused===gid)S.mappingFocused=null;
+ }else{
+  const next=new Set(edit.colors.map(c=>c.id));
+  const hidden=new Map((group.hidden_options||[]).map(h=>[h.color.id,h]));
+  for(const color of group.colors){
+   if(next.has(color.id))continue;
+   const key=mappingKey(gid,color.id);
+   const ids=S.mappingPending[key]?.image_ids||group.orders?.[color.id]||(group.images||[]).filter(i=>i.assigned_colors?.includes(color.id)).map(i=>i.id);
+   hidden.set(color.id,{color,image_ids:ids,confirmed:group.confirmed.includes(color.id),pending:!!S.mappingPending[key]});
+   if(group.orders)delete group.orders[color.id];
+  }
+  group.colors=edit.colors.map(c=>({...c}));
+  group.confirmed=group.confirmed.filter(id=>next.has(id));
+  for(const image of group.images||[]){
+   image.assigned_colors=(image.assigned_colors||[]).filter(id=>next.has(id));
+   image.assigned_to=image.assigned_colors[0]||null;
+  }
+  for(const color of group.colors){
+   const prior=hidden.get(color.id);
+   if(!prior)continue;
+   hidden.delete(color.id);
+   if(!prior.image_ids.length)continue;
+   const key=mappingKey(gid,color.id);
+   if(!S.mappingDirty.has(key))S.mappingDrafts[key]=new Set(prior.image_ids);
+   const entry={group_id:gid,color_id:color.id,image_ids:prior.image_ids};
+   if(prior.pending)stageMappingSelection(entry);
+   else if(prior.confirmed)applyMappingSelection(entry);
+  }
+  // A non-AM reset also discards previously added manual options on the server.
+  group.hidden_options=[...hidden.values()].filter(h=>!edit.reset||group.am_mode||group.original_colors.some(c=>c.id===h.color.id));
+  group.complete=mappingRequiredOptions(group).every(c=>mappingConfirmed(group,c.id));
+ }
+ const valid=new Set(edit.delete_product?[]:mappingRequiredOptions(group).map(c=>mappingKey(gid,c.id)));
+ if(!edit.delete_product&&group.am_mode){
+  for(const c of group.original_colors){
+   const key=mappingKey(gid,c.id);
+   if(S.mappingDirty.has(key)&&!S.mappingPending[key]&&!group.hidden_options.some(h=>h.color.id===c.id))valid.add(key);
+  }
+ }
+ for(const key of Object.keys(S.mappingDrafts)){
+  if(key.startsWith(gid+':')&&!valid.has(key)){
+   delete S.mappingDrafts[key];delete S.mappingPending[key];S.mappingDirty.delete(key);
+  }
+ }
+}
+async function changeMappingOptions(gid,action,extra={}){
+ if(S.mappingBusy)throw Error('저장 중입니다. 잠시 기다려주세요.');
+ const g=mappingGroup(gid);if(!g)return;
+ const previousOrder=S.mapping.groups.map(g=>g.id);
+ let colors=g.colors,active=null;
+ if(action==='add'){
+  const added=mappingAddedColor(g,extra);
+  colors=[...colors,added];active=added.id;
+ }else if(action==='delete'){
+  colors=colors.filter(c=>c.id!==extra.color_id);
+ }else if(action==='delete-unsaved'){
+  colors=colors.filter(c=>g.confirmed.includes(c.id));
+ }else if(action==='reset'){
+  colors=g.am_mode?g.am_options:g.original_colors;
+ }else if(action!=='delete-product')throw Error('지원하지 않는 옵션 작업입니다.');
+ const edit=action==='delete-product'?{group_id:gid,delete_product:true}:
+  {group_id:gid,colors:colors.map(c=>({...c})),reset:action==='reset'||!!S.mappingEdits[gid]?.reset};
+ applyMappingPalette(g,edit);
+ if(!edit.delete_product){
+  const options=mappingRequiredOptions(g);
+  S.mappingActive[gid]=active||options.find(c=>c.id===S.mappingActive[gid])?.id||options.find(c=>!mappingConfirmed(g,c.id))?.id||options[0]?.id;
+ }
+ S.mappingAddOpen[gid]=false;
+ updateMappingTotals();
+ persistMappingPending();
+ refreshMappingProduct(gid);
+ if(edit.delete_product)nextMappingProductAfterDelete(gid,previousOrder);
+ else if(['delete','delete-unsaved'].includes(action)&&!mappingRequiredOptions(g).some(c=>!mappingConfirmed(g,c.id)||S.mappingDirty.has(mappingKey(gid,c.id))))nextMappingProductAfterDelete(gid);
+}
 
 /* 대상 품번 수정: 대기·실패·중지·제외 품번만 수정/제외/복원, 새 품번 추가. 수집 중·완료 품번은 그대로. */
 const T={rows:[],edits:{},skip:new Set(),restore:new Set()};
