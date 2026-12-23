@@ -1,0 +1,530 @@
+{
+  "result": "Y",
+  "goods": {
+    "godImgList": [
+      {
+        "beginIndex": 0,
+        "endIndex": 0,
+        "imgTpCd": "THNAIL",
+        "imgTurn": 100,
+        "imgUrl": "/goods/PAG4JP/PAG4JP3850BK_M.jpg",
+        "rprstImgYn": "Y",
+        "imgUseYn": "Y",
+        "udtDt": 1793599118000
+      },
+      {
+        "beginIndex": 0,
+        "endIndex": 0,
+        "imgTpCd": "THNAIL",
+        "imgTurn": 201,
+        "imgUrl": "/goods/PAG4JP/PAG4JP3850BK_1.jpg",
+        "rprstImgYn": "N",
+        "imgUseYn": "N",
+        "udtDt": 1793599118000
+      },
+      {
+        "beginIndex": 0,
+        "endIndex": 0,
+        "imgTpCd": "THNAIL",
+        "imgTurn": 202,
+        "imgUrl": "/goods/PAG4JP/PAG4JP3850BK_2.jpg",
+        "rprstImgYn": "N",
+        "imgUseYn": "Y",
+        "udtDt": 1789364488000
+      },
+      {
+        "beginIndex": 0,
+        "endIndex": 0,
+        "imgTpCd": "THNAIL",
+        "imgTurn": 203,
+        "imgUrl": "/goods/PAG4JP/PAG4JP3850BK_3.jpg",
+        "rprstImgYn": "N",
+        "imgUseYn": "Y",
+        "udtDt": 1789364488000
+      },
+      {
+        "beginIndex": 0,
+        "endIndex": 0,
+        "imgTpCd": "THNAIL",
+        "imgTurn": 204,
+        "imgUrl": "/goods/PAG4JP/PAG4JP3850BK_4.jpg",
+        "rprstImgYn": "N",
+        "imgUseYn": "Y",
+        "udtDt": 1789364488000
+      },
+      {
+        "beginIndex": 0,
+        "endIndex": 0,
+        "imgTpCd": "THNAIL",
+        "imgTurn": 205,
+        "imgUrl": "/goods/PAG4JP/PAG4JP3850BK_5.jpg",
+        "rprstImgYn": "N",
+        "imgUseYn": "Y",
+        "udtDt": 1789364488000
+      },
+      {
+        "beginIndex": 0,
+        "endIndex": 0,
+        "imgTpCd": "THNAIL",
+        "imgTurn": 206,
+        "imgUrl": "/goods/PAG4JP/PAG4JP3850BK_6.jpg",
+        "rprstImgYn": "N",
+        "imgUseYn": "Y",
+        "udtDt": 1789364488000
+      },
+      {
+        "beginIndex": 0,
+        "endIndex": 0,
+        "imgTpCd": "THNAIL",
+        "imgTurn": 207,
+        "imgUrl": "/goods/PAG4JP/PAG4JP3850BK_7.jpg",
+        "rprstImgYn": "N",
+        "imgUseYn": "Y",
+        "udtDt": 1789364488000
+      },
+      {
+        "beginIndex": 0,
+        "endIndex": 0,
+        "imgTpCd": "THNAIL",
+        "imgTurn": 208,
+        "imgUrl": "/goods/PAG4JP/PAG4JP3850BK_8.jpg",
+        "rprstImgYn": "N",
+        "imgUseYn": "Y",
+        "udtDt": 1789364488000
+      },
+      {
+        "beginIndex": 0,
+        "endIndex": 0,
+        "imgTpCd": "THNAIL",
+        "imgTurn": 209,
+        "imgUrl": "/goods/PAG4JP/PAG4JP3850BK_9.jpg",
+        "rprstImgYn": "N",
+        "imgUseYn": "Y",
+        "udtDt": 1789364488000
+      },
+      {
+        "beginIndex": 0,
+        "endIndex": 0,
+        "imgTpCd": "THNAIL",
+        "imgTurn": 210,
+        "imgUrl": "/goods/PAG4JP/PAG4JP3850BK_10.jpg",
+        "rprstImgYn": "N",
+        "imgUseYn": "Y",
+        "udtDt": 1789364488000
+      },
+      {
+        "beginIndex": 0,
+        "endIndex": 0,
+        "imgTpCd": "THNAIL",
+        "imgTurn": 211,
+        "imgUrl": "/goods/PAG4JP/PAG4JP3850BK_11.jpg",
+        "rprstImgYn": "N",
+        "imgUseYn": "Y",
+        "udtDt": 1789364488000
+      },
+      {
+        "beginIndex": 0,
+        "endIndex": 0,
+        "imgTpCd": "THNAIL",
+        "imgTurn": 212,
+        "imgUrl": "/goods/PAG4JP/PAG4JP3850BK_12.jpg",
+        "rprstImgYn": "N",
+        "imgUseYn": "Y",
+        "udtDt": 1789364488000
+      }
+    ],
+    "godAiImgList": [
+      {
+        "beginIndex": 0,
+        "endIndex": 0,
+        "aiDetailImgUseYn": "Y",
+        "godImgUrl": "detail/PAG4JP3850/PAG4JP3850-1.jpg",
+        "udtDt": "20261126174308"
+      },
+      {
+        "beginIndex": 0,
+        "endIndex": 0,
+        "godImgUrl": "detail/PAG4JP3850/PAG4JP3850-2.jpg",
+        "udtDt": "20261126174308"
+      }
+    ],
+    "godCaUseYn": "Y",
+    "godDetailList": [
+      {
+        "beginIndex": 0,
+        "endIndex": 0,
+        "langCd": "KOR",
+        "godDetailTpCd": "AFF_CARE_CONT",
+        "godDetailCont": "<p align='center'><img src='https://img.goodwearmall.com/aff/PAG4JP/PAG4JP3850_CARE_IMG.jpg'></p><br/>"
+      },
+      {
+        "beginIndex": 0,
+        "endIndex": 0,
+        "langCd": "KOR",
+        "godDetailTpCd": "AFF_MALL_ONLY",
+        "godDetailCont": "<p align='center'><img src='https://img.goodwearmall.com/aff/PAG4JP/PAG4JP3850BK_SPEC_IMG.jpg'></p><br/>"
+      },
+      {
+        "beginIndex": 0,
+        "endIndex": 0,
+        "langCd": "KOR",
+        "godDetailTpCd": "AFF_NTFC_DETAIL_HTML",
+        "godDetailCont": "<table class='tbl_info'><colgroup><col width='100px'><col /></colgroup><tbody><tr><th><span>제품 주소재</span></th><td><span>겉감 : 나일론 100%, 안감1 : 나일론 100%, 안감2(충전재백):폴리에스터 100%, 주머니감: 폴리에스터 100%, 배색감(카라): 폴리에스터 100%, 충전재1(몸판,소매) : 솜털 80%, 깃털 20%, 충전재2(카라): 폴리에스터 100% (심지,상표,보강재,자수,장식제외)</span></td></tr><tr><th><span>색상</span></th><td><span>BK</span></td></tr><tr><th><span>제조자</span></th><td><span>에이션패션㈜</span></td></tr><tr><th><span>제조국</span></th><td><span>인도네시아</span></td></tr><tr><th><span>세탁방법 및 취급시 주의사항</span></th><td><span>1.세탁소에서의 물빨래를 추천합니다. 2. 찬물에 단독 손세탁하여 주시기 바라며 최대한 건조를 서둘러 주시기 바랍니다. 3. 오염이 되었거나 땀에  젖었을 경우, 즉시 세탁하십시오. 4. 취급 부주의로 인한 탈색 및 오염 등 제품의 형태 변질 및 수축된 제품은 보상이 불가능하오니 주의 하십시오. 5. 습한 상태나 마찰등으로 인해 다른옷에 이염이 되는 수가 있으니 주의하시기 바랍니다. 6.  원단의 특성상 고온이나 열풍건조를 했을 경우, 수축할 수 있으므로 자연건조 하십시오. 7. 탈부착 털이 있는 경우, 반드시 분리하여 세탁소에서 세탁을 권장합니다. 8. 세탁후 그늘에서 충분히 건조하시고 마르면 충전재 부위를 잘 두드려서 충전재를 고르게 펴 주시기 바랍니다.</span></td></tr><tr><th><span>제조연월</span></th><td><span>202608</span></td></tr><tr><th><span>품질보증기준</span></th><td><span>관련법 및 소비자분쟁해결 규정에 따름</span></td></tr><tr><th><span>AS책임자와 전화번호</span></th><td><span>굿웨어몰 1600-3424</span></td></tr></tbody></table>"
+      },
+      {
+        "beginIndex": 0,
+        "endIndex": 0,
+        "langCd": "KOR",
+        "godDetailTpCd": "GOD_DESC_CONT",
+        "godDetailCont": "80:20 덕다운 충전재를 넣어 한겨울에도 따뜻하게 입을 수 있는 하이넥 점퍼예요. 베이직하고 심플한 디자인으로 성별, 연령 구분 없이 편하게 소화할 수 있어요. 밑단 스트링과 소매 안쪽 밴드로 핏과 방풍까지 챙긴 데일리 숏다운이에요."
+      },
+      {
+        "beginIndex": 0,
+        "endIndex": 0,
+        "langCd": "KOR",
+        "godDetailTpCd": "GOD_DESC_TITLE",
+        "godDetailCont": "남녀 모두 즐기는 데일리 하이넥 숏다운"
+      },
+      {
+        "beginIndex": 0,
+        "endIndex": 0,
+        "langCd": "KOR",
+        "godDetailTpCd": "GOD_DESC_USE_YN",
+        "godDetailCont": "Y"
+      },
+      {
+        "beginIndex": 0,
+        "endIndex": 0,
+        "langCd": "KOR",
+        "godDetailTpCd": "GOD_DETAIL_ASSTN",
+        "godDetailCont": "<div style=\"width:100%;margin:auto;max-width:780px;\" id=\"speedycat_container_root\" class=\"speedycat_container_root_class\"><script type=\"text/javascript\">setTimeout(function () { SlazyStart(''); }, 50);setTimeout(function() { SlazyReSet(''); }, 500);setTimeout(function() { SlazyReSet(''); }, 1000);</script></div>"
+      },
+      {
+        "beginIndex": 0,
+        "endIndex": 0,
+        "langCd": "KOR",
+        "godDetailTpCd": "MOBILE_SIZE_LKTB",
+        "godDetailCont": "<table class='table size-table'><colgroup><col style='width: 100px;'><col style='width: 90px;'><col style='width: 90px;'><col style='width: 90px;'><col style='width: 90px;'><col style='width: 90px;'><col style='width: 90px;'></colgroup><tbody><tr><th><p class='matrix-label'><span class='text-inner'>사이즈</span></p></th><th><p class='matrix-label justify-content-center'><span class='text-inner'>85(85)</span></p></th><th><p class='matrix-label justify-content-center'><span class='text-inner'>S(90)</span></p></th><th><p class='matrix-label justify-content-center'><span class='text-inner'>M(95)</span></p></th><th><p class='matrix-label justify-content-center'><span class='text-inner'>L(100)</span></p></th><th><p class='matrix-label justify-content-center'><span class='text-inner'>XL(105)</span></p></th><th><p class='matrix-label justify-content-center'><span class='text-inner'>XXL(110)</span></p></th></tr><tr><th><p class='matrix-label'><span class='text-inner'>가슴둘레</span></p></th><td><p class='matrix-label text-dimmed'><span class='text-inner'>117.5</span></p></td><td><p class='matrix-label text-dimmed'><span class='text-inner'>122.5</span></p></td><td><p class='matrix-label text-dimmed'><span class='text-inner'>125</span></p></td><td><p class='matrix-label text-dimmed'><span class='text-inner'>130</span></p></td><td><p class='matrix-label text-dimmed'><span class='text-inner'>135</span></p></td><td><p class='matrix-label text-dimmed'><span class='text-inner'>140</span></p></td></tr><tr><th><p class='matrix-label'><span class='text-inner'>밑단둘레</span></p></th><td><p class='matrix-label text-dimmed'><span class='text-inner'>112</span></p></td><td><p class='matrix-label text-dimmed'><span class='text-inner'>117</span></p></td><td><p class='matrix-label text-dimmed'><span class='text-inner'>119.5</span></p></td><td><p class='matrix-label text-dimmed'><span class='text-inner'>124.5</span></p></td><td><p class='matrix-label text-dimmed'><span class='text-inner'>129.5</span></p></td><td><p class='matrix-label text-dimmed'><span class='text-inner'>134.5</span></p></td></tr><tr><th><p class='matrix-label'><span class='text-inner'>소매통</span></p></th><td><p class='matrix-label text-dimmed'><span class='text-inner'>51.5</span></p></td><td><p class='matrix-label text-dimmed'><span class='text-inner'>53</span></p></td><td><p class='matrix-label text-dimmed'><span class='text-inner'>54.5</span></p></td><td><p class='matrix-label text-dimmed'><span class='text-inner'>56</span></p></td><td><p class='matrix-label text-dimmed'><span class='text-inner'>57.5</span></p></td><td><p class='matrix-label text-dimmed'><span class='text-inner'>59</span></p></td></tr><tr><th><p class='matrix-label'><span class='text-inner'>소매밑단너비</span></p></th><td><p class='matrix-label text-dimmed'><span class='text-inner'>29</span></p></td><td><p class='matrix-label text-dimmed'><span class='text-inner'>30</span></p></td><td><p class='matrix-label text-dimmed'><span class='text-inner'>31</span></p></td><td><p class='matrix-label text-dimmed'><span class='text-inner'>32</span></p></td><td><p class='matrix-label text-dimmed'><span class='text-inner'>33</span></p></td><td><p class='matrix-label text-dimmed'><span class='text-inner'>34</span></p></td></tr><tr><th><p class='matrix-label'><span class='text-inner'>화장</span></p></th><td><p class='matrix-label text-dimmed'><span class='text-inner'>80</span></p></td><td><p class='matrix-label text-dimmed'><span class='text-inner'>81.8</span></p></td><td><p class='matrix-label text-dimmed'><span class='text-inner'>88.2</span></p></td><td><p class='matrix-label text-dimmed'><span class='text-inner'>90</span></p></td><td><p class='matrix-label text-dimmed'><span class='text-inner'>91.8</span></p></td><td><p class='matrix-label text-dimmed'><span class='text-inner'>93.6</span></p></td></tr><tr><th><p class='matrix-label'><span class='text-inner'>총기장</span></p></th><td><p class='matrix-label text-dimmed'><span class='text-inner'>62.5</span></p></td><td><p class='matrix-label text-dimmed'><span class='text-inner'>64</span></p></td><td><p class='matrix-label text-dimmed'><span class='text-inner'>67.5</span></p></td><td><p class='matrix-label text-dimmed'><span class='text-inner'>69</span></p></td><td><p class='matrix-label text-dimmed'><span class='text-inner'>70.5</span></p></td><td><p class='matrix-label text-dimmed'><span class='text-inner'>72</span></p></td></tr></tbody></table>"
+      },
+      {
+        "beginIndex": 0,
+        "endIndex": 0,
+        "langCd": "KOR",
+        "godDetailTpCd": "SIZE_LKTB",
+        "godDetailCont": "<table class=\"table-matrix st-dimmed size-table\"><colgroup><col style='width: 100px;'><col style='width: 90px;'><col style='width: 90px;'><col style='width: 90px;'><col style='width: 90px;'><col style='width: 90px;'><col style='width: 90px;'></colgroup><thead><tr><th><p class=\"fs-13 lh19\"><span class=\"text-inner\">사이즈</span></p></th><th><p class=\"fs-13 lh19\"><span class='text-inner'>85(85)</span></p></th><th><p class=\"fs-13 lh19\"><span class='text-inner'>S(90)</span></p></th><th><p class=\"fs-13 lh19\"><span class='text-inner'>M(95)</span></p></th><th><p class=\"fs-13 lh19\"><span class='text-inner'>L(100)</span></p></th><th><p class=\"fs-13 lh19\"><span class='text-inner'>XL(105)</span></p></th><th><p class=\"fs-13 lh19\"><span class='text-inner'>XXL(110)</span></p></th></tr></thead><tbody><tr><th><p class=\"fs-13 lh19\"><span class='text-inner'>가슴둘레</span></p></th><td class=\"text-center\"><p class=\"fs-13 lh19 text-dimmed\"><span class='text-inner'>117.5</span></p></td><td class=\"text-center\"><p class=\"fs-13 lh19 text-dimmed\"><span class='text-inner'>122.5</span></p></td><td class=\"text-center\"><p class=\"fs-13 lh19 text-dimmed\"><span class='text-inner'>125</span></p></td><td class=\"text-center\"><p class=\"fs-13 lh19 text-dimmed\"><span class='text-inner'>130</span></p></td><td class=\"text-center\"><p class=\"fs-13 lh19 text-dimmed\"><span class='text-inner'>135</span></p></td><td class=\"text-center\"><p class=\"fs-13 lh19 text-dimmed\"><span class='text-inner'>140</span></p></td></tr><tr><th><p class=\"fs-13 lh19\"><span class='text-inner'>밑단둘레</span></p></th><td class=\"text-center\"><p class=\"fs-13 lh19 text-dimmed\"><span class='text-inner'>112</span></p></td><td class=\"text-center\"><p class=\"fs-13 lh19 text-dimmed\"><span class='text-inner'>117</span></p></td><td class=\"text-center\"><p class=\"fs-13 lh19 text-dimmed\"><span class='text-inner'>119.5</span></p></td><td class=\"text-center\"><p class=\"fs-13 lh19 text-dimmed\"><span class='text-inner'>124.5</span></p></td><td class=\"text-center\"><p class=\"fs-13 lh19 text-dimmed\"><span class='text-inner'>129.5</span></p></td><td class=\"text-center\"><p class=\"fs-13 lh19 text-dimmed\"><span class='text-inner'>134.5</span></p></td></tr><tr><th><p class=\"fs-13 lh19\"><span class='text-inner'>소매통</span></p></th><td class=\"text-center\"><p class=\"fs-13 lh19 text-dimmed\"><span class='text-inner'>51.5</span></p></td><td class=\"text-center\"><p class=\"fs-13 lh19 text-dimmed\"><span class='text-inner'>53</span></p></td><td class=\"text-center\"><p class=\"fs-13 lh19 text-dimmed\"><span class='text-inner'>54.5</span></p></td><td class=\"text-center\"><p class=\"fs-13 lh19 text-dimmed\"><span class='text-inner'>56</span></p></td><td class=\"text-center\"><p class=\"fs-13 lh19 text-dimmed\"><span class='text-inner'>57.5</span></p></td><td class=\"text-center\"><p class=\"fs-13 lh19 text-dimmed\"><span class='text-inner'>59</span></p></td></tr><tr><th><p class=\"fs-13 lh19\"><span class='text-inner'>소매밑단너비</span></p></th><td class=\"text-center\"><p class=\"fs-13 lh19 text-dimmed\"><span class='text-inner'>29</span></p></td><td class=\"text-center\"><p class=\"fs-13 lh19 text-dimmed\"><span class='text-inner'>30</span></p></td><td class=\"text-center\"><p class=\"fs-13 lh19 text-dimmed\"><span class='text-inner'>31</span></p></td><td class=\"text-center\"><p class=\"fs-13 lh19 text-dimmed\"><span class='text-inner'>32</span></p></td><td class=\"text-center\"><p class=\"fs-13 lh19 text-dimmed\"><span class='text-inner'>33</span></p></td><td class=\"text-center\"><p class=\"fs-13 lh19 text-dimmed\"><span class='text-inner'>34</span></p></td></tr><tr><th><p class=\"fs-13 lh19\"><span class='text-inner'>화장</span></p></th><td class=\"text-center\"><p class=\"fs-13 lh19 text-dimmed\"><span class='text-inner'>80</span></p></td><td class=\"text-center\"><p class=\"fs-13 lh19 text-dimmed\"><span class='text-inner'>81.8</span></p></td><td class=\"text-center\"><p class=\"fs-13 lh19 text-dimmed\"><span class='text-inner'>88.2</span></p></td><td class=\"text-center\"><p class=\"fs-13 lh19 text-dimmed\"><span class='text-inner'>90</span></p></td><td class=\"text-center\"><p class=\"fs-13 lh19 text-dimmed\"><span class='text-inner'>91.8</span></p></td><td class=\"text-center\"><p class=\"fs-13 lh19 text-dimmed\"><span class='text-inner'>93.6</span></p></td></tr><tr><th><p class=\"fs-13 lh19\"><span class='text-inner'>총기장</span></p></th><td class=\"text-center\"><p class=\"fs-13 lh19 text-dimmed\"><span class='text-inner'>62.5</span></p></td><td class=\"text-center\"><p class=\"fs-13 lh19 text-dimmed\"><span class='text-inner'>64</span></p></td><td class=\"text-center\"><p class=\"fs-13 lh19 text-dimmed\"><span class='text-inner'>67.5</span></p></td><td class=\"text-center\"><p class=\"fs-13 lh19 text-dimmed\"><span class='text-inner'>69</span></p></td><td class=\"text-center\"><p class=\"fs-13 lh19 text-dimmed\"><span class='text-inner'>70.5</span></p></td><td class=\"text-center\"><p class=\"fs-13 lh19 text-dimmed\"><span class='text-inner'>72</span></p></td></tr></tbody></table>"
+      },
+      {
+        "beginIndex": 0,
+        "endIndex": 0,
+        "godDetailTpCd": "AI_DETAIL_IMG",
+        "godDetailCont": "Y"
+      }
+    ],
+    "gdSizeLktb": "<table class=\"table-matrix st-dimmed size-table\"><colgroup><col style='width: 100px;'><col style='width: 90px;'><col style='width: 90px;'><col style='width: 90px;'><col style='width: 90px;'><col style='width: 90px;'><col style='width: 90px;'></colgroup><thead><tr><th><p class=\"fs-13 lh19\"><span class=\"text-inner\">사이즈</span></p></th><th><p class=\"fs-13 lh19\"><span class='text-inner'>85(85)</span></p></th><th><p class=\"fs-13 lh19\"><span class='text-inner'>S(90)</span></p></th><th><p class=\"fs-13 lh19\"><span class='text-inner'>M(95)</span></p></th><th><p class=\"fs-13 lh19\"><span class='text-inner'>L(100)</span></p></th><th><p class=\"fs-13 lh19\"><span class='text-inner'>XL(105)</span></p></th><th><p class=\"fs-13 lh19\"><span class='text-inner'>XXL(110)</span></p></th></tr></thead><tbody><tr><th><p class=\"fs-13 lh19\"><span class='text-inner'>가슴둘레</span></p></th><td class=\"text-center\"><p class=\"fs-13 lh19 text-dimmed\"><span class='text-inner'>117.5</span></p></td><td class=\"text-center\"><p class=\"fs-13 lh19 text-dimmed\"><span class='text-inner'>122.5</span></p></td><td class=\"text-center\"><p class=\"fs-13 lh19 text-dimmed\"><span class='text-inner'>125</span></p></td><td class=\"text-center\"><p class=\"fs-13 lh19 text-dimmed\"><span class='text-inner'>130</span></p></td><td class=\"text-center\"><p class=\"fs-13 lh19 text-dimmed\"><span class='text-inner'>135</span></p></td><td class=\"text-center\"><p class=\"fs-13 lh19 text-dimmed\"><span class='text-inner'>140</span></p></td></tr><tr><th><p class=\"fs-13 lh19\"><span class='text-inner'>밑단둘레</span></p></th><td class=\"text-center\"><p class=\"fs-13 lh19 text-dimmed\"><span class='text-inner'>112</span></p></td><td class=\"text-center\"><p class=\"fs-13 lh19 text-dimmed\"><span class='text-inner'>117</span></p></td><td class=\"text-center\"><p class=\"fs-13 lh19 text-dimmed\"><span class='text-inner'>119.5</span></p></td><td class=\"text-center\"><p class=\"fs-13 lh19 text-dimmed\"><span class='text-inner'>124.5</span></p></td><td class=\"text-center\"><p class=\"fs-13 lh19 text-dimmed\"><span class='text-inner'>129.5</span></p></td><td class=\"text-center\"><p class=\"fs-13 lh19 text-dimmed\"><span class='text-inner'>134.5</span></p></td></tr><tr><th><p class=\"fs-13 lh19\"><span class='text-inner'>소매통</span></p></th><td class=\"text-center\"><p class=\"fs-13 lh19 text-dimmed\"><span class='text-inner'>51.5</span></p></td><td class=\"text-center\"><p class=\"fs-13 lh19 text-dimmed\"><span class='text-inner'>53</span></p></td><td class=\"text-center\"><p class=\"fs-13 lh19 text-dimmed\"><span class='text-inner'>54.5</span></p></td><td class=\"text-center\"><p class=\"fs-13 lh19 text-dimmed\"><span class='text-inner'>56</span></p></td><td class=\"text-center\"><p class=\"fs-13 lh19 text-dimmed\"><span class='text-inner'>57.5</span></p></td><td class=\"text-center\"><p class=\"fs-13 lh19 text-dimmed\"><span class='text-inner'>59</span></p></td></tr><tr><th><p class=\"fs-13 lh19\"><span class='text-inner'>소매밑단너비</span></p></th><td class=\"text-center\"><p class=\"fs-13 lh19 text-dimmed\"><span class='text-inner'>29</span></p></td><td class=\"text-center\"><p class=\"fs-13 lh19 text-dimmed\"><span class='text-inner'>30</span></p></td><td class=\"text-center\"><p class=\"fs-13 lh19 text-dimmed\"><span class='text-inner'>31</span></p></td><td class=\"text-center\"><p class=\"fs-13 lh19 text-dimmed\"><span class='text-inner'>32</span></p></td><td class=\"text-center\"><p class=\"fs-13 lh19 text-dimmed\"><span class='text-inner'>33</span></p></td><td class=\"text-center\"><p class=\"fs-13 lh19 text-dimmed\"><span class='text-inner'>34</span></p></td></tr><tr><th><p class=\"fs-13 lh19\"><span class='text-inner'>화장</span></p></th><td class=\"text-center\"><p class=\"fs-13 lh19 text-dimmed\"><span class='text-inner'>80</span></p></td><td class=\"text-center\"><p class=\"fs-13 lh19 text-dimmed\"><span class='text-inner'>81.8</span></p></td><td class=\"text-center\"><p class=\"fs-13 lh19 text-dimmed\"><span class='text-inner'>88.2</span></p></td><td class=\"text-center\"><p class=\"fs-13 lh19 text-dimmed\"><span class='text-inner'>90</span></p></td><td class=\"text-center\"><p class=\"fs-13 lh19 text-dimmed\"><span class='text-inner'>91.8</span></p></td><td class=\"text-center\"><p class=\"fs-13 lh19 text-dimmed\"><span class='text-inner'>93.6</span></p></td></tr><tr><th><p class=\"fs-13 lh19\"><span class='text-inner'>총기장</span></p></th><td class=\"text-center\"><p class=\"fs-13 lh19 text-dimmed\"><span class='text-inner'>62.5</span></p></td><td class=\"text-center\"><p class=\"fs-13 lh19 text-dimmed\"><span class='text-inner'>64</span></p></td><td class=\"text-center\"><p class=\"fs-13 lh19 text-dimmed\"><span class='text-inner'>67.5</span></p></td><td class=\"text-center\"><p class=\"fs-13 lh19 text-dimmed\"><span class='text-inner'>69</span></p></td><td class=\"text-center\"><p class=\"fs-13 lh19 text-dimmed\"><span class='text-inner'>70.5</span></p></td><td class=\"text-center\"><p class=\"fs-13 lh19 text-dimmed\"><span class='text-inner'>72</span></p></td></tr></tbody></table>",
+    "acmsrImgUrl": "/goods/realsize/outer-long.jpg",
+    "godItmExList": [
+      {
+        "beginIndex": 0,
+        "endIndex": 0,
+        "itmNo": "PAG4JP3850BK85",
+        "itmStatCd": "SLDOUT",
+        "itmNm": "85",
+        "resveQty": 0,
+        "resveInvQty": 0,
+        "stdSizeCd": "",
+        "stdSizeSectCd": "",
+        "invQtyCenter": 0,
+        "invQtyFc01": 0,
+        "invQtyFc08": 0,
+        "onlineInvQty": 0,
+        "publuicInvQty": 0,
+        "invQtyShop": 0,
+        "ordQty": 0,
+        "cpstGodQty": 0,
+        "minOrdQty": 0,
+        "maxOrdQty": 0,
+        "sortSeq": 1,
+        "invQtyPkupShop": 0,
+        "invQtyQdlvShop": 0,
+        "optCd": "02",
+        "optValCd": "85",
+        "optValNm": "85"
+      },
+      {
+        "beginIndex": 0,
+        "endIndex": 0,
+        "itmNo": "PAG4JP3850BK90",
+        "itmStatCd": "SALE_PROGRS",
+        "itmNm": "90",
+        "resveQty": 0,
+        "resveInvQty": 0,
+        "stdSizeCd": "MALE_TOP_S",
+        "stdSizeSectCd": "MALE_TOP",
+        "invQtyCenter": 0,
+        "invQtyFc01": 0,
+        "invQtyFc08": 0,
+        "onlineInvQty": 0,
+        "publuicInvQty": 0,
+        "invQtyShop": 0,
+        "ordQty": 0,
+        "cpstGodQty": 0,
+        "minOrdQty": 0,
+        "maxOrdQty": 0,
+        "sortSeq": 2,
+        "invQtyPkupShop": 0,
+        "invQtyQdlvShop": 0,
+        "optCd": "02",
+        "optValCd": "90",
+        "optValNm": "90"
+      },
+      {
+        "beginIndex": 0,
+        "endIndex": 0,
+        "itmNo": "PAG4JP3850BK95",
+        "itmStatCd": "SALE_PROGRS",
+        "itmNm": "95",
+        "resveQty": 0,
+        "resveInvQty": 0,
+        "stdSizeCd": "MALE_TOP_M",
+        "stdSizeSectCd": "MALE_TOP",
+        "invQtyCenter": 0,
+        "invQtyFc01": 0,
+        "invQtyFc08": 0,
+        "onlineInvQty": 0,
+        "publuicInvQty": 0,
+        "invQtyShop": 0,
+        "ordQty": 0,
+        "cpstGodQty": 0,
+        "minOrdQty": 0,
+        "maxOrdQty": 0,
+        "sortSeq": 3,
+        "invQtyPkupShop": 0,
+        "invQtyQdlvShop": 0,
+        "optCd": "02",
+        "optValCd": "95",
+        "optValNm": "95"
+      },
+      {
+        "beginIndex": 0,
+        "endIndex": 0,
+        "itmNo": "PAG4JP3850BK100",
+        "itmStatCd": "SALE_PROGRS",
+        "itmNm": "100",
+        "resveQty": 0,
+        "resveInvQty": 0,
+        "stdSizeCd": "MALE_TOP_L",
+        "stdSizeSectCd": "MALE_TOP",
+        "invQtyCenter": 0,
+        "invQtyFc01": 0,
+        "invQtyFc08": 0,
+        "onlineInvQty": 0,
+        "publuicInvQty": 0,
+        "invQtyShop": 0,
+        "ordQty": 0,
+        "cpstGodQty": 0,
+        "minOrdQty": 0,
+        "maxOrdQty": 0,
+        "sortSeq": 4,
+        "invQtyPkupShop": 0,
+        "invQtyQdlvShop": 0,
+        "optCd": "02",
+        "optValCd": "100",
+        "optValNm": "100"
+      },
+      {
+        "beginIndex": 0,
+        "endIndex": 0,
+        "itmNo": "PAG4JP3850BK105",
+        "itmStatCd": "SALE_PROGRS",
+        "itmNm": "105",
+        "resveQty": 0,
+        "resveInvQty": 0,
+        "stdSizeCd": "MALE_TOP_XL",
+        "stdSizeSectCd": "MALE_TOP",
+        "invQtyCenter": 0,
+        "invQtyFc01": 0,
+        "invQtyFc08": 0,
+        "onlineInvQty": 0,
+        "publuicInvQty": 0,
+        "invQtyShop": 0,
+        "ordQty": 0,
+        "cpstGodQty": 0,
+        "minOrdQty": 0,
+        "maxOrdQty": 0,
+        "sortSeq": 5,
+        "invQtyPkupShop": 0,
+        "invQtyQdlvShop": 0,
+        "optCd": "02",
+        "optValCd": "105",
+        "optValNm": "105"
+      },
+      {
+        "beginIndex": 0,
+        "endIndex": 0,
+        "itmNo": "PAG4JP3850BK110",
+        "itmStatCd": "SALE_PROGRS",
+        "itmNm": "110",
+        "resveQty": 0,
+        "resveInvQty": 0,
+        "stdSizeCd": "MALE_TOP_2XL",
+        "stdSizeSectCd": "MALE_TOP",
+        "invQtyCenter": 0,
+        "invQtyFc01": 0,
+        "invQtyFc08": 0,
+        "onlineInvQty": 0,
+        "publuicInvQty": 0,
+        "invQtyShop": 0,
+        "ordQty": 0,
+        "cpstGodQty": 0,
+        "minOrdQty": 0,
+        "maxOrdQty": 0,
+        "sortSeq": 6,
+        "invQtyPkupShop": 0,
+        "invQtyQdlvShop": 0,
+        "optCd": "02",
+        "optValCd": "110",
+        "optValNm": "110"
+      }
+    ],
+    "dspGodPrc": {
+      "beginIndex": 0,
+      "endIndex": 0,
+      "salePrc": 179000.0
+    },
+    "colorList": [
+      {
+        "pageable": {
+          "sort": {
+            "unsorted": true,
+            "sorted": false,
+            "empty": true
+          },
+          "pageNumber": 0,
+          "pageSize": 30,
+          "offset": 0,
+          "unpaged": false,
+          "paged": true
+        },
+        "beginIndex": 0,
+        "endIndex": 0,
+        "god": {
+          "beginIndex": 0,
+          "endIndex": 0,
+          "godNo": "PAG4JP3850BE",
+          "dsgnGrpNo": "PAG4JP3850",
+          "godSaleSectCd": "SALE_PROGRS",
+          "colorNm": "BE",
+          "colorCd": "BE",
+          "clorChipImgUrl": "/goods/PAG4JP/PAG4JP3850BE_C.jpg",
+          "turn": 0,
+          "realInvQty": 0,
+          "rprstImgCnt": 0
+        },
+        "rprstGodYn": "Y"
+      },
+      {
+        "pageable": {
+          "sort": {
+            "unsorted": true,
+            "sorted": false,
+            "empty": true
+          },
+          "pageNumber": 0,
+          "pageSize": 30,
+          "offset": 0,
+          "unpaged": false,
+          "paged": true
+        },
+        "beginIndex": 0,
+        "endIndex": 0,
+        "god": {
+          "beginIndex": 0,
+          "endIndex": 0,
+          "godNo": "PAG4JP3850BK",
+          "dsgnGrpNo": "PAG4JP3850",
+          "godSaleSectCd": "SALE_PROGRS",
+          "colorNm": "BK",
+          "colorCd": "BK",
+          "clorChipImgUrl": "/goods/PAG4JP/PAG4JP3850BK_C.jpg",
+          "turn": 0,
+          "realInvQty": 0,
+          "rprstImgCnt": 0
+        },
+        "rprstGodYn": "N"
+      },
+      {
+        "pageable": {
+          "sort": {
+            "unsorted": true,
+            "sorted": false,
+            "empty": true
+          },
+          "pageNumber": 0,
+          "pageSize": 30,
+          "offset": 0,
+          "unpaged": false,
+          "paged": true
+        },
+        "beginIndex": 0,
+        "endIndex": 0,
+        "god": {
+          "beginIndex": 0,
+          "endIndex": 0,
+          "godNo": "PAG4JP3850KBR",
+          "dsgnGrpNo": "PAG4JP3850",
+          "godSaleSectCd": "SALE_PROGRS",
+          "colorNm": "KBR",
+          "colorCd": "KBR",
+          "clorChipImgUrl": "/goods/PAG4JP/PAG4JP3850KBR_C.jpg",
+          "turn": 0,
+          "realInvQty": 0,
+          "rprstImgCnt": 0
+        },
+        "rprstGodYn": "N"
+      },
+      {
+        "pageable": {
+          "sort": {
+            "unsorted": true,
+            "sorted": false,
+            "empty": true
+          },
+          "pageNumber": 0,
+          "pageSize": 30,
+          "offset": 0,
+          "unpaged": false,
+          "paged": true
+        },
+        "beginIndex": 0,
+        "endIndex": 0,
+        "god": {
+          "beginIndex": 0,
+          "endIndex": 0,
+          "godNo": "PAG4JP3850LGR",
+          "dsgnGrpNo": "PAG4JP3850",
+          "godSaleSectCd": "SALE_PROGRS",
+          "colorNm": "LGR",
+          "colorCd": "LGR",
+          "clorChipImgUrl": "/goods/PAG4JP/PAG4JP3850LGR_C.jpg",
+          "turn": 0,
+          "realInvQty": 0,
+          "rprstImgCnt": 0
+        },
+        "rprstGodYn": "N"
+      }
+    ],
+    "god": {
+      "godNo": "PAG4JP3850BK",
+      "dsgnGrpNo": "PAG4JP3850",
+      "godNm": "공용) 알래스카 하이넥 주력 숏다운 (D80/20)",
+      "colorCd": "BK",
+      "colorNm": "BK",
+      "cvrPrc": 229900.0,
+      "godDetailCont": null
+    },
+    "sysBrnd": {
+      "brndId": "PABR",
+      "brndNm": "ALASKA"
+    }
+  }
+}
