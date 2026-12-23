@@ -205,6 +205,20 @@ class FashionplusItemTests(unittest.TestCase):
   self.assertEqual((r['product_code'],r['상위품목ID'],r['하위품목ID'],r['판매상태']),('775951_ADB5NSK06690','440726475','440726476','품절'))
   self.assertTrue(r['main_image'].endswith('plg775951_ADB5NSK06690.jpg?RS=800x1072&AR=0'))
   self.assertEqual(len(r['additional_images'].split(',')),5);self.assertEqual(r['detail_page'],'')
+ def test_sold_out_without_options_uses_the_single_color_in_the_name(self):
+  # 2026-12-23 실페이지 453126964: SOLD OUT, fetch-option-data options=[] → '옵션 미표시'로 나오던 상품
+  html_=str(self._sold_out_parent()).replace('ADB5NSK06690 스트라이프레터링니트','카키브라운 비건레더 양가죽배색 무스탕 MWSZ4UA943KH')
+  empty=b'[{"_isBundle": false, "_name": "", "_price": 0, "_stock": 0, "options": []}]'
+  logs=[]
+  class L(C):
+   def log(self,*a):logs.append(a[0])
+  ctx=L(['main_image','size']);ctx.product_code='440726475'
+  with patch.object(c,'soup_get',return_value=c.BeautifulSoup(html_,'html.parser')),patch.object(c,'fetch',return_value=empty),patch.object(c,'image_info',return_value=dict(width=800,height=1072)),patch.object(c,'detail_document',side_effect=c.CollectionError('없음')):c.crawl(ctx)
+  self.assertEqual((ctx.rows[0]['color'],ctx.rows[0]['color_name'],ctx.rows[0]['size']),('카키브라운','카키브라운',None))
+  self.assertTrue(any('전체 품절' in m and '카키브라운' in m for m in logs),logs)
+ def test_color_from_name_never_guesses(self):
+  for name,want in (('카키브라운 비건레더 양가죽배색 무스탕 MWSZ4UA943KH','카키브라운'),('캐시미어 블렌드 소프트 반터틀_블랙 WSA4MW13A','블랙'),('울 혼방 수트 세트 다크그레이','다크그레이'),
+    ('블랙 화이트 스트라이프 니트',''),('ADB5NSK06690 스트라이프레터링니트',''),('블랙야크 등산 자켓',''),('골드윈 패딩',''),('그린조이 티셔츠','')):self.assertEqual(c.color_from_name(name),want,name)
  def test_notice_table_from_real_page_is_required_in_detail(self):
   # 2026-12-07 사용자 제공 실페이지 441991535: 상품 정보 제공고시 10항목
   doc=c.BeautifulSoup((ROOT/'tests/fixtures/fashionplus_item/441991535.html').read_text(encoding='utf-8'),'html.parser')

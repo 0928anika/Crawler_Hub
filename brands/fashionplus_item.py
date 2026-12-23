@@ -3,7 +3,7 @@ import html,http.client,io,json,re,socket,time,hashlib,urllib.error,urllib.parse
 from bs4 import BeautifulSoup,NavigableString,Comment
 from PIL import Image,UnidentifiedImageError
 BASE='https://www.fashionplus.co.kr'
-REVISION='2026-12-21-fashionplus-item-10-mpo'
+REVISION='2026-12-23-fashionplus-item-11-soldout-color'
 MAX_BYTES=10_000_000
 class CollectionError(RuntimeError):pass
 class MissingResource(CollectionError):pass
@@ -492,6 +492,17 @@ def preserve_text(record,label,value):
     for index,text in enumerate(chunks,1):record[label if index==1 else label+' ('+str(index)+')']=text
 
 
+# 품절 상품은 옵션 목록이 비어 옴(2026-12-23 453126964 '카키브라운 비건레더 …'). 상품명에 단어로 적힌 색상만 사용.
+_COLOR='(?:블랙|화이트|아이보리|크림|베이지|브라운|카멜|카키|네이비|블루|그레이|차콜|레드|와인|버건디|핑크|퍼플|바이올렛|라벤더|옐로우|오렌지|그린|민트|올리브|머스타드|실버|골드|모카|곤색|검정|흰색|회색|빨강|파랑)'
+COLOR_WORD=re.compile('(?:(?:다크|라이트|딥|페일|멜란지|스카이|인디|코코아|초코|연|진)?'+_COLOR+'){1,2}')
+
+
+def color_from_name(name):
+    """상품명에 색상 단어가 정확히 하나일 때만 반환. 없거나 둘 이상이면 ''(추정하지 않음)."""
+    found=dict.fromkeys(w for w in re.split(r'[\s/_,()\[\]·+&-]+',str(name)) if COLOR_WORD.fullmatch(w))
+    return next(iter(found)) if len(found)==1 else ''
+
+
 def crawl(ctx):
     try:
         number=item_number(ctx.product_code);link=BASE+'/goods/detail/'+number;cache={};ctx.allow_automatic_results=True
@@ -500,6 +511,11 @@ def crawl(ctx):
         record.setdefault('입력품목ID',number)
         if record.get('상품번호 출처'):ctx.log('전체 품절 상품: 상품번호를 '+record['상품번호 출처']+'에서 확인 → '+record['product_code']+' / 가격·옵션은 비어 있을 수 있음','WARNING')
         palette,sizes,raw_options=read_options(ctx,link)
+        if not raw_options:
+            reason='전체 품절(SOLD OUT)이라 패션플러스가 옵션 목록을 비워서 보냄' if record.get('판매상태')=='품절' else '패션플러스 옵션 목록이 비어 있음'
+            named=color_from_name(record['product_name'])
+            if named:palette=[dict(color_name=named,color_code='')]
+            ctx.log(number+': '+reason+' → '+('색상은 상품명의 '+repr(named)+' 사용' if named else '색상 확인 불가(옵션 미표시)')+', 사이즈·옵션 재고는 빈칸','WARNING')
         if child:
             matching=[row for row in raw_options if str(row.get('option_id'))==child]
             if not matching:ctx.log('입력 하위품목은 현재 옵션 목록에 없습니다: '+child+' / 공식 상위 연결·SKU 일치가 확인되어 상위 상품의 현재 전체 옵션을 수집합니다.','WARNING')
