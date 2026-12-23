@@ -13,6 +13,69 @@ class C:
  def emit_unmapped(self,*a,**kw):self.unmapped.append((a,kw))
  def fail_item(self,m):self.errors.append(m)
 class FashionplusItemTests(unittest.TestCase):
+ def test_verified_naver_link_is_shared_by_gallery_mapping_and_detail(self):
+  from io import BytesIO
+  from PIL import Image
+  from urllib.parse import quote
+  buf=BytesIO();Image.new('RGB',(765,786)).save(buf,format='JPEG')
+  base='https://shop-phinf.pstatic.net/20260317_125/1773726873458JSuAp_JPEG/'
+  url=base+'BGFSSW505'+quote('까스텔바작_여성골프웨어_라운드넥_니트')+'_2.jpg?type=w860'
+  short=base+'BGFSSW505_2.jpg?type=w860'
+  self.assertGreater(len(url),200)
+  doc=c.BeautifulSoup(f'<div class="m_prodetail-head-thumbnail"><button class="btn_thumbnail"><img src="{url}"></button></div>'
+      f'<div class="m_prodetail-desc"><div class="mm_pinchzoom-wrapper"><img src="{url}"><img src="{url}"></div></div>','html.parser')
+  ctx=C(['main_image','additional_images','detail_page'])
+  palette=[dict(color_name='블랙',color_code='BK')]
+  record=dict(product_code='47202_BGFSSW505',product_name='니트',브랜드='까스텔바작')
+  with patch.object(c,'resolve_product',return_value=(doc,'link',record,None)),patch.object(c,'read_options',return_value=(palette,[],[])),patch.object(c,'soup_get',return_value=doc),patch.object(c,'fetch',return_value=buf.getvalue()) as fetch:
+   c.crawl(ctx)
+  self.assertEqual([call.args[1] for call in fetch.call_args_list],[url,short])
+  self.assertEqual(len(ctx.unmapped),1)
+  args,kw=ctx.unmapped[0]
+  self.assertEqual(args[2],short)
+  self.assertEqual(args[0]['전체 상품사진'],short)
+  self.assertEqual([img['src'] for img in c.BeautifulSoup(kw['shared_detail_html'],'html.parser').select('img')],[short])
+
+ def test_naver_url_limit_is_scoped_and_inclusive(self):
+  prefix='https://shop-phinf.pstatic.net/20260317_125/1773726873458JSuAp_JPEG/'
+  url=prefix+'a'*(200-len(prefix)-4)+'.jpg'
+  with patch.object(c,'fetch') as fetch:
+   self.assertEqual(c.output_image_url(C(),url,{}),url)
+   for value in (url.replace('shop-phinf.pstatic.net','img.fashionplus.co.kr')+'?RS=800x800',url.replace('.net/','.net.example.org/'),url+'?type='+'a'*200):
+    self.assertEqual(c.output_image_url(C(),value,{}),'')
+   fetch.assert_not_called()
+  self.assertLessEqual(len(c.naver_short_url(url+'?type=w860')),200)
+  self.assertTrue(c.naver_short_url(url+'?type=w860').endswith('.jpg?type=w860'))
+
+ def test_unverified_long_naver_link_is_excluded_with_warning_once(self):
+  from unittest.mock import Mock
+  url='https://shop-phinf.pstatic.net/20260317_125/1773726873458JSuAp_JPEG/'+'a'*155+'.jpg'
+  for result in (b'wrong',c.MissingResource('404'),c.CollectionError('timeout')):
+   ctx=Mock();cache={}
+   with patch.object(c,'image_info',return_value=dict(data=b'photo')),patch.object(c,'fetch',side_effect=[result]) as fetch:
+    for _ in range(2):
+     self.assertEqual(c.output_image_url(ctx,url,cache),'')
+    fetch.assert_called_once()
+   self.assertEqual(ctx.log.call_args.args[1],'WARNING')
+   ctx.log.assert_called_once()
+
+ def test_all_image_paths_keep_200_and_reject_201_before_downloading(self):
+  from io import BytesIO
+  from PIL import Image
+  buf=BytesIO();Image.new('RGB',(600,600)).save(buf,format='JPEG')
+  prefix='https://img.fashionplus.co.kr/mall/assets/product_img/'
+  keep=prefix+'a'*(200-len(prefix)-4)+'.jpg'
+  reject=keep.replace('.jpg','b.jpg')
+  tags=f'<img src="{reject}"><img src="{keep}">'
+  doc=c.BeautifulSoup(f'<div class="m_prodetail-head-thumbnail"><button class="btn_thumbnail">{tags}</button></div>'
+      f'<div class="m_prodetail-desc"><div class="mm_pinchzoom-wrapper">{tags}</div></div>','html.parser')
+  ctx=C();cache={}
+  with patch.object(c,'soup_get',return_value=doc),patch.object(c,'fetch',return_value=buf.getvalue()) as fetch:
+   self.assertEqual(c.gallery(ctx,doc,cache),[keep])
+   self.assertEqual(c.detail_candidates(ctx,'link',cache),[keep])
+   self.assertEqual([node['src'] for node in c.BeautifulSoup(c.detail(ctx,'link',cache),'html.parser').select('img')],[keep])
+   self.assertEqual([call.args[1] for call in fetch.call_args_list],[keep])
+
  def test_number_or_link_and_external_rejection(self):
   self.assertEqual(c.item_number('432217746'),'432217746');self.assertEqual(c.item_number('https://www.fashionplus.co.kr/goods/detail/432217746?x=1'),'432217746')
   for v in ('CODE123','https://evil.test/goods/detail/432217746'):

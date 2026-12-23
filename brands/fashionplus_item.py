@@ -2,8 +2,9 @@ PORTAL_API_VERSION = 1
 import html,http.client,io,json,re,socket,time,hashlib,urllib.error,urllib.parse,urllib.request
 from bs4 import BeautifulSoup,NavigableString,Comment
 from PIL import Image,UnidentifiedImageError
+from local_images import WING_IMAGE_URL_LIMIT
 BASE='https://www.fashionplus.co.kr'
-REVISION='2026-12-11-fashionplus-item-11-single-mapping'
+REVISION='fashionplus-item-12-verified-naver-urls'
 MAX_BYTES=10_000_000
 class CollectionError(RuntimeError):pass
 class MissingResource(CollectionError):pass
@@ -327,10 +328,53 @@ def image_info(ctx,url,cache,detail=False):
     return cache[key]
 
 
+def naver_short_url(url):
+    """Only rename the last component of a public Naver product image."""
+    p=urllib.parse.urlsplit(url)
+    if p.scheme not in ('https','http') or p.netloc.lower()!='shop-phinf.pstatic.net':
+        return ''
+    match=re.fullmatch(r'(/\d{8}_\d+/[A-Za-z0-9_-]+/)([^/]+)(\.(?:jpe?g|png|webp|gif))',p.path,re.I)
+    if not match:
+        return ''
+    # Preserve the asset directory and the full query, including type=w860.
+    stem=re.sub(r'[^A-Za-z0-9-]+','_',urllib.parse.unquote(match[2])).strip('_-')
+    if not stem or len(stem)>48:
+        stem=hashlib.sha256(url.encode()).hexdigest()[:16]
+    candidate=p._replace(path=match[1]+stem+match[3]).geturl()
+    return candidate if len(candidate)<=WING_IMAGE_URL_LIMIT else ''
+
+
+def output_image_url(ctx,url,cache,detail=False):
+    if len(url)<=WING_IMAGE_URL_LIMIT:
+        return url
+    key=('output-url',url)
+    if key in cache:
+        return cache[key]
+    candidate=naver_short_url(url)
+    reason='짧은 주소를 만들 수 없음'
+    if candidate:
+        try:
+            image=image_info(ctx,url,cache,detail)
+            same=fetch(ctx,candidate,limit=len(image['data']))==image['data']
+        except CollectionError:
+            reason='원본 또는 짧은 주소 조회 실패'
+        else:
+            if same:
+                # merge_photos also needs the verified bytes for deduplication.
+                cache[(candidate,True)]=image
+                cache[key]=candidate
+                ctx.log(f'네이버 사진 원본 일치 · URL {len(url)}자 → {len(candidate)}자')
+                return candidate
+            reason='원본과 파일 불일치'
+    cache[key]=''
+    ctx.log(f'사진 제외 · URL {WING_IMAGE_URL_LIMIT}자 초과 ({len(url)}자) · {reason} · {url}', 'WARNING')
+    return ''
+
+
 def gallery(ctx,doc,cache):
     result=[]
     for node in doc.select('.m_prodetail-head-thumbnail .btn_thumbnail [data-preload],.m_prodetail-head-thumbnail .btn_thumbnail img'):
-        url=source_url(node)
+        url=output_image_url(ctx,source_url(node),cache)
         if not url or url in result:continue
         try:image=image_info(ctx,url,cache)
         except MissingResource:
@@ -361,6 +405,8 @@ def detail_candidates(ctx,link,cache):
         if not url or url in photos or common_banner(url,node):continue
         context=urllib.parse.unquote(urllib.parse.urlsplit(url).path)+' '+str(node.get('alt') or '')+' '+str(node.get('title') or '')
         if re.search(r'(?:^|[/_\s-])(?:size|chart|measure|gosi|spec|guide)(?:[._\s-]|$)|사이즈|고시|실측|측정|관리방법',context,re.I):continue
+        url=output_image_url(ctx,url,cache,True)
+        if not url or url in photos:continue
         try:image=image_info(ctx,url,cache,True)
         except MissingResource:continue
         w,h=image['width'],image['height']
@@ -402,12 +448,14 @@ def detail(ctx,link,cache):
         if node.name in blocked:return ''
         if node.name=='img':
             url=source_url(node)
-            if not url or common_banner(url,node) or url in seen:return ''
-            seen.add(url)
+            if not url or common_banner(url,node):return ''
+            url=output_image_url(ctx,url,cache,True)
+            if not url or url in seen:return ''
             try:image=image_info(ctx,url,cache,True)
             except MissingResource:
                 ctx.log('공식 상세 원본 404 파일 제외: '+url,'WARNING');return ''
             if min(image['width'],image['height'])<=1:return ''
+            seen.add(url)
             return '<img src="'+html.escape(url,quote=True)+'" alt="상품 상세" style="display:block;width:100%;height:auto;margin:0 auto">'
         children=''.join(render(child) for child in node.children)
         if node.name not in allowed or node.name in ('a','span','div'):return children
