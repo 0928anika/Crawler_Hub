@@ -47,6 +47,11 @@ def search_terms(value):
     if suffix:
         split = suffix.start()
         terms.append(code[:split] + '-' + code[split:])
+        # Keep the entire number. The last digit can be a separately
+        # indexed revision, e.g. J4D1C-21-1, even when entered as J4D1C211.
+        if re.fullmatch(r'\d{3,4}', suffix[0]):
+            stem, tail = code[:split], code[split:]
+            terms.extend((stem + '-' + tail[:-1] + '-' + tail[-1], code[:-1] + '-' + tail[-1]))
     return list(dict.fromkeys(q for q in terms if q))
 
 
@@ -141,7 +146,7 @@ def body_images(doc):
     return photos
 
 
-def model_number(doc, body):
+def model_number(doc, body, variant_term=''):
     for node in doc.select('#detail_ma_product_code, .ma_product_code_css .dpi_content, .model_css .dpi_content'):
         if text(node):
             return text(node).upper()
@@ -158,7 +163,15 @@ def model_number(doc, body):
             continue
         if compact(folder) in (compact(stem), compact(re.sub(r'[_-]\d+$', '', stem))):
             found[compact(folder)] = folder.upper()
-    return next(iter(found.values())) if len(found) == 1 else ''
+    if len(found) != 1:
+        return ''
+    model = next(iter(found.values()))
+    # The full search J4D1C-21-1 uniquely identifies a product whose
+    # shared detail images say J4D1C-21. Never shorten the search itself
+    # or override an explicit model number from the product page.
+    if variant_term and compact(model) == compact(variant_term.rsplit('-', 1)[0]):
+        return variant_term
+    return model
 
 
 def find_product(ctx, value, direct):
@@ -166,10 +179,16 @@ def find_product(ctx, value, direct):
     seen, errors = set(), []
     for term in ([''] if direct else search_terms(value)):
         candidates = [direct] if direct else search(ctx, term)
+        variant_term = ''
+        if re.fullmatch(r'.*[A-Z]-?\d{2}-\d', term):
+            candidates = list(dict.fromkeys(candidates))
+            if len(candidates) == 1:
+                variant_term = term
         for pid in candidates:
-            if pid in seen:
+            key = (pid, bool(variant_term))
+            if key in seen:
                 continue
-            seen.add(pid)
+            seen.add(key)
             url = SITE + '/product/detail.html?product_no=' + pid
             ctx.stage('요하넥스 상세 품번 확인 · ' + pid)
             try:
@@ -177,7 +196,7 @@ def find_product(ctx, value, direct):
                 if meta(doc, 'product:productId') not in ('', pid):
                     raise ProductError('상세 상품번호 불일치 · ' + pid)
                 body = body_images(doc)
-                model = model_number(doc, body)
+                model = model_number(doc, body, variant_term)
                 if not model:
                     raise ProductError('공식 상세 품번 확인 불가 · ' + pid)
                 if direct or compact(model) == expected:

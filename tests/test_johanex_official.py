@@ -103,6 +103,42 @@ class JohanexTests(unittest.TestCase):
                     with self.assertRaisesRegex(jo.ProductError, '품번 전체'):
                         jo.find_product(Mock(), query, '')
 
+    def test_full_variant_search_can_use_a_shared_body(self):
+        doc = product('J4D1C-21', pid=446, options=[('네이비(049)', '94(55)')])
+
+        def respond(ctx, url):
+            query = parse_qs(urlsplit(url).query)
+            if 'product_no' in query:
+                self.assertEqual(query['product_no'], ['446'])
+                return doc
+            keyword = query['keyword'][0]
+            self.assertEqual(jo.compact(keyword), 'J4D1C211')
+            return results(446) if keyword == 'J4D1C-21-1' else results()
+
+        for code in ('J4D1C-21-1', 'J4D1C211', 'J4D1C21-1', 'j4d1c 21_1'):
+            with self.subTest(code=code):
+                self.events.clear()
+                rows = self.collect(code, FIELDS, respond)
+                record = dict(zip(HEADERS, rows[0]['row']))
+                self.assertEqual(record['품번'], code.upper())
+                self.assertEqual(record['색상코드'], '049')
+                self.assertIn('J4D1C-21_02.jpg', record['상세페이지 HTML'])
+
+    def test_variant_match_requires_unique_result_and_no_explicit_conflict(self):
+        for ambiguous in (True, False):
+            def respond(ctx, url):
+                query = parse_qs(urlsplit(url).query)
+                if 'keyword' in query:
+                    return results(446, 447) if ambiguous else results(446)
+                doc = product('J4D1C-21', pid=query['product_no'][0])
+                if not ambiguous:
+                    doc.append(soup('<span id="detail_ma_product_code">J4D1C-21-2</span>'))
+                return doc
+
+            with self.subTest(ambiguous=ambiguous), patch.object(jo, 'page', side_effect=respond):
+                with self.assertRaisesRegex(jo.ProductError, '품번 전체'):
+                    jo.find_product(Mock(), 'J4D1C211', '')
+
     def test_empty_result_and_bad_response_are_distinct(self):
         calls = []
 
@@ -112,7 +148,7 @@ class JohanexTests(unittest.TestCase):
 
         with self.assertRaisesRegex(jo.ProductError, '0건'):
             self.collect('J6D1V100', FIELDS, empty)
-        self.assertEqual(calls, ['J6D1V100', 'J6D1V-100'])
+        self.assertEqual(calls, ['J6D1V100', 'J6D1V-100', 'J6D1V-10-0', 'J6D1V10-0'])
         self.assertEqual(len([e for kind, e in self.events if kind == 'item_failure']), 1)
         with patch.object(jo, 'page', return_value=soup('<div>점검 중</div>')) as page:
             with self.assertRaisesRegex(jo.ProductError, '형식 확인 실패'):
