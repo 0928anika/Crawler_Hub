@@ -105,23 +105,39 @@ def checked_fila_photo(url):
     except Exception:return dict(status='unknown',checked=time.time())
 
 
+def detail_candidates(job,items):
+    """Keep the original order and deduplicate across colors and products."""
+    fila=job.brand.get('id')=='fila_official'
+    urls={}
+    for item in items:
+        originals=image_urls(item)
+        if fila:urls.update(dict.fromkeys(originals))
+        for url in detail_urls(item):
+            if fila or url not in originals:urls[url]=None
+    return list(urls)
+
+
+def needs_check(entry):
+    if not isinstance(entry,dict):return True
+    checked=entry.get('checked',0)
+    status=entry.get('status');age=time.time()-(checked if isinstance(checked,(int,float)) else 0)
+    return status not in ('eligible','rejected','unknown') or age>12*3600 or (status=='unknown' and age>30)
+
+
+def details_pending(job,items):
+    # Read the last atomic cache without waiting behind a network check in another tab.
+    entries=detail_cache(job)['images']
+    return any(needs_check(entries.get(url)) for url in detail_candidates(job,items))
+
+
 def prepare_detail_photos(job,items):
     """Check only saved image URLs; never search or fetch a product page again."""
     if not enabled(job):return
     fila=job.brand.get('id')=='fila_official'
     with _DETAIL_LOCKS[hash(str(job.dir))%len(_DETAIL_LOCKS)]:
-        stored=detail_cache(job);entries=dict(stored['images']);urls=[]
-        for item in items:
-            originals=set(image_urls(item))
-            candidates=image_urls(item)+list(detail_urls(item)) if fila else detail_urls(item)
-            urls.extend(url for url in candidates if (fila or url not in originals) and url not in urls)
-        pending=[]
-        for url in urls:
-            cached=entries.get(url,{})
-            if not isinstance(cached,dict):cached={}
-            checked=cached.get('checked',0)
-            status=cached.get('status');age=time.time()-(checked if isinstance(checked,(int,float)) else 0)
-            if status not in ('eligible','rejected','unknown') or age>12*3600 or (status=='unknown' and age>30):pending.append(url)
+        entries=dict(detail_cache(job)['images'])
+        urls=detail_candidates(job,items)
+        pending=[url for url in urls if needs_check(entries.get(url))]
         if not pending:return
         with ThreadPoolExecutor(max_workers=4) as pool:
             for url,result in zip(pending,pool.map(checked_fila_photo if fila else checked_detail_photo,pending)):entries[url]=result

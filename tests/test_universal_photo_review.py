@@ -21,6 +21,37 @@ class UniversalPhotoReviewTests(unittest.TestCase):
    rows=mapping.visible_items(job);self.assertEqual(len(rows),1);raw=rows[0]['raw'];self.assertEqual(raw['판매가'],12345)
    self.assertNotIn('model.jpg',raw['대표이미지']+raw['추가이미지']+raw['상세페이지 HTML']);self.assertNotIn('unselected-body.jpg',raw['상세페이지 HTML']);self.assertIn('면 100%',raw['상세페이지 HTML']);self.assertEqual(job.items,before)
    photos.save(job,dict(expected_revision=saved['revision'],excluded_ids=[]));self.assertIn('model.jpg',mapping.visible_items(job)[0]['raw']['상세페이지 HTML'])
+ def test_zishen_preview_uses_collected_images_before_checking_detail_photos(self):
+  import time
+  with tempfile.TemporaryDirectory() as folder,patch.object(adapter,'checked_detail_photo',return_value=dict(status='eligible',checked=time.time())) as check,patch.object(info,'image_information',return_value=[]):
+   job=self.make_job(folder,'zishen_official')
+   before=deepcopy(job.items)
+   quick=photos.gallery(job,preview=True)
+   self.assertTrue(quick['progressive'] and quick['details_pending'])
+   self.assertEqual(len(quick['photos']),3)
+   check.assert_not_called()
+   full=photos.gallery(job)
+   check.assert_called_once_with('https://img/unselected-body.jpg')
+   self.assertEqual(full['photos'][:3],quick['photos'])
+   self.assertEqual(len(full['photos']),4)
+   removed=[quick['photos'][0]['id'],full['photos'][-1]['id']]
+   photos.save(job,dict(expected_revision=0,excluded_ids=removed))
+   cached=photos.gallery(job,preview=True)
+   self.assertFalse(cached['details_pending'])
+   self.assertEqual([p['id'] for p in cached['photos'] if p['excluded']],removed)
+   self.assertEqual(check.call_count,1)
+   self.assertEqual(job.items,before)
+ def test_zishen_preview_without_detail_and_other_brand_behavior(self):
+  with tempfile.TemporaryDirectory() as folder,patch.object(adapter,'prepare_detail_photos') as prepare:
+   job=self.make_job(folder)
+   self.assertFalse(photos.gallery(job,preview=True)['progressive'])
+   prepare.assert_called_once()
+   job.brand['id']='zishen_official'
+   job.selected.remove('detail_page')
+   preview=photos.gallery(job,preview=True)
+   self.assertTrue(preview['progressive'])
+   self.assertFalse(preview['details_pending'])
+   prepare.assert_called_once()
  def test_automatic_collection_is_ready_without_mandatory_photo_review(self):
   with tempfile.TemporaryDirectory(dir=ROOT/'tests') as folder:
    job=self.make_job(folder);self.assertTrue(mapping.snapshot(job)['finalized']);self.assertTrue(mapping.visible_items(job));self.assertFalse((job.dir/'color_mapping.json').exists())

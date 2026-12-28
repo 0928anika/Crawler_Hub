@@ -169,7 +169,7 @@ class Handler(BaseHTTPRequestHandler):
             if action=='photo-review':
                 if parts[4:]==['save-progress']:
                     return self.send(dict(message=getattr(job,'_photo_save_progress',None)))
-                return self.send(photo_exclusion.gallery(job))
+                return self.send(photo_exclusion.gallery(job,preview=query.get('preview')==['1']))
             if action=='mapping':
                 # Finalization owns data_lock. Read only its immutable progress snapshot.
                 if parts[4:]==['finish-progress']:

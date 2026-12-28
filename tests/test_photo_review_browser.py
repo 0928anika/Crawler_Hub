@@ -73,6 +73,99 @@ class GalleryBrowserTest(unittest.TestCase):
             finally:
                 browser.close()
 
+    def test_zishen_review_while_detail_and_one_image_are_slow(self):
+        from playwright.sync_api import sync_playwright
+        job_id = 'c' * 32
+        base = '/api/jobs/' + job_id
+        photos = [dict(id=str(i), code='LOKTQA01', name='Item', colors='MG',
+                       url=f'https://zishen.com/web/product/big/{i}.jpg',
+                       thumbnail_url=f'{base}/photo-thumbnail?image={i}')
+                  for i in range(100)]
+        cdn = 'https://image.wivismall.com/speedy_image-wivismall/goods/LOKTQA01_MG_M2.jpg'
+        photos[0]['url'] = cdn + '?width=920'
+        photos[3]['url'] = cdn + '?token=keep'
+        details, slow, visited, errors, posts = [], [], [], [], []
+        extra = dict(photos[0], id='extra', url='https://zishen.com/detail.jpg')
+        image = '<svg xmlns="http://www.w3.org/2000/svg" width="120" height="120"/>'
+
+        def serve(route):
+            url = route.request.url
+            path = urlsplit(url).path
+            visited.append(url)
+            if path == base + '/photo-review':
+                if route.request.method == 'POST':
+                    posts.append(route.request.post_data_json)
+                    return route.fulfill(json=dict(revision=1, finalized=True))
+                if urlsplit(url).query == 'preview=1':
+                    return route.fulfill(json=dict(photos=photos, revision=0, progressive=True, details_pending=True))
+                if details:
+                    return route.fulfill(json=dict(photos=[extra] + photos, revision=0))
+                details.append(route)
+                return
+            if path == base:
+                return route.fulfill(json=dict(id=job_id, brand_id='zishen_official', state='completed',
+                                              selected=['main_image', 'detail_page']))
+            if path == '/api/brands':
+                return route.fulfill(json=dict(brands=[], fields={}, required=[], optional=[]))
+            if url == photos[1]['url']:
+                slow.append(route)
+                return
+            if url == photos[2]['url']:
+                return route.fulfill(status=403)
+            if url.endswith(photos[2]['thumbnail_url']) or url.startswith('https://'):
+                return route.fulfill(content_type='image/svg+xml', body=image)
+            if path.startswith('/api/'):
+                return route.fulfill(json={})
+            file = STATIC / (Path(path).name or 'index.html')
+            return route.fulfill(path=file) if file.is_file() else route.abort()
+
+        with sync_playwright() as pw:
+            chrome = Path(os.environ.get('PROGRAMFILES', '')) / 'Google/Chrome/Application/chrome.exe'
+            executable = chrome if chrome.is_file() else Path(pw.chromium.executable_path)
+            if not executable.is_file():
+                self.skipTest('Local Chromium or Chrome required')
+            browser = pw.chromium.launch(executable_path=str(executable), headless=True)
+            try:
+                page = browser.new_page()
+                page.set_default_timeout(6000)
+                page.on('pageerror', lambda error: errors.append(str(error)))
+                page.route('**/*', serve)
+                page.clock.install()
+                page.goto('http://127.0.0.1:8765/')
+                page.evaluate("id=>openPhotos(id)", job_id)
+                page.wait_for_function("()=>document.querySelector('[data-photo-id=\"0\"] img')?.naturalWidth>0")
+                page.wait_for_function("()=>document.querySelector('[data-photo-id=\"2\"] img')?.naturalWidth>0")
+                self.assertIn(cdn + '?width=320', visited)
+                self.assertIn(photos[3]['url'], visited)
+                self.assertNotIn(photos[-1]['url'], visited)
+                self.assertNotIn(photos[0]['url'], visited)
+                self.assertEqual(len(slow), 1)
+                self.assertTrue(page.locator('#photoReviewSave').is_disabled())
+                card = page.locator('[data-photo-id="0"]')
+                card.click(button='right')
+                self.assertEqual(page.locator('#largeOriginal').get_attribute('href'), photos[0]['url'])
+                page.keyboard.press('Escape')
+                card.click()
+                page.locator('#photoTrashMove').click()
+                page.locator('[data-photo-id="3"]').click()
+                for route in slow:
+                    route.fulfill(content_type='image/svg+xml', body=image)
+                page.clock.fast_forward(31000)
+                self.assertTrue(page.locator('#photoPreviewLoading').is_hidden())
+                details[0].fulfill(status=503, json={'error': 'temporary'})
+                page.locator('#photoPreviewRetry').click()
+                page.wait_for_function("()=>!document.getElementById('photoReviewSave').disabled")
+                self.assertEqual(page.locator('#photoKeepCount').inner_text(), '100')
+                self.assertEqual(page.locator('#photoTrashCount').inner_text(), '1')
+                self.assertEqual(page.locator('[data-photo-id="3"]').get_attribute('aria-pressed'), 'true')
+                self.assertEqual(page.locator('#photoTrashGallery [data-photo-id="0"]').count(), 1)
+                page.locator('#photoReviewSave').click()
+                page.wait_for_function("()=>document.getElementById('photoReviewStatus').textContent.includes('저장 완료')")
+                self.assertEqual(posts[0]['excluded_ids'], ['0'])
+                self.assertEqual(errors, [])
+            finally:
+                browser.close()
+
     def test_saved_urls_without_a_thumbnail_barrier(self):
         from playwright.sync_api import sync_playwright
 

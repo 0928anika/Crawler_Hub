@@ -5,7 +5,7 @@ const PhotoReview=(()=>{
  const filters={keep:[],trash:[]};
  let drag=null,suppressClick=false;
  const previewFailures=new Map();
- let recovery=null,saveMessage='';
+ let recovery=null,saveMessage='',detailError='';
  function canLeave(){
   if(busy||(dirty&&!confirm('저장하지 않은 사진 제외 변경이 있습니다. 저장하지 않고 나갈까요?')))return false;
   if(dirty)rememberPending(null);
@@ -14,14 +14,15 @@ const PhotoReview=(()=>{
  function isDirty(){return dirty}
  function status(){
   const total=data?.photos.length||0,removed=excluded.size;
+  const blockSave=busy||!total||!!data?.details_pending;
   $('photoKeepCount').textContent=String(total-removed);$('photoTrashCount').textContent=String(removed);
   $('photoReviewStatus').textContent=saveMessage||(dirty?'변경사항 있음 · 마지막에 한 번 저장하세요':data?.draft?'중간 저장됨 · 최종 저장 시 결과에 적용':data?.finalized?(canMap(S.job)&&!S.job.mapping_finalized?'사진 제외 저장 완료 · 매핑 완료 시 최종 엑셀 생성':'저장 완료 · 결과에 반영됨'):'전체 사진을 검수한 뒤 저장하세요');
   $('photoReviewStatus').classList.toggle('is-dirty',dirty);
-  $('photoReviewSave').disabled=busy||!total;$('photoReviewSave').textContent=busy?'저장 중…':'저장 · 결과에 적용';
+  $('photoReviewSave').disabled=blockSave;$('photoReviewSave').textContent=busy?'저장 중…':'저장 · 결과에 적용';
   hide('photoReviewMap',!canMap(S.job)||!!S.job.mapping_finalized);
-  $('photoReviewMap').disabled=busy||!total;
+  $('photoReviewMap').disabled=blockSave;
   if(canMap(S.job)&&!S.job.mapping_finalized&&!busy)$('photoReviewSave').textContent='사진 제외 저장';
-  $('photoReviewExit').disabled=busy;$('photoReviewDraft').disabled=busy||!total;
+  $('photoReviewExit').disabled=busy;$('photoReviewDraft').disabled=blockSave;
   $('photoTrashMove').textContent='선택한 사진 버리기'+(selected.keep.size?' ('+selected.keep.size+')':'')+' →';
   $('photoRestore').textContent='← 선택한 사진 복원'+(selected.trash.size?' ('+selected.trash.size+')':'');
   for(const id of ['photoKeepSelect','photoTrashSelect','photoReviewSearch'])$(id).disabled=busy||!data;
@@ -45,7 +46,7 @@ const PhotoReview=(()=>{
   const canvas=extend?oldGrid.parentElement:el('div',undefined,'photo-gallery-canvas');
   canvas.style.height=Math.max(height,host.clientHeight-28)+'px';
   if(extend&&start*cols+oldGrid.childElementCount>=Math.min(list.length,end*cols))return;
-  if(!list.length){const empty=el('div',undefined,'photo-gallery-empty');const loading=side==='keep'&&finished<groupCount;empty.append(el('span',side==='keep'?'▧':'♲'),el('b',loading?'사진을 준비하고 있습니다':side==='keep'?'표시할 사진이 없습니다':'쓰레기통이 비어 있습니다'),el('p',loading?'준비가 끝난 품번부터 여기에 표시됩니다':side==='keep'?'검색어를 확인하거나 사진을 복원하세요':'왼쪽에서 제외할 사진을 선택해 옮겨주세요'));canvas.append(empty)}
+  if(!list.length){const empty=el('div',undefined,'photo-gallery-empty');const loading=side==='keep'&&(finished<groupCount||(data?.details_pending&&!detailError&&!data.photos.length));empty.append(el('span',side==='keep'?'▧':'♲'),el('b',loading?'사진을 준비하고 있습니다':side==='keep'?'표시할 사진이 없습니다':'쓰레기통이 비어 있습니다'),el('p',loading?'준비가 끝난 품번부터 여기에 표시됩니다':side==='keep'?'검색어를 확인하거나 사진을 복원하세요':'왼쪽에서 제외할 사진을 선택해 옮겨주세요'));canvas.append(empty)}
   const grid=extend?oldGrid:el('div',undefined,'photo-gallery-grid');grid.style.gridTemplateColumns='repeat('+cols+', minmax(0, 1fr))';grid.style.top=start*limits.row+'px';
   const previous=new Map([...host.querySelectorAll('.photo-review-card')].map(card=>[card.dataset.photoId,card]));
   for(let index=start*cols+(extend?grid.childElementCount:0);index<Math.min(list.length,end*cols);index++){
@@ -60,10 +61,10 @@ const PhotoReview=(()=>{
    const card=button('',()=>toggle(side,p.id),'photo-review-card'+(selected[side].has(p.id)?' selected':''));card.dataset.photoId=p.id;card.setAttribute('aria-pressed',String(selected[side].has(p.id)));card.setAttribute('aria-label',p.code+' '+p.colors+' 사진 선택');
    const shot=el('div',undefined,'photo-review-shot');showPreview(shot,p);
    const check=el('span',selected[side].has(p.id)?'✓':'','photo-review-check');shot.append(check);card.append(shot,el('b',p.code),el('small',p.colors||'색상 미연결'));card.title=p.name+' · '+p.colors;
-   card.oncontextmenu=e=>{e.preventDefault();if(!safeUrl(p.url))return;$('largeImage').src=p.url;$('lightboxTitle').textContent=p.code+' · '+p.colors;$('largeOriginal').href=p.url;$('lightbox').showModal()};grid.append(card);
+   card.oncontextmenu=e=>{e.preventDefault();zoom(p.url,p.code+' · '+p.colors)};grid.append(card);
   }
   if(!extend){
-   // Off-screen images stay ready, but don't retain old grids and click handlers.
+   // Release detached cards so viewport previews can be collected.
    for(const img of host.querySelectorAll('.photo-review-shot img'))img.remove();
    canvas.append(grid);host.replaceChildren(canvas);
   }
@@ -80,16 +81,17 @@ const PhotoReview=(()=>{
   for(const host of Object.values(paneIds))$(host).replaceChildren();
   for(const cancel of waiting)cancel();
   prepared.clear();shown.length=0;previewFailures.clear();
-  groupCount=finished=0;retrying=false;
+  groupCount=finished=0;retrying=false;detailError='';
  }
  function progress(){
-  hide('photoPreviewLoading',!previewFailures.size);
+  hide('photoPreviewLoading',!previewFailures.size&&!detailError);
   const first=previewFailures.values().next().value;
-  $('photoPreviewLabel').textContent=first?'미리보기 '+previewFailures.size+'장 표시 실패 · '+first.slice(0,160)+' · 사진은 수집 목록에 그대로 남아 있습니다.':'';
+  $('photoPreviewLabel').textContent=detailError||(first?'미리보기 '+previewFailures.size+'장 표시 실패 · '+first.slice(0,160)+' · 사진은 수집 목록에 그대로 남아 있습니다.':'');
   $('photoPreviewRetry').disabled=retrying;
+  $('photoPreviewRetry').textContent=detailError?'상세 사진 다시 확인':'실패한 미리보기 다시 보기';
   if(!data)return;
   const count=finished<groupCount?finished+' / '+groupCount+'개 품번 준비 완료 · 준비되는 대로 맨 아래에 추가됩니다':groupCount+'개 품번';
-  $('photoReviewName').textContent=(S.job?.name||'')+' · '+count+' · '+data.photos.length+'장'+(data.excluded_tasks?' · 실패·미완료 '+data.excluded_tasks+'건 제외':'');
+  $('photoReviewName').textContent=(S.job?.name||'')+' · '+count+' · '+data.photos.length+'장'+(data.details_pending&&!detailError?' · 상세 사진 확인 중 (완료 후 저장 가능)':'')+(data.excluded_tasks?' · 실패·미완료 '+data.excluded_tasks+'건 제외':'');
  }
  // A slow image host must leave local HTTP connections free for saving and navigation.
  // Share each recovery request across cards, including after scrolling or moving a photo.
@@ -119,6 +121,7 @@ const PhotoReview=(()=>{
    return src;
   }
   return {
+   signal:controller.signal,
    has:url=>requests.has(url),
    get(url){
     if(!url?.startsWith('/api/jobs/'+reviewJobId+'/photo-thumbnail?image='))throw Error('미리보기 주소를 확인할 수 없습니다.');
@@ -154,25 +157,41 @@ const PhotoReview=(()=>{
    img.src=url;
   });
  }
- async function preparePhoto(p,seq){
-  if(!safeUrl(p.url))return '수집한 사진 주소를 확인할 수 없습니다.';
-  try{
-   let img;
-   if(!recovery.has(p.thumbnail_url)){
-    try{img=await readImage(p.url,p)}catch{ /* Recover only the failed image below. */ }
-   }
-   if(seq!==request)return;
-   if(!img){
-    const src=await recovery.get(p.thumbnail_url);
-    if(!src||seq!==request)return;
-    img=await readImage(src,p);
-   }
-   if(seq===request)prepared.set(p.id,img);
-  }catch(error){return error.message||'미리보기 조회 실패'}
+ function previewSource(url){
+  // Only resize known Wivis CDN URLs. Keep the collected URL for zoom, recovery and export.
+  if(data.progressive&&/^https?:\/\/image\.wivismall\.com\/speedy_image-wivismall\/[^?#]+(?:\?width=\d+)?$/i.test(url)){
+   return url.split('?')[0]+'?width=320';
+  }
+  return url;
  }
- function showPreview(shot,p){
+ async function loadImage(p,seq){
+  if(!safeUrl(p.url))throw Error('수집한 사진 주소를 확인할 수 없습니다.');
+  if(!recovery.has(p.thumbnail_url)){
+   const preview=previewSource(p.url);
+   if(preview!==p.url){
+    try{return await readImage(preview,p)}catch{ /* Fall back to the collected URL. */ }
+    if(seq!==request)return;
+   }
+   try{return await readImage(p.url,p)}catch{ /* Recover only the failed image below. */ }
+  }
+  if(seq!==request)return;
+  const src=await recovery.get(p.thumbnail_url);
+  if(src&&seq===request)return readImage(src,p);
+ }
+ async function showPreview(shot,p){
   const img=prepared.get(p.id);
   if(img){shot.append(img);return}
+  if(data.progressive&&!previewFailures.has(p.id)){
+   const seq=request;
+   try{
+    const preview=await loadImage(p,seq);
+    if(preview&&seq===request&&shot.isConnected)shot.prepend(preview);
+    return;
+   }catch(error){
+    if(seq!==request||!shot.isConnected)return;
+    previewFailures.set(p.id,error.message||'미리보기 조회 실패');progress();
+   }
+  }
   shot.title=previewFailures.get(p.id)||'이미지를 표시할 수 없습니다.';
   shot.classList.add('photo-thumbnail-error');
   shot.append(el('span','미리보기 실패 · 우클릭으로 원본 확인','photo-thumbnail-label'));
@@ -199,8 +218,10 @@ const PhotoReview=(()=>{
      while(seq===request&&next<group.length){
       const p=group[next++];
       if(prepared.has(p.id))continue;
-      const reason=await preparePhoto(p,seq);
-      if(reason)failures.set(p.id,reason);
+      try{
+       const img=await loadImage(p,seq);
+       if(img&&seq===request)prepared.set(p.id,img);
+      }catch(error){failures.set(p.id,error.message||'미리보기 조회 실패')}
      }
     }
     await Promise.all(Array.from({length:Math.min(group.length,Math.floor(8/workers))},imageWorker));
@@ -216,8 +237,42 @@ const PhotoReview=(()=>{
   }
   await Promise.all(Array.from({length:workers},productWorker));
  }
+ function showCollected(){
+  // Keep each product together, but only request images in the virtual grid.
+  const groups=byCode(data.photos);
+  shown.length=0;
+  for(const group of groups)shown.push(...group);
+  groupCount=finished=groups.length;
+  progress();render();
+ }
+ async function finishDetails(seq){
+  detailError='';progress();
+  try{
+   const result=await api('/api/jobs/'+reviewJobId+'/photo-review',undefined,recovery.signal);
+   if(seq!==request||S.page!=='photos')return;
+   if(result.revision!==data.revision)throw Error('다른 창에서 저장되었습니다. 사진 제외 화면을 다시 열어주세요.');
+   // Reconcile by stable photo ID. Never reset a choice made during the background check.
+   const changes=data.photos.filter(p=>!!p.excluded!==excluded.has(p.id));
+   const valid=new Set(result.photos.map(p=>p.id));
+   for(const set of [selected.keep,selected.trash,previewFailures]){
+    for(const id of set.keys())if(!valid.has(id))set.delete(id);
+   }
+   setGallery({...result,progressive:true});
+   for(const p of changes)if(valid.has(p.id))p.excluded?excluded.delete(p.id):excluded.add(p.id);
+   showCollected();
+  }catch(error){
+   if(seq!==request||S.page!=='photos')return;
+   detailError='상세 사진 확인 실패 · '+error.message+' · 선택은 유지됩니다.';progress();
+  }
+ }
  async function retryFailed(){
-  if(retrying||!previewFailures.size)return;
+  if(retrying)return;
+  if(data?.progressive){
+   previewFailures.clear();progress();render();
+   if(detailError)await finishDetails(request);
+   return;
+  }
+  if(!previewFailures.size)return;
   const seq=request;
   const groups=byCode(shown).filter(group=>group.some(p=>previewFailures.has(p.id)));
   const pending=new Set(groups.flat());
@@ -226,6 +281,12 @@ const PhotoReview=(()=>{
   retrying=true;previewFailures.clear();progress();render();
   try{await prepareGroups(groups,seq)}
   finally{if(seq===request){retrying=false;progress()}}
+ }
+ function setGallery(result){
+  data=result;
+  excluded=new Set(data.photos.filter(p=>p.excluded).map(p=>p.id));
+  // A pending save can refer to a detail photo missing from the first response.
+  if(!data.details_pending)restorePending();
  }
  async function load(){
   closeGallery();
@@ -236,12 +297,16 @@ const PhotoReview=(()=>{
   for(const id of Object.values(paneIds))skeleton($(id));
   $('photoReviewStatus').textContent='수집된 사진을 불러오고 있습니다…';
   try{
-   const result=await api('/api/jobs/'+reviewJobId+'/photo-review');
+   const result=await api('/api/jobs/'+reviewJobId+'/photo-review?preview=1');
    if(seq!==request||S.page!=='photos')return;
-   data=result;excluded=new Set(data.photos.filter(p=>p.excluded).map(p=>p.id));
-   restorePending();
-   const groups=byCode(data.photos);groupCount=groups.length;
+   setGallery(result);
    for(const id of Object.values(paneIds))$(id).scrollTop=0;
+   if(data.progressive){
+    showCollected();
+    if(data.details_pending)void finishDetails(seq);
+    return;
+   }
+   const groups=byCode(data.photos);groupCount=groups.length;
    progress();render();
    void prepareGroups(groups,seq);
   }catch(e){
@@ -297,7 +362,7 @@ const PhotoReview=(()=>{
   }finally{done=true;clearTimeout(timer);clearTimeout(deadline)}
  }
  async function save(draft=false,mapNext=false){
-  if(busy||!data)return;
+  if(busy||!data||data.details_pending)return;
   const payload={expected_revision:data.revision,excluded_ids:[...excluded],draft,map_next:mapNext};
   busy=true;rememberPending(payload);
   try{
