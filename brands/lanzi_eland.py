@@ -17,11 +17,11 @@ from urllib.parse import parse_qs, unquote, urlencode, urljoin, urlsplit
 from urllib.request import Request, build_opener, getproxies
 
 from bs4 import BeautifulSoup
-from PIL import Image, UnidentifiedImageError
+from PIL import Image, JpegImagePlugin
 
 SITE = 'https://www.elandmall.co.kr'
 BRAND_NO = '1690000175'
-CRAWLER_REVISION = '2026-12-28-studio-detail'
+CRAWLER_REVISION = '2026-12-28-hdr-offset'
 POLICY = {'checked': '2026-11-08', 'source': 'https://marketplace.coupang.com/mba/listing',
           'route': 'WING 웹/엑셀', 'min_side': 500, 'max_bytes': 10000000,
           'formats': ('JPEG', 'PNG', 'WEBP'), 'max_aspect': 1.8,
@@ -290,6 +290,9 @@ def display_color(row):
     return bool(re.fullmatch(r'AA\s+대표(?:칼라|컬러|색상)', str(row.get('itemOptionName') or '').strip(), re.I))
 
 
+IMAGE_DECODE_ERRORS = (OSError, SyntaxError, ValueError, EOFError, Image.DecompressionBombError)
+
+
 def still_format(image, data):
     # Phone Ultra HDR JPEGs contain a small auxiliary gain map. Pillow can
     # report these stills as animated MPOs. Do not accept an arbitrary MPO.
@@ -297,9 +300,26 @@ def still_format(image, data):
     if (fmt == 'MPO' and image.n_frames == 2 and b'hdr-gain-map' in data
             and b'GainMap' in data and data.startswith(b'\xff\xd8')):
         width, height = image.size
-        image.seek(1)
-        if image.mode == 'L' and image.width < width and image.height < height:
-            return 'JPEG', False
+        try:
+            image.seek(1)
+        except IMAGE_DECODE_ERRORS:
+            # Some store uploads retain a stale MPF offset after the primary
+            # JPEG is re-encoded. Check the actual JPEG boundary and decode
+            # the auxiliary image independently, never as the main photo.
+            boundary = data.rfind(b'\xff\xd9\xff\xd8\xff')
+            if boundary < 0:
+                raise
+            auxiliary = data[boundary + 2:]
+            if b'hdr-gain-map' in auxiliary and b'GainMap' in auxiliary:
+                # The gain map is a single JPEG. Its own MPF directory may
+                # refer back to the parent file, not to this extracted slice.
+                with JpegImagePlugin.JpegImageFile(io.BytesIO(auxiliary)) as gain:
+                    if gain.mode == 'L' and gain.width < width and gain.height < height:
+                        gain.load()
+                        return 'JPEG', False
+        else:
+            if image.mode == 'L' and image.width < width and image.height < height:
+                return 'JPEG', False
     return fmt, animated
 
 
@@ -361,7 +381,7 @@ def studio_gate(ctx, main, cache):
         if fmt not in POLICY['formats'] or animated or min(width, height) < 500 or max(width, height)/min(width, height) > 1.8 or signal:
             passed, reason = False, '대표이미지 형식/규격/개별 컷 기준 탈락: ' + signal
         cache[url] = (fmt, width, height, animated, hashlib.sha256(data).hexdigest(), signal)
-    except (UnidentifiedImageError, OSError, ValueError, Image.DecompressionBombError) as error:
+    except IMAGE_DECODE_ERRORS as error:
         raise CrawlError('대표이미지 판정 실패: ' + str(error)) from error
     ctx.log(f"링크 {'허용' if passed else '제외'} itemNo={main['itemNo']}, seller={main['lowerVendNo']}: {reason}: {url}", 'SUCCESS' if passed else 'INFO')
     cache[gate_key] = (passed, reason)
@@ -427,7 +447,7 @@ def image_info(ctx, url, cache, connection=None):
             signal = content_signal(im)
         ctx.log(f'이미지 {fmt} {w}x{h}, {len(data)}bytes, animated={animated}, HTTP={content_type}: {url}', 'INFO')
         info = (fmt, w, h, animated, hashlib.sha256(data).hexdigest(), signal)
-    except (CrawlError, UnidentifiedImageError, OSError, ValueError, Image.DecompressionBombError) as e:
+    except (CrawlError, *IMAGE_DECODE_ERRORS) as e:
         ctx.log(f'이미지 제외: {url}: {e}', 'WARNING')
         info = None
     cache[url] = info

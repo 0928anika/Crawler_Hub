@@ -225,6 +225,49 @@ class LanziSellerTests(unittest.TestCase):
             self.assertEqual(lanzi.product_detail(context(), sources, CODE, {}), [
                 ('photo', '<img src="front.jpg">'), ('photo', '<img src="back.jpg">')])
 
+    @staticmethod
+    def shifted_hdr(mode='L', size=(128, 128)):
+        # LATX25W01 has a valid base JPEG followed by a gain map. Reproduce
+        # a stale MPF offset by inserting a comment after the MPF index.
+        stream = io.BytesIO()
+        aux = lanzi.Image.new(mode, size)
+        aux.encoderinfo = {'xmp': b'http://ns.adobe.com/hdr-gain-map/1.0/ hdrgm:GainMapMax'}
+        lanzi.Image.new('RGB', (512, 512), 'white').save(
+            stream, format='MPO', save_all=True, append_images=[aux])
+        data = stream.getvalue()
+        index = data.index(b'\xff\xda', data.index(b'MPF\x00'))
+        return data[:index] + b'\xff\xfe\x00\x06test' + data[index:]
+
+    def test_latx25w01_recovers_still_when_hdr_offset_is_stale(self):
+        data = self.shifted_hdr()
+        with lanzi.Image.open(io.BytesIO(data)) as im:
+            self.assertEqual(im.format, 'MPO')
+            with self.assertRaises((SyntaxError, ValueError, OSError)):
+                im.seek(1)
+        with patch.object(lanzi, 'fetch', return_value=(data, BODY, 'image/jpeg')):
+            info = lanzi.image_info(context(), BODY, {})
+            self.assertTrue(lanzi.usable_photo(info))
+            self.assertEqual(info[:4], ('JPEG', 512, 512, False))
+            with patch.object(lanzi, 'studio_background', return_value=(True, 'studio')):
+                self.assertTrue(lanzi.studio_gate(context(None), listing(OTHER, ('010',))['itemMain'], {}))
+
+    def test_shifted_rgb_full_sized_and_truncated_frames_are_not_gain_maps(self):
+        for data in (self.shifted_hdr('RGB'), self.shifted_hdr(size=(512, 512)), self.shifted_hdr()[:-40]):
+            with patch.object(lanzi, 'fetch', return_value=(data, BODY, 'image/jpeg')):
+                self.assertFalse(lanzi.usable_photo(lanzi.image_info(context(), BODY, {})))
+
+    def test_one_indecodable_image_does_not_abort_gallery_or_studio_check(self):
+        data = self.shifted_hdr()
+        with patch.object(lanzi, 'fetch', return_value=(data, BODY, 'image/jpeg')), \
+                patch.object(lanzi.Image, 'open', side_effect=[SyntaxError('invalid jpeg'), SyntaxError('invalid jpeg')]):
+            self.assertIsNone(lanzi.image_info(context(), BODY, {}))
+            with self.assertRaisesRegex(lanzi.CrawlError, '대표이미지 판정 실패'):
+                lanzi.studio_gate(context(None), listing(OTHER, ('010',))['itemMain'], {})
+        with patch.object(lanzi, 'fetch', side_effect=[(b'not a photo', NOTICE, 'image/jpeg'),
+                                                       (data, BODY, 'image/jpeg')]):
+            photos = lanzi.check_photos(context(), [NOTICE, BODY], {})
+            self.assertEqual([url for url, _ in photos], [BODY])
+
     def test_only_auxiliary_hdr_frame_is_a_still(self):
         image = Mock(format='MPO', n_frames=2, is_animated=True, size=(1050,1400), width=263, height=350, mode='L')
         data = b'\xff\xd8hdr-gain-map GainMap'
