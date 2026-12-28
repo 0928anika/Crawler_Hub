@@ -115,7 +115,10 @@ def gallery(job,*,preview=False):
     draft=state.get('photo_review_draft')
     explicit=set(draft.get('excluded_ids',[]) if isinstance(draft,dict) else state.get('photo_excluded',[]));photos=[];previews={}
     for group in view['groups']:
-        colors={c['id']:c for c in group['colors']}
+        # A code-only option may supply the same value as its fallback name.
+        # Suppress e.g. WH (WH) for display without altering persisted color IDs.
+        colors={c['id']:c['color_code'] if c.get('color_code') and c.get('color_name')==c['color_code'] else c['label']
+                for c in group['colors']}
         for image in group['images']:
             original=[cid for cid in image.get('preassigned_color_ids',[image.get('preassigned_color_id')]) if cid in colors]
             assigned=image.get('assigned_colors',[])
@@ -125,7 +128,7 @@ def gallery(job,*,preview=False):
             if automatic_photo_review.enabled(job) and image.get('source_detail'):unselected=False
             excluded=pid in explicit or unselected
             thumbnail=previews.setdefault(image['url'],preview_url(job,pid))
-            photos.append(dict(id=pid,url=image['url'],thumbnail_url=thumbnail,code=group['code'],name=group['name'],colors=' · '.join(colors[c]['label'] for c in ids),excluded=excluded,mapped=bool(ids)))
+            photos.append(dict(id=pid,url=image['url'],thumbnail_url=thumbnail,code=group['code'],name=group['name'],colors=' · '.join(colors[c] for c in ids),excluded=excluded,mapped=bool(ids)))
             source=sources.get(image['url'])
             if source and source!=image['url']:
                 photos[-1]['source_id']=group['id']+':'+automatic_photo_review.key(source)
