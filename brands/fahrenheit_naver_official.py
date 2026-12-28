@@ -380,11 +380,11 @@ CHROME_SETUP = '[기존 Chrome 연결 설정 필요] Chrome에서 chrome://inspe
 
 
 @contextmanager
-def naver_browser_session(ctx):
+def naver_browser_session(ctx,setup=CHROME_SETUP):
     import inspect
     from playwright.sync_api import sync_playwright
     endpoint=chrome_endpoint(existing_chrome_profile())
-    if not endpoint:raise ValueError(CHROME_SETUP)
+    if not endpoint:raise ValueError(setup)
     ctx.checkpoint()
     ctx.stage('기존 Chrome 연결 승인 대기 · 허용 후 다음 품번에도 같은 연결을 유지합니다')
     with sync_playwright() as runtime:
@@ -413,8 +413,9 @@ def existing_product_tab(browser):
 
 
 @contextmanager
-def background_store_tab(ctx,browser):
-    page=existing_product_tab(browser);session=None
+def background_store_tab(ctx,browser,page=None):
+    if page is None:page=existing_product_tab(browser)
+    session=None
     try:
         try:
             session=browser.new_cdp_session(page)
@@ -437,18 +438,20 @@ def background_store_tab(ctx,browser):
 
 # The hub starts one worker per SKU. Only this local process keeps the approved
 # Chrome connection. The worker still owns image validation and all output.
-def broker_folder():
+def broker_folder(script=__file__):
     home = Path(os.environ.get('CRAWLER_HUB_HOME') or (Path(os.environ.get('LOCALAPPDATA',str(Path.home()))) / 'CrawlerHub'))
-    return home/'browser-profiles/fahrenheit_naver_official/existing-connection'
+    return home/'browser-profiles'/Path(script).stem/'existing-connection'
 
 
-def broker_version():
-    return 'fahrenheit-'+hashlib.sha256(Path(__file__).read_bytes()).hexdigest()[:16]
+def broker_version(script=__file__):
+    digest=hashlib.sha256(Path(script).read_bytes())
+    if script!=__file__:digest.update(Path(__file__).read_bytes())
+    return Path(script).stem+'-'+digest.hexdigest()[:16]
 
 
-def broker_info():
+def broker_info(folder=None):
     try:
-        info = json.loads((broker_folder()/'connection.json').read_text('utf-8'))
+        info = json.loads(((folder or broker_folder())/'connection.json').read_text('utf-8'))
         if not isinstance(info,dict) or not isinstance(info.get('port'),int) or not 1<=info['port']<=65535:return None
         if not re.fullmatch(r'[A-Za-z0-9_-]{24,100}',info.get('token','')):return None
         return info
@@ -483,11 +486,12 @@ def broker_request(info,action,ctx=None,code=None):
                     sock.sendall(b'ok\n')
 
 
-def ensure_broker(ctx):
-    folder=broker_folder()
+def ensure_broker(ctx,*,script=__file__,setup=CHROME_SETUP):
+    # Keep the browser helper and the approved connection isolated per adapter.
+    folder=broker_folder(script)
     folder.mkdir(parents=True,exist_ok=True)
-    version=broker_version()
-    info=broker_info()
+    version=broker_version(script)
+    info=broker_info(folder)
     if info:
         try:
             if broker_request(info,'health')==version:
@@ -498,7 +502,7 @@ def ensure_broker(ctx):
         except (ConnectionError,ValueError):
             pass
     if not chrome_endpoint(existing_chrome_profile()):
-        raise ValueError(CHROME_SETUP)
+        raise ValueError(setup)
     # Naver jobs are serialized by the hub. A second worker waiting for startup
     # must not start a second CDP connection or prompt for another approval.
     lock=folder/'starting.lock'
@@ -513,18 +517,18 @@ def ensure_broker(ctx):
     else:
         owner=True
     try:
-        if owner and broker_info() in (None,info):
+        if owner and broker_info(folder) in (None,info):
             flags=getattr(subprocess,'DETACHED_PROCESS',0)|getattr(subprocess,'CREATE_NEW_PROCESS_GROUP',0)
             env=dict(os.environ)
             sdk_dir=str(Path(sys.modules['crawler_rules'].__file__).resolve().parent)
             env['PYTHONPATH']=sdk_dir+(os.pathsep+env['PYTHONPATH'] if env.get('PYTHONPATH') else '')
-            subprocess.Popen([sys.executable,'-B',str(Path(__file__).resolve()),'--existing-chrome-broker'],
+            subprocess.Popen([sys.executable,'-B',str(Path(script).resolve()),'--existing-chrome-broker'],
                              stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,
                              creationflags=flags,start_new_session=os.name!='nt',env=env,cwd=folder)
         deadline=time.monotonic()+20
         while time.monotonic()<deadline:
             ctx.checkpoint()
-            current=broker_info()
+            current=broker_info(folder)
             if current and current!=info and current.get('version')==version:
                 return current
             time.sleep(.1)
@@ -539,13 +543,13 @@ def broker_collect(ctx,code):
     return broker_request(info,'collect',ctx,code)
 
 
-def run_existing_chrome_broker():
+def run_existing_chrome_broker(*,script=__file__,setup=CHROME_SETUP,collect=None):
     import secrets
     from socketserver import StreamRequestHandler,TCPServer
-    folder=broker_folder()
+    folder=broker_folder(script)
     folder.mkdir(parents=True,exist_ok=True)
     token=secrets.token_urlsafe(32)
-    version=broker_version()
+    version=broker_version(script)
 
     # All browser operations stay on the same thread. The worker acknowledges
     # checkpoints so pausing or terminating a job also stops new navigations.
@@ -583,8 +587,8 @@ def run_existing_chrome_broker():
                             stack.close()
                             server.context=None
                     if server.context is None:
-                        server.context=stack.enter_context(naver_browser_session(self))
-                    result=collect_browser_items(self,server.context,code)
+                        server.context=stack.enter_context(naver_browser_session(self,setup))
+                    result=(collect or collect_browser_items)(self,server.context,code)
                 else:return
                 self.wfile.write(packet(dict(result=result)))
             except (ConnectionError,TimeoutError):
@@ -609,7 +613,7 @@ def run_existing_chrome_broker():
             while not server.stop:
                 server.handle_request()
         finally:
-            if broker_info()==info:path.unlink(missing_ok=True)
+            if broker_info(folder)==info:path.unlink(missing_ok=True)
 
 
 def read_official_product(ctx,page,number,url,channel_uid,model_code):

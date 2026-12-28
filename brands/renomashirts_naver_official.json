@@ -1,0 +1,186 @@
+{
+  "id": "renomashirts_naver_official",
+  "name": "레노마셔츠",
+  "category": "남성 의류",
+  "crawl_source": "네이버 공식",
+  "site_url": "https://brand.naver.com/renomashirts",
+  "script": "renomashirts_naver_official.py",
+  "execution_level": 1,
+  "interface": "portal_v1",
+  "mapping_mode": "manual",
+  "image_mode": "url",
+  "official_color_codes": true,
+  "image_color_mapping": "hybrid",
+  "hybrid_mapping": true,
+  "mapping_detail_mode": "primary_listing",
+  "photo_exclusion": true,
+  "additional_image_count": 5,
+  "output_headers": [
+    "품번",
+    "상품명",
+    "색상",
+    "상품 링크",
+    "색상명",
+    "색상코드",
+    "사이즈",
+    "판매가",
+    "정상가",
+    "카테고리",
+    "대표이미지",
+    "추가이미지",
+    "상세페이지 HTML",
+    "공식 모델명",
+    "네이버 상품번호"
+  ],
+  "extensions": [],
+  "capabilities": {
+    "size": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "네이버 구매 옵션의 색상별 사이즈를 품절 포함 수집합니다."
+    },
+    "price": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "공개 판매가에 공통 옵션 추가금을 반영합니다. 옵션별 추가금이 다르면 공란입니다."
+    },
+    "regular_price": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "네이버 할인 전 판매가가 현재 공개가보다 높을 때만 수집합니다."
+    },
+    "category": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "네이버 공식 상품의 전체 카테고리 경로입니다."
+    },
+    "main_image": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "네이버 공식 대표 및 추가 사진 중 규격과 공개 접근을 확인한 첫 사진입니다."
+    },
+    "additional_images": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "중복 및 규격 외 사진을 제외합니다. 사진 제외하기에서 검수 후 5칸으로 출력합니다."
+    },
+    "detail_page": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "상품 상세 본문의 네이버 이미지와 설명, 사이즈표, 공개 상품 고시입니다."
+    }
+  },
+  "guide": {
+    "example": "RPFSL1-120",
+    "examples": [
+      "RPFSL1-120",
+      "RPWSL1-130-WN",
+      "RPFSL1120WH"
+    ],
+    "pattern": "(?i)(?:(?=[A-Z0-9_-]*[0-9])(?=[A-Z0-9_-]*[A-Z])[A-Z0-9][A-Z0-9_-]{2,37}[A-Z0-9]|[1-9][0-9]{5,19}|https://brand\\.naver\\.com/renomashirts/products/[1-9][0-9]{5,19}/?(?:[?#]\\S*)?)",
+    "format": "품번, 네이버 상품번호 또는 레노마셔츠 네이버 공식 상품 링크를 한 줄에 하나씩 입력하세요.",
+    "notes": "Chrome에서 chrome://inspect/#remote-debugging 연결을 허용하고 https://brand.naver.com/renomashirts 탭을 열어두세요. 연결 요청이 뜨면 허용하세요. 색상별 사진이 구분되지 않는 상품은 색상 매핑에서 확인하세요.",
+    "method": "공식 스토어 탭에서 품번 검색 후 상세 모델과 상품번호, 판매자 채널을 확인합니다. 네이버 상품번호나 상품 링크는 바로 상세 페이지를 조회합니다.",
+    "required_columns": [
+      "품번"
+    ],
+    "invalid_examples": [
+      "https://brand.naver.com/renomashirts",
+      "1234"
+    ],
+    "validation_note": "상품 링크는 /renomashirts/products/상품번호 형식만 지원합니다."
+  },
+  "notes": "공식 단색 상품은 자동 연결합니다. 여러 색상이 사진을 공유하면 수동 매핑 후보로 보냅니다. 네이버 접속 제한은 별도 오류로 표시합니다.",
+  "code_hash": "a24931d0706ea137462fae81529e741662e7af261b3e931ccace6f976f9f86f0",
+  "fields": {
+    "product_code": {
+      "label": "품번",
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 상품 데이터 기준"
+    },
+    "product_name": {
+      "label": "상품명",
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 상품 데이터 기준"
+    },
+    "color": {
+      "label": "색상",
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 상품 데이터 기준"
+    },
+    "product_url": {
+      "label": "상품 링크",
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 상품 데이터 기준"
+    },
+    "size": {
+      "label": "사이즈",
+      "supported": true,
+      "status": "conditional",
+      "reason": "네이버 구매 옵션의 색상별 사이즈를 품절 포함 수집합니다."
+    },
+    "barcode": {
+      "label": "바코드",
+      "supported": false,
+      "status": "unsupported",
+      "reason": "독립 결과 컬럼 없음"
+    },
+    "price": {
+      "label": "판매가",
+      "supported": true,
+      "status": "conditional",
+      "reason": "공개 판매가에 공통 옵션 추가금을 반영합니다. 옵션별 추가금이 다르면 공란입니다."
+    },
+    "regular_price": {
+      "label": "정상가",
+      "supported": true,
+      "status": "conditional",
+      "reason": "네이버 할인 전 판매가가 현재 공개가보다 높을 때만 수집합니다."
+    },
+    "category": {
+      "label": "카테고리",
+      "supported": true,
+      "status": "conditional",
+      "reason": "네이버 공식 상품의 전체 카테고리 경로입니다."
+    },
+    "main_image": {
+      "label": "대표이미지",
+      "supported": true,
+      "status": "conditional",
+      "reason": "네이버 공식 대표 및 추가 사진 중 규격과 공개 접근을 확인한 첫 사진입니다."
+    },
+    "additional_images": {
+      "label": "추가이미지",
+      "supported": true,
+      "status": "conditional",
+      "reason": "중복 및 규격 외 사진을 제외합니다. 사진 제외하기에서 검수 후 5칸으로 출력합니다."
+    },
+    "detail_page": {
+      "label": "상세페이지",
+      "supported": true,
+      "status": "conditional",
+      "reason": "상품 상세 본문의 네이버 이미지와 설명, 사이즈표, 공개 상품 고시입니다."
+    }
+  },
+  "column_fields": {
+    "품번": "product_code",
+    "상품명": "product_name",
+    "색상": "color",
+    "상품 링크": "product_url",
+    "색상명": "color",
+    "색상코드": "color",
+    "사이즈": "size",
+    "판매가": "price",
+    "정상가": "regular_price",
+    "카테고리": "category",
+    "대표이미지": "main_image",
+    "추가이미지": "additional_images",
+    "상세페이지 HTML": "detail_page",
+    "공식 모델명": null,
+    "네이버 상품번호": null
+  }
+}

@@ -27,12 +27,17 @@ def _queries(source):
 
 def search_results(source, state, code, url):
     """Prefer the matching search page. Keep legacy data and the caller's DOM fallback."""
+    return search_list(_queries(source), state, code, url)
+
+
+def search_list(queries, state, code, url):
+    """Validate both inline lists and those exposed by the running store page."""
     previous = state.get('keywordSearch') or {}
     channel = (state.get('channel') or {}).get('channelUid')
     page = parse_qs(urlsplit(url).query).get('page', ['1'])[0]
     keyword = code.strip().casefold()
     has_list = False
-    for entry in _queries(source):
+    for entry in queries:
         key = entry.get('queryKey') if isinstance(entry, dict) else None
         if not isinstance(key, list) or key[:2] != ['keywordSearch', 'list']:
             continue

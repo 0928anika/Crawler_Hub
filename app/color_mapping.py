@@ -685,7 +685,10 @@ def final_items(job,view,*,on_group=None,rebuilding=False):
                 # Already built above, independently of this color's cover and additional slots.
                 pass
             elif primary_listing and 'detail_page' in job.selected:
-                compact,overflow=excel_detail(shared_detail(job,group,[base]))
+                # Hybrid listings may already have a verified color and their own detail.
+                markup=shared_detail(job,group,[base]) if base.get('unmapped') else next(
+                    (v for h,v in base['raw'].items() if field_for(h)=='detail_page' and v),'')
+                compact,overflow=excel_detail(markup)
                 if overflow:raise ValueError(group['code']+': 판매자 상세 HTML이 셀 한도를 초과합니다.')
             elif automatic_photo_review.enabled(job) and 'detail_page' in job.selected:
                 compact,overflow=excel_detail(automatic_photo_review.detail(group,color,images,group_items,job=job))
@@ -734,7 +737,7 @@ def final_items(job,view,*,on_group=None,rebuilding=False):
                 elif field=='additional_images':value=','.join(extras)
                 elif field=='detail_page':value=compact
                 elif field=='size' and 'size' in job.selected and 'size' in color:
-                    source_color = next((c for c in base['unmapped']['colors'] if same_color(c,color)), {}) if primary_listing else color
+                    source_color = next((c for c in base['unmapped']['colors'] if same_color(c,color)), {}) if primary_listing and base.get('unmapped') else color
                     value = source_color.get('size', value)
                 values.append(value)
             item=preview(headers,values,job.selected,allow_empty_product_name=bool(getattr(job,'brand',{}).get('allow_empty_product_name',False)),prepared_detail=(compact,overflow))
