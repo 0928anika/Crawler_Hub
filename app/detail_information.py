@@ -375,7 +375,14 @@ def local_information(job,item,blocked=()):
     output=[]
     try:
         with Image.open(source) as opened:
-            found=regions(ocr_lines(opened),opened.width,opened.height)
+            # Local JPEGs keep only metadata supplied by the adapter. A bounded
+            # size/notice section can be preserved without platform-specific OCR.
+            hint=re.fullmatch(rb'hub:information-top=(\d{1,5})',opened.info.get('comment',b''))
+            if hint and 0<int(hint[1])<opened.height-100:
+                top=int(hint[1])
+                found=[dict(kind='size',rect=(0,top,opened.width,opened.height-top))]
+            else:
+                found=regions(ocr_lines(opened),opened.width,opened.height)
             for region in found:
                 x,y,w,h=region['rect'];cropped=opened.crop((x,y,x+w,y+h)).convert('RGB')
                 buf=io.BytesIO();cropped.save(buf,'JPEG',quality=95);data=buf.getvalue()
