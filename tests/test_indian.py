@@ -1,6 +1,6 @@
 import sys,json,tempfile,unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 ROOT=Path(__file__).resolve().parents[1];sys.path[:0]=[str(ROOT/'app'),str(ROOT/'brands')]
 import indian_official as c
 from crawler_sdk import CrawlContext
@@ -42,7 +42,7 @@ class Tests(unittest.TestCase):
    rows=[d for k,d in events if k=='row' and not d.get('header')];self.assertEqual(len(rows),1)
    row=dict(zip(meta['output_headers'],rows[0]['row']));self.assertEqual(row['색상코드'],'54');self.assertEqual(len(row['추가이미지'].split(',')),5);self.assertEqual(row['사이즈'],'095,100,105,110')
  def test_search_ignores_recommendations_and_resolves_relative_paging(self):
-  source='<div class="xans-search-result"><ul class="prdList"><li><div class="name"><a href="/product/detail.html?product_no=26940">sample</a></div></li></ul></div><ul class="prdList"><li class="name"><a href="/product/detail.html?product_no=999">recommendation</a></li></ul><div class="xans-search-paging"><a href="?keyword=INTKA26WA406&amp;page=1&amp;SearchUrl=%252Fproduct%252Fsearch.html">1</a></div>'
+  source='<div class="xans-search-result"><ul class="prdList"><li><div class="name"><a href="/product/detail.html?product_no=26940">sample</a></div></li></ul></div><ul class="prdList"><li class="name"><a href="/product/detail.html?product_no=999">recommendation</a></li></ul><div class="xans-search-paging"><a href="?keyword=INTKA26WA406&amp;page=1&amp;SearchUrl=%252Fproduct%252Fsearch.html">1</a><a href="?keyword=INTKA26WA406&amp;page=2">2</a></div>'
   class Ctx:
    def checkpoint(self):pass
   with patch.object(c,'fetch',return_value=source) as fetch:
@@ -50,6 +50,59 @@ class Tests(unittest.TestCase):
   self.assertEqual(links,[c.SITE+'/product/detail.html?product_no=26940'])
   self.assertEqual(fetch.call_count,2)
   self.assertTrue(all('/product/search.html?' in call.args[1] for call in fetch.call_args_list))
+  self.assertNotIn('page=',fetch.call_args_list[0].args[1])
+  self.assertTrue(fetch.call_args_list[1].args[1].endswith('&page=2'))
+ def test_single_page_and_real_no_results(self):
+  source=('<div class="xans-search-result"><ul class="prdList"><li class="thumbnail">'
+          '<a href="/product/detail.html?product_no=24481">셔츠</a></li></ul></div>'
+          '<div class="xans-search-paging"><a href="?keyword=MANTL6Y1241&amp;page=1">1</a></div>')
+  with patch.object(c,'fetch',return_value=source) as fetch:
+   self.assertEqual(c.search(Mock(),'MANTL6Y1241'),[c.SITE+'/product/detail.html?product_no=24481'])
+   fetch.assert_called_once()
+  empty='<div class="xans-product-searchdata"><p class="noData">검색 결과가 없습니다</p></div>'
+  with patch.object(c,'fetch',return_value=empty):
+   with self.assertRaisesRegex(c.CrawlError,'검색 결과에 상품 없음'):c._crawl(Mock(product_code='MANTL6Y1241999'))
+  with patch.object(c,'fetch',return_value=empty.replace('noData','noData displaynone')):
+   with self.assertRaisesRegex(c.CrawlError,'결과 영역 확인 실패'):c.search(Mock(),'MANTL6Y1241')
+ def test_mantl_exact_model_even_when_brand_differs(self):
+  code='MANTL6Y1241'
+  doc=c.soup('<div class="infoArea"><table><tr><th>브랜드</th><td>브루노바피</td></tr>'
+             '<tr><th>상품명</th><td>컴포트슬림핏 드레스셔츠_MANTL6Y1241</td></tr>'
+             '<tr><th>모델명</th><td>mantl6y1241</td></tr></table></div>'
+             '<div id="prdDetail"><table id="desctable"><tr><td>모델명</td><td>MANTL6Y1241</td></tr></table></div>')
+  self.assertEqual(c.identity(doc,code)[0],'컴포트슬림핏 드레스셔츠')
+  model=doc.select('.infoArea td')[-1]
+  model.string=code+'0'
+  self.assertIsNone(c.identity(doc,code))
+  model.extract()
+  self.assertEqual(c.identity(doc,code)[0],'컴포트슬림핏 드레스셔츠')
+  self.assertIsNone(c.identity(doc,code[:-1]))
+ def test_partial_detail_error_keeps_remaining_assets(self):
+  ctx=Mock();photos=['https://sejungmall.com/photo.jpg']
+  with patch.object(c,'checked',side_effect=[c.CrawlError('HTTP 404'),{}]):
+   markup=c.detail(ctx,self.doc,c.SITE,'INTKA26WA406',{},photos)
+  self.assertIn(photos[0],markup)
+  self.assertNotIn('INTKA26WA406_INFO.jpg',markup)
+  self.assertIn('INTKA26WA406_S.jpg',markup)
+  self.assertIn('<table',markup)
+  self.assertIn('HTTP 404',ctx.log.call_args.args[0])
+  self.assertIn(photos[0],c.detail(ctx,c.soup(''),c.SITE,'MANTL6Y1241',{},photos))
+  with self.assertRaises(c.CrawlError):c.detail(ctx,c.soup(''),c.SITE,'MANTL6Y1241',{})
+ def test_first_candidate_failed_next_succeeds(self):
+  ctx=Mock(product_code=' \u200bintka26wa406\ufeff ')
+  links=[c.SITE+'/product/detail.html?product_no='+n for n in ('99','26940')]
+  with patch.object(c,'search',return_value=links) as find,patch.object(c,'fetch',side_effect=[TimeoutError('timeout'),self.source]),patch.object(c,'gallery',return_value=['https://sejungmall.com/photo.jpg']),patch.object(c,'checked'):
+   c.crawl(ctx)
+  find.assert_called_once_with(ctx,'INTKA26WA406')
+  ctx.fail_item.assert_not_called()
+  ctx.emit_result.assert_called_once()
+  self.assertEqual(ctx.emit_result.call_args.args[0]['product_url'],links[1])
+ def test_incomplete_image_continues_to_next_photo(self):
+  from http.client import IncompleteRead
+  urls=['https://sejungmall.com/bad.jpg','https://sejungmall.com/ok.jpg']
+  ok=dict(status='accessible',format='JPEG',width=900,height=900,data=b'ok')
+  with patch.object(c,'gallery_urls',return_value=urls),patch.object(c,'check_public_image',side_effect=[IncompleteRead(b''),ok]):
+   self.assertEqual(c.gallery(Mock(),self.doc,c.SITE,{}),urls[1:])
  def test_full_gallery_precedes_tail_and_extra_limit(self):
   photos=['https://sejungmall.com/photo'+str(i)+'.jpg' for i in range(14)]
   with patch.object(c,'checked'):markup=c.detail(None,self.doc,c.SITE,'INTKA26WA406',{},photos+[photos[0]])
