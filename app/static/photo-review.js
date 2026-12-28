@@ -32,24 +32,20 @@ const PhotoReview=(()=>{
   const q=$('photoReviewSearch').value.trim().toLocaleLowerCase();filters.keep=[];filters.trash=[];
   for(const p of shown)if(!q||(p.code+' '+p.name+' '+p.colors).toLocaleLowerCase().includes(q))filters[excluded.has(p.id)?'trash':'keep'].push(p);
  }
- function renderPane(side,scrollOnly=false,appendOnly=false){
+ function renderPane(side,scrollOnly=false){
   const host=$(paneIds[side]),list=filters[side],width=host.clientWidth-28,cols=Math.max(1,Math.floor((width+limits.gap)/(limits.min+limits.gap)));
   const rows=Math.ceil(list.length/cols),height=rows*limits.row;
   if(host.scrollTop>height)host.scrollTop=Math.max(0,height-host.clientHeight);
   const start=Math.max(0,Math.floor(host.scrollTop/limits.row)-2),end=Math.min(rows,Math.ceil((host.scrollTop+host.clientHeight)/limits.row)+2);
   const range=start+':'+end+':'+cols;
   if(scrollOnly&&host.dataset.range===range)return;
-  // Grow the existing grid without detaching a card under the pointer.
-  const oldGrid=host.querySelector('.photo-gallery-grid');
-  const extend=appendOnly&&oldGrid?.childElementCount&&host.dataset.range?.startsWith(start+':')&&host.dataset.range.endsWith(':'+cols);
   host.dataset.range=range;
-  const canvas=extend?oldGrid.parentElement:el('div',undefined,'photo-gallery-canvas');
+  const canvas=el('div',undefined,'photo-gallery-canvas');
   canvas.style.height=Math.max(height,host.clientHeight-28)+'px';
-  if(extend&&start*cols+oldGrid.childElementCount>=Math.min(list.length,end*cols))return;
-  if(!list.length){const empty=el('div',undefined,'photo-gallery-empty');const loading=side==='keep'&&(finished<groupCount||(data?.details_pending&&!detailError&&!data.photos.length));empty.append(el('span',side==='keep'?'▧':'♲'),el('b',loading?'사진을 준비하고 있습니다':side==='keep'?'표시할 사진이 없습니다':'쓰레기통이 비어 있습니다'),el('p',loading?'준비가 끝난 품번부터 여기에 표시됩니다':side==='keep'?'검색어를 확인하거나 사진을 복원하세요':'왼쪽에서 제외할 사진을 선택해 옮겨주세요'));canvas.append(empty)}
-  const grid=extend?oldGrid:el('div',undefined,'photo-gallery-grid');grid.style.gridTemplateColumns='repeat('+cols+', minmax(0, 1fr))';grid.style.top=start*limits.row+'px';
+  if(!list.length){const empty=el('div',undefined,'photo-gallery-empty');const loading=side==='keep'&&data?.details_pending&&!detailError&&!data.photos.length;empty.append(el('span',side==='keep'?'▧':'♲'),el('b',loading?'사진을 준비하고 있습니다':side==='keep'?'표시할 사진이 없습니다':'쓰레기통이 비어 있습니다'),el('p',loading?'상세 사진을 확인하고 있습니다':side==='keep'?'검색어를 확인하거나 사진을 복원하세요':'왼쪽에서 제외할 사진을 선택해 옮겨주세요'));canvas.append(empty)}
+  const grid=el('div',undefined,'photo-gallery-grid');grid.style.gridTemplateColumns='repeat('+cols+', minmax(0, 1fr))';grid.style.top=start*limits.row+'px';
   const previous=new Map([...host.querySelectorAll('.photo-review-card')].map(card=>[card.dataset.photoId,card]));
-  for(let index=start*cols+(extend?grid.childElementCount:0);index<Math.min(list.length,end*cols);index++){
+  for(let index=start*cols;index<Math.min(list.length,end*cols);index++){
    const p=list[index];
    const existing=previous.get(p.id);
    if(existing&&(previewFailures.has(p.id)||!existing.querySelector('.photo-thumbnail-error'))){
@@ -63,34 +59,29 @@ const PhotoReview=(()=>{
    const check=el('span',selected[side].has(p.id)?'✓':'','photo-review-check');shot.append(check);card.append(shot,el('b',p.code),el('small',p.colors||'색상 미연결'));card.title=p.name+' · '+p.colors;
    card.oncontextmenu=e=>{e.preventDefault();zoom(p.url,p.code+' · '+p.colors)};grid.append(card);
   }
-  if(!extend){
-   // Release detached cards so viewport previews can be collected.
-   for(const img of host.querySelectorAll('.photo-review-shot img'))img.remove();
-   canvas.append(grid);host.replaceChildren(canvas);
-  }
+  canvas.append(grid);host.replaceChildren(canvas);
  }
- function render(appendOnly=false){filter();renderPane('keep',false,appendOnly);renderPane('trash',false,appendOnly);status()}
+ function render(){filter();renderPane('keep');renderPane('trash');status()}
  function toggle(side,id){if(busy)return;const set=selected[side];set.has(id)?set.delete(id):set.add(id);const card=$(paneIds[side]).querySelector('[data-photo-id="'+id+'"]');if(card){card.classList.toggle('selected',set.has(id));card.setAttribute('aria-pressed',String(set.has(id)));card.querySelector('.photo-review-check').textContent=set.has(id)?'✓':''}status()}
  function selectAll(side){if(busy)return;const all=filters[side].every(p=>selected[side].has(p.id));for(const p of filters[side])all?selected[side].delete(p.id):selected[side].add(p.id);renderPane(side);status()}
  function move(side){if(busy||!selected[side].size)return;for(const id of selected[side])side==='keep'?excluded.add(id):excluded.delete(id);selected[side].clear();saveMessage='';dirty=true;render()}
- const prepared=new Map(),waiting=new Set(),shown=[];
- let groupCount=0,finished=0,paint=0,retrying=false;
+ const inFlight=new Map(),waiting=new Set(),shown=[];
+ let groupCount=0;
  function closeGallery(){
-  request++;cancelAnimationFrame(paint);paint=0;
+  request++;
   recovery?.close();
   for(const host of Object.values(paneIds))$(host).replaceChildren();
   for(const cancel of waiting)cancel();
-  prepared.clear();shown.length=0;previewFailures.clear();
-  groupCount=finished=0;retrying=false;detailError='';
+  inFlight.clear();shown.length=0;previewFailures.clear();
+  groupCount=0;detailError='';
  }
  function progress(){
   hide('photoPreviewLoading',!previewFailures.size&&!detailError);
   const first=previewFailures.values().next().value;
   $('photoPreviewLabel').textContent=detailError||(first?'미리보기 '+previewFailures.size+'장 표시 실패 · '+first.slice(0,160)+' · 사진은 수집 목록에 그대로 남아 있습니다.':'');
-  $('photoPreviewRetry').disabled=retrying;
   $('photoPreviewRetry').textContent=detailError?'상세 사진 다시 확인':'실패한 미리보기 다시 보기';
   if(!data)return;
-  const count=finished<groupCount?finished+' / '+groupCount+'개 품번 준비 완료 · 준비되는 대로 맨 아래에 추가됩니다':groupCount+'개 품번';
+  const count=groupCount+'개 품번';
   $('photoReviewName').textContent=(S.job?.name||'')+' · '+count+' · '+data.photos.length+'장'+(data.details_pending&&!detailError?' · 상세 사진 확인 중 (완료 후 저장 가능)':'')+(data.excluded_tasks?' · 실패·미완료 '+data.excluded_tasks+'건 제외':'');
  }
  // A slow image host must leave local HTTP connections free for saving and navigation.
@@ -159,7 +150,7 @@ const PhotoReview=(()=>{
  }
  function previewSource(url){
   // Only resize known Wivis CDN URLs. Keep the collected URL for zoom, recovery and export.
-  if(data.progressive&&/^https?:\/\/image\.wivismall\.com\/speedy_image-wivismall\/[^?#]+(?:\?width=\d+)?$/i.test(url)){
+  if(/^https?:\/\/image\.wivismall\.com\/speedy_image-wivismall\/[^?#]+(?:\?width=\d+)?$/i.test(url)){
    return url.split('?')[0]+'?width=320';
   }
   return url;
@@ -179,12 +170,15 @@ const PhotoReview=(()=>{
   if(src&&seq===request)return readImage(src,p);
  }
  async function showPreview(shot,p){
-  const img=prepared.get(p.id);
-  if(img){shot.append(img);return}
-  if(data.progressive&&!previewFailures.has(p.id)){
+  if(!previewFailures.has(p.id)){
    const seq=request;
+   // Moving a card or filtering during a download should not start another request.
+   if(!inFlight.has(p.id)){
+    const task=loadImage(p,seq).finally(()=>{if(seq===request)inFlight.delete(p.id)});
+    inFlight.set(p.id,task);
+   }
    try{
-    const preview=await loadImage(p,seq);
+    const preview=await inFlight.get(p.id);
     if(preview&&seq===request&&shot.isConnected)shot.prepend(preview);
     return;
    }catch(error){
@@ -205,44 +199,12 @@ const PhotoReview=(()=>{
   }
   return [...groups.values()];
  }
- // Only append a complete product. Loading order never changes the collected data
- // or the order of the photos within that product.
- async function prepareGroups(groups,seq){
-  const workers=Math.min(4,groups.length);
-  let cursor=0;
-  async function productWorker(){
-   while(seq===request&&cursor<groups.length){
-    const group=groups[cursor++],failures=new Map();
-    let next=0;
-    async function imageWorker(){
-     while(seq===request&&next<group.length){
-      const p=group[next++];
-      if(prepared.has(p.id))continue;
-      try{
-       const img=await loadImage(p,seq);
-       if(img&&seq===request)prepared.set(p.id,img);
-      }catch(error){failures.set(p.id,error.message||'미리보기 조회 실패')}
-     }
-    }
-    await Promise.all(Array.from({length:Math.min(group.length,Math.floor(8/workers))},imageWorker));
-    if(seq!==request)return;
-    for(const [id,reason] of failures)previewFailures.set(id,reason);
-    shown.push(...group);finished++;
-    if(!paint)paint=requestAnimationFrame(()=>{
-     paint=0;
-     if(seq!==request)return;
-     progress();render(true);
-    });
-   }
-  }
-  await Promise.all(Array.from({length:workers},productWorker));
- }
  function showCollected(){
   // Keep each product together, but only request images in the virtual grid.
   const groups=byCode(data.photos);
   shown.length=0;
   for(const group of groups)shown.push(...group);
-  groupCount=finished=groups.length;
+  groupCount=groups.length;
   progress();render();
  }
  async function finishDetails(seq){
@@ -251,14 +213,20 @@ const PhotoReview=(()=>{
    const result=await api('/api/jobs/'+reviewJobId+'/photo-review',undefined,recovery.signal);
    if(seq!==request||S.page!=='photos')return;
    if(result.revision!==data.revision)throw Error('다른 창에서 저장되었습니다. 사진 제외 화면을 다시 열어주세요.');
-   // Reconcile by stable photo ID. Never reset a choice made during the background check.
-   const changes=data.photos.filter(p=>!!p.excluded!==excluded.has(p.id));
-   const valid=new Set(result.photos.map(p=>p.id));
-   for(const set of [selected.keep,selected.trash,previewFailures]){
-    for(const id of set.keys())if(!valid.has(id))set.delete(id);
+   // Match the source photo even if validation produced a different export URL.
+   const finalIds=new Map(result.photos.map(p=>[p.source_id||p.id,p.id]));
+   const changes=new Map(),next={keep:new Set(),trash:new Set()};
+   for(const p of data.photos){
+    const id=finalIds.get(p.source_id||p.id);
+    if(!id)continue;
+    if(!!p.excluded!==excluded.has(p.id))changes.set(id,excluded.has(p.id));
+    for(const side of ['keep','trash'])if(selected[side].has(p.id))next[side].add(id);
    }
-   setGallery({...result,progressive:true});
-   for(const p of changes)if(valid.has(p.id))p.excluded?excluded.delete(p.id):excluded.add(p.id);
+   const valid=new Set(result.photos.map(p=>p.id));
+   for(const id of previewFailures.keys())if(!valid.has(id))previewFailures.delete(id);
+   selected=next;
+   setGallery(result);
+   for(const [id,removed] of changes)removed?excluded.add(id):excluded.delete(id);
    showCollected();
   }catch(error){
    if(seq!==request||S.page!=='photos')return;
@@ -266,21 +234,9 @@ const PhotoReview=(()=>{
   }
  }
  async function retryFailed(){
-  if(retrying)return;
-  if(data?.progressive){
-   previewFailures.clear();progress();render();
-   if(detailError)await finishDetails(request);
-   return;
-  }
-  if(!previewFailures.size)return;
-  const seq=request;
-  const groups=byCode(shown).filter(group=>group.some(p=>previewFailures.has(p.id)));
-  const pending=new Set(groups.flat());
-  const keep=shown.filter(p=>!pending.has(p));
-  shown.length=0;shown.push(...keep);finished-=groups.length;
-  retrying=true;previewFailures.clear();progress();render();
-  try{await prepareGroups(groups,seq)}
-  finally{if(seq===request){retrying=false;progress()}}
+  if(!data)return;
+  previewFailures.clear();progress();render();
+  if(detailError)await finishDetails(request);
  }
  function setGallery(result){
   data=result;
@@ -301,14 +257,8 @@ const PhotoReview=(()=>{
    if(seq!==request||S.page!=='photos')return;
    setGallery(result);
    for(const id of Object.values(paneIds))$(id).scrollTop=0;
-   if(data.progressive){
-    showCollected();
-    if(data.details_pending)void finishDetails(seq);
-    return;
-   }
-   const groups=byCode(data.photos);groupCount=groups.length;
-   progress();render();
-   void prepareGroups(groups,seq);
+   showCollected();
+   if(data.details_pending)void finishDetails(seq);
   }catch(e){
    if(seq!==request||S.page!=='photos')return;
    for(const id of Object.values(paneIds)){empty($(id),'사진을 불러오지 못했습니다',e.message);$(id).append(button('다시 불러오기',load))}

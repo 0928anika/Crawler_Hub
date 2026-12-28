@@ -41,12 +41,15 @@ class UniversalPhotoReviewTests(unittest.TestCase):
    self.assertEqual([p['id'] for p in cached['photos'] if p['excluded']],removed)
    self.assertEqual(check.call_count,1)
    self.assertEqual(job.items,before)
- def test_zishen_preview_without_detail_and_other_brand_behavior(self):
+ def test_any_automatic_preview_returns_without_waiting_for_detail_network(self):
   with tempfile.TemporaryDirectory() as folder,patch.object(adapter,'prepare_detail_photos') as prepare:
    job=self.make_job(folder)
-   self.assertFalse(photos.gallery(job,preview=True)['progressive'])
+   preview=photos.gallery(job,preview=True)
+   self.assertTrue(preview['progressive'] and preview['details_pending'])
+   self.assertEqual(len(preview['photos']),3)
+   prepare.assert_not_called()
+   photos.gallery(job)
    prepare.assert_called_once()
-   job.brand['id']='zishen_official'
    job.selected.remove('detail_page')
    preview=photos.gallery(job,preview=True)
    self.assertTrue(preview['progressive'])

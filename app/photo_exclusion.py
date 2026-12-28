@@ -99,13 +99,19 @@ def base_view(job,state=None):
 
 def gallery(job,*,preview=False):
     if not enabled(job):raise ValueError('사진 제외를 지원하지 않는 작업입니다.')
-    progressive=preview and job.brand.get('id')=='zishen_official'
     pending=False
     if automatic_photo_review.enabled(job) and ('detail_page' in job.selected or job.brand.get('id')=='fila_official'):
         items=mapping.successful_items(job)
-        if progressive:pending=automatic_photo_review.details_pending(job,items)
+        if preview:pending=automatic_photo_review.details_pending(job,items)
         else:automatic_photo_review.prepare_detail_photos(job,items)
     state=mapping.read_state(job);view=base_view(job,state)
+    # FILA replaces collection URLs with verified square versions. Preserve
+    # the source identity for choices made before that check completed.
+    sources={}
+    if job.brand.get('id')=='fila_official':
+        for original,entry in automatic_photo_review.detail_cache(job)['images'].items():
+            if isinstance(entry,dict) and entry.get('status')=='eligible' and entry.get('url'):
+                sources[entry['url']]=original
     draft=state.get('photo_review_draft')
     explicit=set(draft.get('excluded_ids',[]) if isinstance(draft,dict) else state.get('photo_excluded',[]));photos=[];previews={}
     for group in view['groups']:
@@ -120,7 +126,10 @@ def gallery(job,*,preview=False):
             excluded=pid in explicit or unselected
             thumbnail=previews.setdefault(image['url'],preview_url(job,pid))
             photos.append(dict(id=pid,url=image['url'],thumbnail_url=thumbnail,code=group['code'],name=group['name'],colors=' · '.join(colors[c]['label'] for c in ids),excluded=excluded,mapped=bool(ids)))
-    return dict(progressive=progressive,details_pending=pending,revision=state.get('revision',0),photos=photos,products=len(view['groups']),finalized=bool(state.get('photo_review_confirmed') and not isinstance(draft,dict)),draft=isinstance(draft,dict),excluded_tasks=len(view['excluded_tasks']))
+            source=sources.get(image['url'])
+            if source and source!=image['url']:
+                photos[-1]['source_id']=group['id']+':'+automatic_photo_review.key(source)
+    return dict(progressive=preview,details_pending=pending,revision=state.get('revision',0),photos=photos,products=len(view['groups']),finalized=bool(state.get('photo_review_confirmed') and not isinstance(draft,dict)),draft=isinstance(draft,dict),excluded_tasks=len(view['excluded_tasks']))
 
 
 @contextmanager

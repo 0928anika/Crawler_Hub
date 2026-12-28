@@ -49,6 +49,23 @@ class FilaPhotoReviewTests(unittest.TestCase):
         (path/'progress.json').write_text(json.dumps(progress,ensure_ascii=False),'utf-8');(path/'control.txt').write_text('run','utf-8')
         return Job.load(path)
 
+    def test_preview_can_reconcile_fila_originals_with_the_verified_square_urls(self):
+        with tempfile.TemporaryDirectory() as folder:
+            job=self.old_job(folder)
+            preview=photos.gallery(job,preview=True)
+            self.check.assert_not_called()
+            self.assertTrue(preview['details_pending'])
+            self.assertEqual(len(preview['photos']),18)
+            complete=photos.gallery(job)
+            targets={p.get('source_id',p['id']):p['id'] for p in complete['photos']}
+            self.assertTrue(all(p['id'] in targets for p in preview['photos']))
+            removed=targets[preview['photos'][0]['id']]
+            self.assertNotEqual(removed,preview['photos'][0]['id'])
+            photos.save(job,dict(expected_revision=0,excluded_ids=[removed]))
+            cached=photos.gallery(job,preview=True)
+            self.assertFalse(cached['details_pending'])
+            self.assertEqual([p['id'] for p in cached['photos'] if p['excluded']],[removed])
+
     def test_old_automatic_gallery_contains_all_detail_photos_and_caches_checks(self):
         with tempfile.TemporaryDirectory() as folder:
             job=self.old_job(folder);original=copy.deepcopy(job.items);brand=copy.deepcopy(job.brand)
