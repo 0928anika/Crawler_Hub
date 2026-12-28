@@ -1,0 +1,181 @@
+{
+  "id": "johanex_official",
+  "name": "요하넥스",
+  "category": "여성 의류",
+  "crawl_source": "공식 홈페이지",
+  "execution_level": 1,
+  "mapping_mode": "manual",
+  "image_mode": "url",
+  "image_color_mapping": "hybrid",
+  "hybrid_mapping": true,
+  "official_color_codes": true,
+  "photo_exclusion": true,
+  "additional_image_count": 5,
+  "output_headers": [
+    "품번",
+    "상품명",
+    "색상",
+    "상품 링크",
+    "색상명",
+    "색상코드",
+    "사이즈",
+    "판매가",
+    "정상가",
+    "카테고리",
+    "대표이미지",
+    "추가이미지",
+    "상세페이지 HTML"
+  ],
+  "notes": "색상명과 공식 옵션의 영문·숫자 색상코드를 분리합니다. BK, 039처럼 앞자리 0까지 원문 그대로 유지합니다.",
+  "extensions": [],
+  "capabilities": {
+    "price": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "상품 페이지의 공개 판매가를 사용하며 별도 쿠폰 적용가는 제외합니다."
+    },
+    "regular_price": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식몰의 소비자가 표시 또는 product_custom이 있을 때만 수집합니다."
+    },
+    "category": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식몰의 상품 분류 경로 또는 명시된 분류 키워드를 사용합니다."
+    },
+    "size": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "품절 포함 색상별 공식 옵션에 표시된 55, 94(55) 등의 값을 그대로 유지합니다."
+    },
+    "main_image": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "단일 색상은 공식 대표 사진을 우선하며 여러 색상이 공유하는 갤러리는 수동 매핑으로 제공합니다."
+    },
+    "additional_images": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 갤러리의 중복을 제거하고 대표 사진부터 순서대로 제공합니다. 결과의 추가 사진은 5장입니다."
+    },
+    "detail_page": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "상품 상세 본문 이미지와 포함된 사이즈표·고시를 순서대로 수집하고 공통 상하단 배너를 제외합니다."
+    }
+  },
+  "guide": {
+    "example": "J6D1R22",
+    "examples": [
+      "J6D1R22",
+      "J6D1R-22",
+      "Z4C9S100",
+      "I5D1J-100",
+      "https://johanex.co.kr/product/detail.html?product_no=1062"
+    ],
+    "pattern": "(?i)\\S(?:.*\\S)?",
+    "format": "요하넥스 품번 또는 공식몰 검색·상품 링크",
+    "notes": "대소문자, 띄어쓰기, 하이픈 표기가 달라도 검색합니다. 품번의 문자와 숫자가 모두 일치해야 수집합니다.",
+    "method": "공식몰에서 표기를 바꿔 검색한 뒤 상품 상세에 표시된 품번 또는 본문 이미지 경로의 품번을 대조합니다.",
+    "required_columns": [
+      "품번"
+    ],
+    "invalid_examples": [
+      " "
+    ],
+    "validation_note": "입력 형식에 따른 품번 길이 제한이 없습니다."
+  },
+  "script": "johanex_official.py",
+  "interface": "portal_v1",
+  "fields": {
+    "product_code": {
+      "label": "품번",
+      "supported": true,
+      "status": "conditional",
+      "reason": "출력 컬럼 지원 · 상품별 누락 가능"
+    },
+    "product_name": {
+      "label": "상품명",
+      "supported": true,
+      "status": "conditional",
+      "reason": "출력 컬럼 지원 · 상품별 누락 가능"
+    },
+    "color": {
+      "label": "색상",
+      "supported": true,
+      "status": "conditional",
+      "reason": "출력 컬럼 지원 · 상품별 누락 가능"
+    },
+    "product_url": {
+      "label": "상품 링크",
+      "supported": true,
+      "status": "conditional",
+      "reason": "출력 컬럼 지원 · 상품별 누락 가능"
+    },
+    "size": {
+      "label": "사이즈",
+      "supported": true,
+      "status": "conditional",
+      "reason": "품절 포함 색상별 공식 옵션에 표시된 55, 94(55) 등의 값을 그대로 유지합니다."
+    },
+    "barcode": {
+      "label": "바코드",
+      "supported": false,
+      "status": "unsupported",
+      "reason": "독립 결과 컬럼 없음"
+    },
+    "price": {
+      "label": "판매가",
+      "supported": true,
+      "status": "conditional",
+      "reason": "상품 페이지의 공개 판매가를 사용하며 별도 쿠폰 적용가는 제외합니다."
+    },
+    "regular_price": {
+      "label": "정상가",
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식몰의 소비자가 표시 또는 product_custom이 있을 때만 수집합니다."
+    },
+    "category": {
+      "label": "카테고리",
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식몰의 상품 분류 경로 또는 명시된 분류 키워드를 사용합니다."
+    },
+    "main_image": {
+      "label": "대표이미지",
+      "supported": true,
+      "status": "conditional",
+      "reason": "단일 색상은 공식 대표 사진을 우선하며 여러 색상이 공유하는 갤러리는 수동 매핑으로 제공합니다."
+    },
+    "additional_images": {
+      "label": "추가이미지",
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 갤러리의 중복을 제거하고 대표 사진부터 순서대로 제공합니다. 결과의 추가 사진은 5장입니다."
+    },
+    "detail_page": {
+      "label": "상세페이지",
+      "supported": true,
+      "status": "conditional",
+      "reason": "상품 상세 본문 이미지와 포함된 사이즈표·고시를 순서대로 수집하고 공통 상하단 배너를 제외합니다."
+    }
+  },
+  "column_fields": {
+    "품번": "product_code",
+    "상품명": "product_name",
+    "색상": "color",
+    "상품 링크": "product_url",
+    "색상명": "color",
+    "색상코드": "color",
+    "사이즈": "size",
+    "판매가": "price",
+    "정상가": "regular_price",
+    "카테고리": "category",
+    "대표이미지": "main_image",
+    "추가이미지": "additional_images",
+    "상세페이지 HTML": "detail_page"
+  },
+  "code_hash": "aa1e520d446ba309bfb129b84780c4516eb081a182a28aa3dc08a83309c51595"
+}
