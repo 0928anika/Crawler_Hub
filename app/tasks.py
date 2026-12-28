@@ -10,7 +10,7 @@ import threading
 import tempfile
 import time
 import uuid
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 from openpyxl import Workbook, load_workbook
 from registry import ROOT,brand_root,brand_label,get_brand
@@ -553,7 +553,7 @@ class Job:
         self.state=data.get('state','completed');self.done=data.get('done',0);self.failed=data.get('failed',0)
         self.current=data.get('current','');self.stage=data.get('stage','이전 결과')
         self.started=data.get('started',path.stat().st_mtime);self.ended=data.get('ended') or path.stat().st_mtime
-        self.created_at=data.get('created_at',datetime.fromtimestamp(self.started).astimezone().isoformat())
+        self.created_at=data.get('created_at') or datetime.fromtimestamp(self.started,timezone.utc).astimezone().isoformat()
         self.saved_at=data.get('saved_at');self.save_error=data.get('save_error','');self.crawler_hash=data.get('crawler_hash','')
         self.sheets={};self.items=[];self.row_events=[];self.revision=0;self.logs=[];self.process=None;self.item_error=False;self.current_task=None;self.item_failures=[];self.task_warnings=[]
         self.stop=threading.Event();self.data_lock=threading.RLock();self.save_lock=threading.RLock();self.last_export=0;self.last_saved_rows=0
