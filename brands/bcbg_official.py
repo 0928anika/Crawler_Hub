@@ -20,11 +20,8 @@ from regular_price import amount, collect_regular_price
 SITE = 'https://bcbg.co.kr'
 HOSTS = {'bcbg.co.kr', 'www.bcbg.co.kr'}
 IMAGE_HOSTS = HOSTS | {'bcbg2019.cafe24.com', 'bcbg2019.openhost.cafe24.com'}
-STYLE = r'B[A-Z0-9]{7}'
-CODE = re.compile(r'(' + STYLE + r')(?:[_-]?([0-9]{2}))?', re.I)
-FULL = re.compile(r'(?<![A-Z0-9])(' + STYLE + r')([0-9]{2})\s*$', re.I)
 LINK = r'https?://(?:www\.)?bcbg\.co\.kr/product/(?:[^/?#\s]+/[0-9]+(?:[/?#]\S*)?|detail\.html\?\S+)'
-BRAND = re.compile(r'(?:BCBG|비씨비지)(?:\s*(?:OUTLET|아울렛))?', re.I)
+CATEGORY_BRAND = re.compile(r'(?:BCBG|비씨비지|ALL\s*&\s*SUNDRY|올앤선드리)(?:\s*(?:OUTLET|아울렛))?', re.I)
 
 
 class ProductError(ValueError):
@@ -73,9 +70,19 @@ def page(ctx, url):
         time.sleep(.3 * (attempt + 1))
 
 
-def search(ctx, base, color):
-    # Only visit exact matches from the search list, not recommended products.
-    keyword = base + (color or '')
+def title_model(title):
+    # A color belongs to the model in the official title, not to the raw
+    # input. In particular, an unsuffixed style can itself end in digits.
+    stem, _, full = title.rstrip('★').strip().rpartition(' ')
+    full = full.upper()
+    if len(full) > 2 and re.fullmatch('[0-9]{2}', full[-2:]):
+        return stem, full[:-2], full[-2:]
+    return stem, full, ''
+
+
+def search(ctx, keyword):
+    # Search before deciding whether this is a style or a full model.
+    # A partial string match in another style is not sufficient.
     pending, visited, hits = [1], set(), {}
     while pending:
         number = pending.pop(0)
@@ -94,20 +101,20 @@ def search(ctx, base, color):
             raise ProductError('비씨비지 검색 목록을 확인할 수 없습니다. · ' + keyword)
         for card in cards:
             link = card.select_one('.name a[href]')
-            match = FULL.search(text(link))
-            if not match or match[1].upper() != base or (color and match[2] != color):
+            if not link:
+                continue
+            _, base, color = title_model(text(link))
+            if keyword not in (base, base + color):
                 continue
             product_id = product_number(urljoin(SITE, link['href']))
             if product_id and card['id'] == 'anchorBoxId_' + product_id:
-                hits[product_id] = base + match[2]
+                hits[product_id] = base + color
         for link in doc.select('.xans-search-paging a[href]'):
             query = parse_qs(urlsplit(link['href']).query)
             other = query.get('page', [''])[0]
             if query.get('keyword', [''])[0].upper() == keyword and re.fullmatch('[1-9][0-9]*', other):
                 if int(other) not in visited and int(other) not in pending:
                     pending.append(int(other))
-    if not hits:
-        raise ProductError('비씨비지 검색 결과에 일치하는 품번 또는 색상이 없습니다. · ' + keyword)
     return hits
 
 
@@ -118,10 +125,19 @@ def resolve(ctx):
         number = product_number(value)
         if number:
             return {number: None}
-    match = CODE.fullmatch(value.upper())
-    if not match:
-        raise ProductError('기본 품번 8자리, 색상 포함 품번 10자리 또는 비씨비지 공식 상품 링크를 입력하세요.')
-    return search(ctx, *match.groups())
+    if not value:
+        raise ProductError('품번이 비어 있습니다.')
+    if '://' in value or value.startswith('//'):
+        raise ProductError('비씨비지 공식 상품 링크를 확인하세요.')
+    raw = value.upper()
+    # Accept the existing color shortcuts without imposing a style pattern.
+    keyword = re.sub(r'(?<=\S)[_-](?=[0-9]{2}$)', '', raw)
+    hits = search(ctx, keyword)
+    if not hits and keyword != raw:
+        hits = search(ctx, raw)
+    if not hits:
+        raise ProductError('비씨비지 공식몰 검색 결과에 일치하는 품번 또는 색상이 없습니다. · ' + raw)
+    return hits
 
 
 def field(doc, label):
@@ -133,20 +149,16 @@ def identity(doc, number, expected):
     if not meta or meta.get('content') != number:
         raise ProductError('상세 상품번호를 확인할 수 없습니다. · ' + number)
     brand = field(doc, '브랜드')
-    if not BRAND.fullmatch(brand):
-        raise ProductError('비씨비지 브랜드 확인 실패 · ' + (brand or number))
     title = field(doc, '상품명') or text(doc.select_one('.headingArea h1'))
-    match = FULL.search(title)
+    stem, base, color_code = title_model(title)
     codes = [field(doc, key).upper().rstrip('★').strip() for key in ('모델번호', '자체상품코드')]
-    if not match or not any(codes):
+    if not base or not any(codes):
         raise ProductError('공식 상품명과 모델번호 확인 실패 · ' + title)
-    base, color_code = match[1].upper(), match[2]
     full = base + color_code
     if (expected and full != expected) or any(value and value != full for value in codes):
         raise ProductError(f'검색 품번과 상품명 또는 공식 모델번호 불일치 · {expected or number} / {full}')
     # The manufacturer is sometimes literally "COLOR". The official title
     # identifies the color, including compound names such as LIGHT M GRAY.
-    stem = title[:match.start()].strip()
     parts = re.split(r'\s+[-–]\s+', stem)
     if len(parts) < 2 or not parts[-1].strip():
         raise ProductError('공식 상품명에서 색상명 확인 실패 · ' + title)
@@ -189,9 +201,10 @@ def sizes(doc, number, rows):
 
 
 def category(doc):
+    brand = field(doc, '브랜드').upper()
     names = [text(node) for node in doc.select('.xans-product-headcategory ol li a')]
-    return ' > '.join(name for name in dict.fromkeys(names) if name and not BRAND.fullmatch(name)
-                      and not re.search(r'쿠폰|COUPON|%|^(?:홈|전체|전체보기|신상품|BEST|NEW|OUTLET|OUT OF STOCK|품절|기획전)$', name, re.I))
+    return ' > '.join(name for name in dict.fromkeys(names) if name and name.upper() != brand and not CATEGORY_BRAND.fullmatch(name)
+                      and not re.search(r'쿠폰|COUPON|%|^(?:미드시즌 스타일링|홈|전체|전체보기|신상품|BEST|NEW|OUTLET|OUT OF STOCK|품절|기획전)$', name, re.I))
 
 
 def optional_fields(ctx, doc, number, row):

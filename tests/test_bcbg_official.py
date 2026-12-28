@@ -17,6 +17,7 @@ import bcbg_official as b
 from crawler_sdk import CrawlContext
 from registry import get_brand
 from schema import output_headers
+from storage import validate_input
 
 
 BASE = 'B6D9Y920'
@@ -41,8 +42,8 @@ def search_page(entries, more=''):
     return doc(f'<div class="xans-search-result"><ul class="prdList">{items}</ul></div>{more}')
 
 
-def product(number='22348', code='51', color='LIGHT BLUE', brand='BCBG', custom=None):
-    model = BASE + code
+def product(number='22348', code='51', color='LIGHT BLUE', brand='BCBG', custom=None, base=BASE):
+    model = base + code
     rows = {'상품명': f'[26WT] 와이드 밴딩 데님 - {color} {model}', '브랜드': brand,
             '제조사': 'COLOR', '모델번호': model, '자체상품코드': custom or model}
     fields = ''.join(f'<li rel="{key}"><span class="title">{key}</span><span>{value}</span></li>'
@@ -84,15 +85,60 @@ def photo(url, **kwargs):
 class BcbgTests(unittest.TestCase):
     def test_code_and_link_inputs(self):
         for raw in ('b6d9y92051', BASE+'_51', BASE+'-51'):
-            with patch.object(b, 'search', return_value={}) as lookup:
+            with patch.object(b, 'search', return_value={'22348': BASE+'51'}) as lookup:
                 context = ctx(raw)
-                b.resolve(context)
-                lookup.assert_called_once_with(context, BASE, '51')
+                self.assertEqual(b.resolve(context), {'22348': BASE+'51'})
+                lookup.assert_called_once_with(context, BASE+'51')
         for link in (URL, b.product_url('22348'), URL.replace('와이드', '%EC%99%80%EC%9D%B4%EB%93%9C')):
             self.assertEqual(b.resolve(ctx(link)), {'22348': None})
-        for bad in (BASE+'_5', 'A6WCH851', 'B6D9Y92', 'https://other.example/product/blue/22348/'):
+        for bad in ('', 'https://other.example/product/blue/22348/', b.SITE+'/product/detail.html?product_no=abc'):
             with self.assertRaises(b.ProductError):
                 b.resolve(ctx(bad))
+
+    def test_no_prefix_or_length_gate_before_store_search(self):
+        brand = get_brand('bcbg_official')
+        codes = ['A5M5K343', 'X7TT', 'B6D9Y92', 'Z-0123456789', 'C_5']
+        report, _, _ = validate_input({'codes': '\n'.join(codes)}, brand)
+        self.assertTrue(report['valid'])
+        self.assertEqual(report['warnings'], [])
+        for code in codes:
+            with self.subTest(code=code), patch.object(b, 'page', return_value=doc('<div class="noData"></div>')) as fetch:
+                with self.assertRaisesRegex(b.ProductError, '일치하는 품번'):
+                    b.resolve(ctx(code))
+                fetch.assert_called_once()
+                self.assertIn('keyword='+code, fetch.call_args.args[1])
+
+    def test_all_sundry_style_and_exact_color(self):
+        cards = search_page([('17159', 'A5M5K34310'), ('17158', 'A5M5K34349'),
+                             ('99', 'A5M5K343010'), ('100', 'B5M5K34310')])
+        white = product('17159', '10', 'WHITE', 'ALL&SUNDRY', base='A5M5K343')
+        turquoise = product('17158', '49', 'TURQUOISE', 'ALL&SUNDRY', base='A5M5K343')
+        context = ctx('a5m5k343', ['detail_page'])
+        with patch.object(b, 'page', side_effect=[cards, white, turquoise]) as fetch, \
+                patch.object(b, 'check_public_image', side_effect=photo):
+            b.crawl(context)
+        context.fail_item.assert_not_called()
+        self.assertEqual(fetch.call_count, 3)
+        rows = [call.args[0] for call in context.emit_result.call_args_list]
+        self.assertEqual([(r['product_code'], r['color_code'], r['color_name']) for r in rows],
+                         [('A5M5K343','10','WHITE'), ('A5M5K343','49','TURQUOISE')])
+        for row in rows:
+            self.assertIn('A5M5K343'+row['color_code']+'.jpg', row['detail_page'])
+        with patch.object(b, 'page', return_value=cards):
+            for code in ('A5M5K34349', 'a5m5k343_49', 'A5M5K343-49'):
+                self.assertEqual(b.resolve(ctx(code)), {'17158': 'A5M5K34349'})
+        with patch.object(b, 'page', return_value=white):
+            c = ctx(b.product_url('17159'))
+            b.crawl(c)
+            self.assertEqual(c.emit_result.call_args.args[0]['color_code'], '10')
+
+    def test_different_length_model_is_collected_if_it_matches(self):
+        with patch.object(b, 'page', side_effect=[search_page([('42','X7TT09')]),
+                                                 product('42', '09', 'BLACK', 'OTHER', base='X7TT')]):
+            context = ctx('X7TT')
+            b.crawl(context)
+            row = context.emit_result.call_args.args[0]
+            self.assertEqual((row['product_code'], row['color_code']), ('X7TT','09'))
 
     def test_exact_base_only_pagination_and_deduplication(self):
         more = '<div class="xans-search-paging"><a href="?keyword=B6D9Y920&page=2">2</a></div>'
@@ -112,8 +158,8 @@ class BcbgTests(unittest.TestCase):
             c.fail_item.assert_called_once()
             c.emit_result.assert_not_called()
 
-    def test_detail_identity_rejects_other_brands_models_and_redirects(self):
-        for result, number in [(product(brand='ALL&SUNDRY'), '22348'), (product(), '22347'),
+    def test_detail_identity_rejects_other_models_and_redirects(self):
+        for result, number in [(product(base='A5M5K343', brand='ALL&SUNDRY'), '22348'), (product(), '22347'),
                                (product(custom=BASE+'54'), '22348'), (product(code='54'), '22348')]:
             with self.assertRaises(b.ProductError):
                 b.identity(result, number, BASE+'51')
