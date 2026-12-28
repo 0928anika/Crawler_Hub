@@ -16,7 +16,7 @@ from bs4 import BeautifulSoup
 from PIL import Image,UnidentifiedImageError
 from crawler_rules import validate_gallery_image,gallery_slots
 
-REVISION='2026-11-19-happyland-official-image-source-v2'
+REVISION='2026-12-28-happyland-all-brands'
 SITE='https://www.happylandmall.com'
 HOSTS=('happylandmall.com','www.happylandmall.com')
 DETAIL_CDN='pub-020c219c6a054e3ab4d8a4c1f8bd4a5c.r2.dev'
@@ -24,7 +24,6 @@ MAX_BYTES=30000000
 REQUEST_SECONDS=45
 SOCKET_SECONDS=15
 REQUEST_ATTEMPTS=3
-BRANDS={'004':'압소바','002':'해피랜드'}
 class CrawlError(RuntimeError):
     """Official collection could not be completed."""
 class MissingResource(CrawlError):
@@ -163,13 +162,11 @@ def regular_price(ctx,doc):
 
 def identity(doc,code):
     model=field(doc,'모델명').upper()
-    brand=doc.select_one('#frmView input[name="brandCd"]')
-    title=text(doc.select_one('.item_detail_tit h3'))
     if model!=code:raise CrawlError('공식 모델명 불일치: 요청 '+code+' / 실제 '+model)
-    brand_name=BRANDS.get(brand.get('value')) if brand else None
-    if not brand_name or '['+brand_name+']' not in title:raise CrawlError('공식 해피랜드/압소바 브랜드 ID와 상품명 불일치')
-    name=re.sub(r'^\s*\['+re.escape(brand_name)+r'\]\s*','',title)
-    name=re.sub(r'\s*'+re.escape(model)+r'\s*$','',name).strip()
+    title=text(doc.select_one('.item_detail_tit h3'))
+    # 해피랜드몰 전 브랜드 공통으로 모델명만 대조하고 [브랜드] 표시는 상품명 정리에만 사용한다.
+    name=re.sub(r'^\s*\[[^\[\]]+\]\s*','',title)
+    name=re.sub(r'\s*'+re.escape(model)+r'\s*$','',name,flags=re.I).strip()
     if not name:raise CrawlError('정리 후 공식 상품명 없음')
     return dict(product_name=name,**{'원본 상품명':title})
 
@@ -210,7 +207,7 @@ def search(ctx,code):
     return list(products.values())
 
 def source_url(value,base=SITE):
-    # 호출자는 품번·브랜드가 확인된 공식 상품의 갤러리/상세 영역에서만 주소를 전달한다.
+    # 호출자는 품번이 일치하는 공식 상품의 갤러리/상세 영역에서만 주소를 전달한다.
     # CDN·저장 폴더는 수시로 바뀌므로 호스트/경로 목록으로 상품 이미지를 차단하지 않는다.
     url=urljoin(base,html.unescape(str(value or '').strip()));p=urlsplit(url)
     if p.scheme not in ('http','https') or not p.hostname or p.username or p.password:raise CrawlError('이미지 HTTP/HTTPS 주소 형식 오류: '+url)
@@ -253,7 +250,7 @@ def gallery(ctx,doc,link,cache,mapped):
     for url in gallery_urls(doc,link):
         info=image(ctx,url,cache)
         if mapped:
-            valid=validate_gallery_image(info['raw'],role='product_shot',mapping_verified=True,single_shot_verified=True,mapping_evidence='공식 모델명/브랜드 검증 주상품 갤러리 및 단일색상 옵션',content_evidence='공식 확대보기 magnifyKeyID 또는 mainImage 개별 상품컷, 본문/배너/추천 제외')
+            valid=validate_gallery_image(info['raw'],role='product_shot',mapping_verified=True,single_shot_verified=True,mapping_evidence='공식 모델명 일치 확인 주상품 갤러리 및 단일색상 옵션',content_evidence='공식 확대보기 magnifyKeyID 또는 mainImage 개별 상품컷, 본문/배너/추천 제외')
         else:
             # User confirmed these official shots show every color together;
             # validate the source file without claiming a single-color photo.
@@ -293,7 +290,7 @@ def detail(ctx,doc,link,cache):
     return result
 
 def crawl(ctx):
-    ctx.log('해피랜드/압소바 크롤러 '+REVISION,'INFO')
+    ctx.log('해피랜드몰 전 브랜드 크롤러 '+REVISION,'INFO')
     code=str(ctx.product_code).strip().upper()
     if not code:raise CrawlError('품번이 비어 있습니다')
     rows=0;errors=[]
@@ -327,5 +324,5 @@ def crawl(ctx):
                 if ctx.enabled('size'):row['size']=','.join(group['sizes'])
                 ctx.emit_result(row);rows+=1
         except Exception as exc:errors.append(str(exc));ctx.fail_item(str(exc))
-    if not rows and not errors:errors.append('공식 해피랜드/압소바 일치 모델 검색 결과 없음: '+code);ctx.fail_item(errors[-1])
+    if not rows and not errors:errors.append('해피랜드몰에 품번이 정확히 일치하는 모델 없음: '+code);ctx.fail_item(errors[-1])
     if errors:raise CrawlError('수집 미완료: '+' / '.join(errors))

@@ -46,9 +46,40 @@ class AbsorbaTests(unittest.TestCase):
             self.assertTrue(any(code+'_DC.jpg' in url for url in urls))
             self.assertTrue(any('notice_size.jpg' in url for url in urls))
 
-    def test_brand_id_and_title_must_agree(self):
-        doc=source();doc.select_one('input[name="brandCd"]')['value']='002'
-        with self.assertRaises(c.CrawlError):c.identity(doc,'AB2711BU04')
+    def test_model_match_ignores_unknown_missing_or_inconsistent_brand(self):
+        for brand,title in [('002','[압소바] 상품 AB2711BU04'),('OTHER','[신규 브랜드] 상품 AB2711BU04'),(None,'상품')]:
+            with self.subTest(brand=brand):
+                doc=source()
+                node=doc.select_one('input[name="brandCd"]')
+                if brand is None:node.decompose()
+                else:node['value']=brand
+                doc.select_one('.item_detail_tit h3').string=title
+                row=c.identity(doc,'AB2711BU04')
+                self.assertEqual(row,{'product_name':'상품','원본 상품명':title})
+
+    def test_bekiz_only_exact_model_from_official_search_is_collected(self):
+        ctx=Context(['size'])
+        ctx.product_code=' bk2672se07 '
+        title='[비키즈] 하프오픈플리스상하 BK2672SE07'
+        page=f"""<div class="item_detail_tit"><h3>{title}</h3></div>
+            <div class="item_detail_list"><dl><dt>모델명</dt><dd>BK2672SE07</dd></dl></div>
+            <form id="frmView"><input name="brandCd" value="003">
+            <select name="optionSnoInput"><option value="1||0" alt="라이트옐로우:100"></option>
+            <option disabled value="2||0" alt="라이트옐로우:90"></option></select></form>"""
+        link=c.SITE+'/goods/goods_view.php?goodsNo=1000001299'
+        # Even an exact title cannot override a differing or missing model field.
+        near=page.replace('<dd>BK2672SE07</dd>','<dd>BK2672SE07A</dd>')
+        missing=page.replace('<dd>BK2672SE07</dd>','')
+        with patch.object(c,'search',return_value=[link+'1',link+'2',link]) as search, \
+             patch.object(c,'fetch',side_effect=[near,missing,page]):
+            c.crawl(ctx)
+        search.assert_called_once_with(ctx,'BK2672SE07')
+        self.assertFalse(ctx.failures)
+        self.assertEqual(len(ctx.rows),1)
+        row=ctx.rows[0]
+        self.assertEqual((row['product_code'],row['product_url']),('BK2672SE07',link))
+        self.assertEqual((row['product_name'],row['원본 상품명']),('하프오픈플리스상하',title))
+        self.assertEqual((row['color_name'],row['size']),('라이트옐로우','100,90'))
 
     def test_image_attempt_timeout_still_has_fresh_retry_budget(self):
         now=[0.0];first=MagicMock();second=MagicMock();ctx=Context()
@@ -102,8 +133,6 @@ class AbsorbaTests(unittest.TestCase):
         self.assertEqual(list(groups),['브라운']);self.assertEqual(groups['브라운']['sizes'],['75','80'])
         self.assertEqual(groups['브라운']['deltas'],{0})
         with self.assertRaises(c.CrawlError):c.identity(source(),'AB2711BU05')
-        d=source();d.select_one('input[name="brandCd"]')['value']='OTHER'
-        with self.assertRaises(c.CrawlError):c.identity(d,'AB2711BU04')
 
     def test_search_only_product_cards(self):
         with patch.object(c,'fetch',return_value=(FIX/'search.html').read_bytes()):links=c.search(Context(),'AB2711BU04')

@@ -107,3 +107,10 @@ Regression test advances a fake clock past the first90s attempt and verifies
 a fresh connection can still succeed within the overall budget.
 Live AB26D3SS04 all-field worker succeeds with오프화이트 and no failures.
 15 tests and65-brand registry/hash/syntax check passed.
+
+해피랜드몰 전 브랜드 수집 변경 (2026-12-28)
+기존 002·004 제한을 해제했다. 공식 검색 결과의 상세페이지 모델명과 입력 품번을
+대소문자 구분 없이 정확히 대조한다. brandCd가 다르거나 없어도 수집한다.
+상품명 앞의 [브랜드]는 출력용 상품명에서만 제거하며 원본 상품명은 보존한다.
+실제 수집 및 엑셀 14열 대조 결과는 비키즈 BK2672SE07 1행, 해피랜드 HL2651AN06
+2행, 압소바 AB2711BU04 1행이다. H1110306은 현재 검색 결과가 없어 예시에서 제외했다.
