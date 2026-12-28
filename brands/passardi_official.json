@@ -1,0 +1,178 @@
+{
+  "id": "passardi_official",
+  "name": "파사디",
+  "category": "남성의류/여성의류",
+  "crawl_source": "공식 홈페이지",
+  "script": "passardi_official.py",
+  "execution_level": 1,
+  "mapping_mode": "manual",
+  "image_mode": "url",
+  "output_headers": [
+    "품번",
+    "상품명",
+    "색상",
+    "상품 링크",
+    "색상명",
+    "색상코드",
+    "사이즈",
+    "판매가",
+    "정상가",
+    "카테고리",
+    "대표이미지",
+    "추가이미지",
+    "상세페이지 HTML",
+    "원본 상품명"
+  ],
+  "extensions": [],
+  "official_color_codes": false,
+  "image_color_mapping": "hybrid",
+  "capabilities": {
+    "size": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 옵션(사이즈/컬러)의 사이즈 칸, 색상별."
+    },
+    "price": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 할인적용가(표시될 때), 없으면 공식 판매가."
+    },
+    "regular_price": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 정가(set_goods_fixedPrice). 없으면 할인적용가가 따로 표시된 경우의 할인 전 판매가. 둘 다 없으면 빈칸."
+    },
+    "category": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 .location_wrap .location_tit 경로(SHOP/OUTLET 수준)."
+    },
+    "main_image": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "색상별 상품 페이지의 공식 갤러리 확대(magnify) 원본. 색상 1개 페이지는 자동 매핑."
+    },
+    "additional_images": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "같은 색상의 갤러리와 상세 상품 사진을 사용합니다. 중복과 규격 미달을 제외하고 부족분은 통과한 사진을 반복해 5칸을 채웁니다."
+    },
+    "detail_page": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 .detail_explain_box 본문 이미지(색상별 페이지 합침) + 본문 내장 사이즈표 이미지를 OCR로 읽어 만든 글자 표. 확인 실패 시 표 생략."
+    }
+  },
+  "guide": {
+    "format": "자체상품코드, 상품번호 또는 공식 상품 링크",
+    "notes": "품번으로 검색하면 같은 품번의 색상을 모두 수집합니다. 상품번호·링크는 해당 상품 페이지만 수집합니다.",
+    "method": "색상별 상품 페이지는 자동으로 연결합니다. 한 페이지에 색상이 여러 개면 해당 사진을 색상 매핑에서 직접 연결합니다.",
+    "example": "P26WSL553M",
+    "examples": [
+      "P26WSL553M",
+      "Q26FWV641X"
+    ],
+    "required_columns": [
+      "품번"
+    ],
+    "invalid_examples": [
+      "공백"
+    ],
+    "validation_note": "품번 형식 제한 없이 검색한 뒤 공식 자체상품코드와 대조합니다."
+  },
+  "notes": "파사디 공식몰에서 색상별 상품 사진과 옵션을 수집합니다. 추가이미지는 5장을 채우며, 사진이 부족하면 검증된 사진을 반복합니다. 상세 본문은 색상별 사진을 합치고 내장 사이즈표를 Windows 문자 인식으로 읽습니다. 수치가 불확실하면 표를 생략합니다.",
+  "hybrid_mapping": true,
+  "additional_image_count": 5,
+  "interface": "portal_v1",
+  "fields": {
+    "product_code": {
+      "label": "품번",
+      "supported": true,
+      "status": "conditional",
+      "reason": "출력 컬럼 지원 · 상품별 누락 가능"
+    },
+    "product_name": {
+      "label": "상품명",
+      "supported": true,
+      "status": "conditional",
+      "reason": "출력 컬럼 지원 · 상품별 누락 가능"
+    },
+    "color": {
+      "label": "색상",
+      "supported": true,
+      "status": "conditional",
+      "reason": "출력 컬럼 지원 · 상품별 누락 가능"
+    },
+    "product_url": {
+      "label": "상품 링크",
+      "supported": true,
+      "status": "conditional",
+      "reason": "출력 컬럼 지원 · 상품별 누락 가능"
+    },
+    "size": {
+      "label": "사이즈",
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 옵션(사이즈/컬러)의 사이즈 칸, 색상별."
+    },
+    "barcode": {
+      "label": "바코드",
+      "supported": false,
+      "status": "unsupported",
+      "reason": "독립 결과 컬럼 없음"
+    },
+    "price": {
+      "label": "판매가",
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 할인적용가(표시될 때), 없으면 공식 판매가."
+    },
+    "regular_price": {
+      "label": "정상가",
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 정가(set_goods_fixedPrice). 없으면 할인적용가가 따로 표시된 경우의 할인 전 판매가. 둘 다 없으면 빈칸."
+    },
+    "category": {
+      "label": "카테고리",
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 .location_wrap .location_tit 경로(SHOP/OUTLET 수준)."
+    },
+    "main_image": {
+      "label": "대표이미지",
+      "supported": true,
+      "status": "conditional",
+      "reason": "색상별 상품 페이지의 공식 갤러리 확대(magnify) 원본. 색상 1개 페이지는 자동 매핑."
+    },
+    "additional_images": {
+      "label": "추가이미지",
+      "supported": true,
+      "status": "conditional",
+      "reason": "같은 색상의 갤러리와 상세 상품 사진을 사용합니다. 중복과 규격 미달을 제외하고 부족분은 통과한 사진을 반복해 5칸을 채웁니다."
+    },
+    "detail_page": {
+      "label": "상세페이지",
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 .detail_explain_box 본문 이미지(색상별 페이지 합침) + 본문 내장 사이즈표 이미지를 OCR로 읽어 만든 글자 표. 확인 실패 시 표 생략."
+    }
+  },
+  "column_fields": {
+    "품번": "product_code",
+    "상품명": "product_name",
+    "색상": "color",
+    "상품 링크": "product_url",
+    "색상명": "color",
+    "색상코드": "color",
+    "사이즈": "size",
+    "판매가": "price",
+    "정상가": "regular_price",
+    "카테고리": "category",
+    "대표이미지": "main_image",
+    "추가이미지": "additional_images",
+    "상세페이지 HTML": "detail_page",
+    "원본 상품명": null
+  },
+  "code_hash": "b21f3e439906bc6a239b932846fcd47743da9e090b4446ea61ccdc552790fe52"
+}
