@@ -8,17 +8,20 @@ import io
 import json
 import re
 import statistics
+import time
+from contextlib import closing, nullcontext
+from http.client import HTTPException, HTTPSConnection
 from pathlib import Path
 from urllib.error import HTTPError, URLError
-from urllib.parse import parse_qs, urlencode, urljoin, urlsplit
-from urllib.request import Request, build_opener
+from urllib.parse import parse_qs, unquote, urlencode, urljoin, urlsplit
+from urllib.request import Request, build_opener, getproxies
 
 from bs4 import BeautifulSoup
 from PIL import Image, UnidentifiedImageError
 
 SITE = 'https://www.elandmall.co.kr'
 BRAND_NO = '1690000175'
-CRAWLER_REVISION = '2026-11-08-json-r2'
+CRAWLER_REVISION = '2026-12-28-studio-detail'
 POLICY = {'checked': '2026-11-08', 'source': 'https://marketplace.coupang.com/mba/listing',
           'route': 'WING 웹/엑셀', 'min_side': 500, 'max_bytes': 10000000,
           'formats': ('JPEG', 'PNG', 'WEBP'), 'max_aspect': 1.8,
@@ -32,31 +35,60 @@ class CrawlError(Exception):
     """현재 입력 행의 수집 오류."""
 
 
-def fetch(ctx, url, limit=6000000):
-    if urlsplit(url).scheme not in ('http', 'https'):
+def open_response(url, connection):
+    headers = {'User-Agent': 'Mozilla/5.0'}
+    if connection is not None:
+        connection.request('GET', Request(url).selector, headers=headers)
+        response = connection.getresponse()
+        if response.status == 200:
+            return response, url
+        response.close()
+        connection.close()
+        if response.status not in (301, 302, 303, 307, 308):
+            raise HTTPError(url, response.status, response.reason, response.headers, None)
+    response = build_opener().open(Request(url, headers=headers), timeout=20)
+    return response, response.geturl()
+
+
+def fetch(ctx, url, limit=6000000, connection=None):
+    parsed = urlsplit(url)
+    if parsed.scheme not in ('http', 'https'):
         raise CrawlError('HTTP 이미지/페이지 주소가 아님: ' + url)
-    for attempt in range(3):
+    if not (parsed.scheme == 'https' and parsed.netloc == 'item.elandrs.com'
+            and parsed.path.startswith('/r/image/item/')):
+        connection = None
+    attempts = 5 if connection is not None else 3
+    for attempt in range(attempts):
         ctx.checkpoint()
         failure = None
         try:
-            with build_opener().open(Request(url, headers={'User-Agent': 'Mozilla/5.0'}), timeout=20) as r:
-                final = r.geturl()
+            r, final = open_response(url, connection)
+            with r:
                 data = r.read(limit + 1)
-                content_type = r.headers.get('Content-Type', '')
                 if len(data) > limit:
+                    if connection is not None:
+                        connection.close()
                     raise CrawlError('응답 용량 초과: ' + url)
-                return data, final, content_type
+                if getattr(r, 'length', None):
+                    raise ConnectionResetError('응답 본문 수신 중 연결 종료')
+                return data, final, r.headers.get('Content-Type', '')
         except HTTPError as e:
             failure = f'HTTP {e.code}: {url}'
-            if e.code in (400, 401, 403, 404, 410, 429):
+            e.close()
+            if e.code in (400, 401, 403, 404, 410, 429) or attempt >= 2:
                 raise CrawlError(failure) from e
-        except (URLError, OSError, TimeoutError) as e:
+        except (URLError, OSError, HTTPException) as e:
+            if connection is not None:
+                connection.close()
             failure = f'통신 오류: {url}: {e}'
+            if attempt >= 2 and not isinstance(e, ConnectionResetError):
+                raise CrawlError(failure) from e
         finally:
             ctx.checkpoint()
-        if attempt == 2:
+        if attempt + 1 == attempts:
             raise CrawlError(failure)
-        ctx.log(f'{attempt + 1}/2 재시도: ' + failure, 'WARNING')
+        ctx.log(f'{attempt + 1}차 재시도: ' + failure, 'WARNING')
+        time.sleep(.2 * (attempt + 1))
     raise CrawlError('요청 실패: ' + url)
 
 
@@ -129,11 +161,12 @@ def product(ctx, url, code):
             if str(main.get('modelNo', '')).strip().upper() != code:
                 ctx.log('다른 공식 품번 제외: ' + str(main.get('modelNo')) + ': ' + final, 'INFO')
                 return None
-            query = parse_qs(urlsplit(final).query)
-            if str(main.get('itemNo')) != query.get('itemNo', [''])[0]:
-                raise CrawlError('조회 상품 ID와 응답 상품 ID 불일치')
-            if query.get('lowerVendNo') and str(main.get('lowerVendNo')) != query['lowerVendNo'][0]:
-                raise CrawlError('조회 링크와 응답 판매자 ID 불일치')
+            for target in (url, final):
+                query = parse_qs(urlsplit(target).query)
+                if str(main.get('itemNo')) != query.get('itemNo', [''])[0]:
+                    raise CrawlError('조회 상품 ID와 응답 상품 ID 불일치')
+                if query.get('lowerVendNo') and str(main.get('lowerVendNo')) != query['lowerVendNo'][0]:
+                    raise CrawlError('조회 링크와 응답 판매자 ID 불일치')
             if not main.get('itemName'):
                 raise CrawlError('상품명 누락: ' + final)
             clean_name(main['itemName'], code)
@@ -248,9 +281,61 @@ def studio_background(image):
     return True, f'밝고 균일한 배경 RGB={background}, 테두리 일치율={ratio:.3f}'
 
 
+def seller_exception(ctx, main):
+    vendor = getattr(ctx, 'eland_vendor_no', None)
+    return bool(vendor) and str(main.get('lowerVendNo') or '').strip().upper() == vendor
+
+
+def display_color(row):
+    return bool(re.fullmatch(r'AA\s+대표(?:칼라|컬러|색상)', str(row.get('itemOptionName') or '').strip(), re.I))
+
+
+def still_format(image, data):
+    # Phone Ultra HDR JPEGs contain a small auxiliary gain map. Pillow can
+    # report these stills as animated MPOs. Do not accept an arbitrary MPO.
+    fmt, animated = image.format, getattr(image, 'is_animated', False)
+    if (fmt == 'MPO' and image.n_frames == 2 and b'hdr-gain-map' in data
+            and b'GainMap' in data and data.startswith(b'\xff\xd8')):
+        width, height = image.size
+        image.seek(1)
+        if image.mode == 'L' and image.width < width and image.height < height:
+            return 'JPEG', False
+    return fmt, animated
+
+
+def usable_photo(info):
+    if not info:
+        return False
+    fmt, width, height, animated, _, signal = info
+    return (not signal and fmt in POLICY['formats'] and not animated
+            and min(width, height) >= POLICY['min_side']
+            and max(width, height) <= POLICY['max_aspect'] * min(width, height))
+
+
+def image_session():
+    # Keep urllib's proxy routing. Direct requests reuse one connection for
+    # the batch because the image host often resets new TLS connections.
+    if getproxies().get('https'):
+        return nullcontext()
+    return closing(HTTPSConnection('item.elandrs.com', timeout=20))
+
+
+def check_photos(ctx, urls, cache):
+    pending = [url for url in dict.fromkeys(urls) if url not in cache]
+    if pending:
+        with image_session() as conn:
+            for url in pending:
+                cache[url] = image_info(ctx, url, cache, conn)
+    return [(url, cache[url][4]) for url in urls if usable_photo(cache[url])]
+
+
 def studio_gate(ctx, main, cache):
-    representatives = [item for item in main.get('itemImage', []) if item.get('imageDcode') == '010' and item.get('imagePath')]
+    images = main.get('itemImage') or []
+    representatives = [item for item in images if item.get('imageDcode') == '010' and item.get('imagePath')]
     if not representatives:
+        if any(item.get('imageDcode') in ('150', '170') for item in images):
+            ctx.log(f"매장 사진만 있는 상품 제외 · 예외 판매자 미지정 또는 불일치: {main.get('lowerVendNo')} / {main.get('itemNo')}", 'INFO')
+            return False
         raise CrawlError('링크 판정용 공식 대표이미지 010 없음: ' + str(main.get('itemNo')))
     url = urljoin('https://item.elandrs.com/', representatives[0]['imagePath'])
     gate_key = ('studio', url)
@@ -259,14 +344,15 @@ def studio_gate(ctx, main, cache):
         ctx.log(f"링크 {'허용' if passed else '제외'} itemNo={main['itemNo']}: 동일 대표사진 판정 재사용: {reason}", 'INFO')
         return passed
     try:
-        data, final, content_type = fetch(ctx, url, POLICY['max_bytes'])
+        with image_session() as conn:
+            data, final, content_type = fetch(ctx, url, POLICY['max_bytes'], conn)
     except CrawlError as error:
         ctx.log(f"링크 제외 itemNo={main['itemNo']}: 대표 배경 확인 불가: {error}", 'WARNING')
         return False
     try:
         with Image.open(io.BytesIO(data)) as image:
-            fmt, width, height = image.format, image.width, image.height
-            animated = getattr(image, 'is_animated', False)
+            width, height = image.size
+            fmt, animated = still_format(image, data)
             image.verify()
         with Image.open(io.BytesIO(data)) as image:
             image.load()
@@ -327,14 +413,14 @@ def content_signal(im):
     return ''
 
 
-def image_info(ctx, url, cache):
+def image_info(ctx, url, cache, connection=None):
     if url in cache:
         return cache[url]
     try:
-        data, final, content_type = fetch(ctx, url, POLICY['max_bytes'])
+        data, final, content_type = fetch(ctx, url, POLICY['max_bytes'], connection)
         with Image.open(io.BytesIO(data)) as im:
-            fmt, w, h = im.format, im.width, im.height
-            animated = getattr(im, 'is_animated', False)
+            w, h = im.size
+            fmt, animated = still_format(im, data)
             im.verify()
         with Image.open(io.BytesIO(data)) as im:
             im.load()
@@ -348,63 +434,109 @@ def image_info(ctx, url, cache):
     return info
 
 
+NOTICE = re.compile(
+    r'배송|교환|반품|상담|공지|광고|쿠폰|혜택|케어|세탁|배너|로고|이벤트|매장안내|'
+    r'banner|coupon|shipping|delivery|refund|notice|event|promo|logo|care_', re.I)
+SELLER_IMAGE = re.compile(
+    r'/r/image/item/\d{4}-\d{2}-\d{2}/[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}\.(?:jpe?g|png|webp)', re.I)
+
+
 def gallery(ctx, main, cache):
+    # Do not let a studio 010 cover authorize the store's separate 150/170 photos.
+    codes = ('010', '030', '150', '170') if seller_exception(ctx, main) else ('010', '030')
     urls = []
-    for item in main.get('itemImage', []):
+    for item in main.get('itemImage') or []:
         ctx.checkpoint()
-        if str(item.get('imageDcode')) not in ('010', '030') or not item.get('imagePath'):
+        if str(item.get('imageDcode')) not in codes or not item.get('imagePath'):
             continue
         url = urljoin('https://item.elandrs.com/', item['imagePath'])
         label = ' '.join(str(item.get(k) or '') for k in ('imageName', 'imageFileName'))
-        if re.search(
-            r'배너|콜라주|사이즈|측정|고시|스와치|로고|banner|collage|measurement|size.?chart|size.?guide|care_', label + ' ' + urlsplit(url).path, re.I):
+        label += ' ' + unquote(urlsplit(url).path)
+        if NOTICE.search(label) or re.search(
+                r'콜라주|사이즈|측정|고시|스와치|collage|measurement|size.?chart|size.?guide', label, re.I):
             ctx.log('갤러리 제외 신호: ' + url, 'WARNING')
             continue
-        info = image_info(ctx, url, cache)
-        if not info:
-            continue
-        fmt, w, h, animated, digest, signal = info
-        if signal:
-            ctx.log('갤러리 제외: ' + signal + ': ' + url, 'WARNING')
-            continue
-        if fmt not in POLICY['formats'] or animated or min(w, h) < 500 or max(w, h) / min(w, h) > 1.8:
-            ctx.log('갤러리 형식/픽셀/애니메이션/비율 기준 탈락: ' + url, 'WARNING')
-            continue
-        urls.append((url, digest))
-    return urls
+        if url not in urls:
+            urls.append(url)
+    photos = check_photos(ctx, urls, cache)
+    for url in urls:
+        if cache[url] and not usable_photo(cache[url]):
+            ctx.log('갤러리 제외: ' + (cache[url][5] or '형식/픽셀/애니메이션/비율 기준 탈락') + ': ' + url, 'WARNING')
+    return photos
+
+
+def detail_source(img):
+    raw = img.get('ec-data-src') or img.get('data-src') or img.get('data-original') or img.get('src') or ''
+    return urljoin(SITE, raw.strip())
 
 
 def detail(ctx, d, code, cache):
-    desc = d.get('itemDesc', {})
+    desc = d.get('itemDesc') or {}
     fragment = BeautifulSoup(html.unescape(desc.get('itemDescdocumentCon') or ''), 'html.parser')
-    parts = []
-    # Winstudio의 해당 품번 상품 이미지와 공식 SIZE 자료만 허용한다.
-    # 공지/프로모션 itemAnnounceList 및 배송/케어 영역은 순회하지 않는다.
-    # 사용자 요청: 이미지 안의 고시/실측 정보를 유지하며 별도 표는 만들지 않는다.
+    allow_store = seller_exception(ctx, d['itemMain'])
+    notices = set()
+    for notice in desc.get('itemAnnounceList') or []:
+        doc = BeautifulSoup(html.unescape(notice.get('itemAnnounceCon') or ''), 'html.parser')
+        notices.update(image_key(detail_source(img)) for img in doc.find_all('img'))
+    parts, store_urls = [], []
     for img in fragment.find_all('img'):
         ctx.checkpoint()
-        url = urljoin(SITE, img.get('src') or '')
+        url = detail_source(img)
         p = urlsplit(url)
-        filename = p.path.rsplit('/', 1)[-1]
-        official = p.hostname == 'img-studio.elandmall.com' and p.path.startswith('/Winstudio/')
-        product_photo = bool(re.fullmatch(re.escape(code) + r'(?:[_-][A-Za-z0-9]+)?\.(?:jpg|jpeg|png|webp)', filename, re.I))
-        size_guide = bool(re.fullmatch(r'(?:LA|MA)[A-Za-z0-9_-]*SIZE[A-Za-z0-9_-]*\.(?:jpg|jpeg|png|webp)', filename, re.I))
-        cdn_product = False  # UUID만으로 셀러 배너와 상품 설명을 구분할 수 없어 상세에서 제외
-        negative = re.search(r'배송|교환|반품|쿠폰|혜택|케어|세탁|banner|coupon|shipping|care_', filename + ' ' + str(img.get('alt') or ''), re.I)
-        if negative or not ((official and (product_photo or size_guide)) or cdn_product):
-            ctx.log('지원 범위 밖 상세 이미지 생략: ' + url, 'WARNING')
+        if p.scheme not in ('http', 'https') or image_key(url) in notices:
+            continue
+        filename = unquote(p.path.rsplit('/', 1)[-1])
+        label = ' '.join([filename, img.get('alt') or '', img.get('title') or ''])
+        if NOTICE.search(label):
             continue
         if p.scheme == 'http':
             url = 'https:' + url[5:]
+        if allow_store and p.netloc == 'item.elandrs.com' and SELLER_IMAGE.fullmatch(p.path):
+            if not img.find_parent('a', href=True) and url not in store_urls:
+                store_urls.append(url)
+            continue
+        official = p.netloc == 'img-studio.elandmall.com' and p.path.startswith('/Winstudio/')
+        product_photo = bool(re.fullmatch(re.escape(code) + r'(?:[_-][A-Za-z0-9]+)?\.(?:jpg|jpeg|png|webp)', filename, re.I))
+        size_guide = bool(re.fullmatch(r'(?:LA|MA)[A-Za-z0-9_-]*SIZE[A-Za-z0-9_-]*\.(?:jpg|jpeg|png|webp)', filename, re.I))
+        if not (official and (product_photo or size_guide)):
+            continue
         if image_info(ctx, url, cache):
             parts.append(('size' if size_guide else 'photo', '<img src="' + html.escape(url, quote=True) + '">'))
         else:
-            raise CrawlError('선택한 상세 이미지 공개 접근/해독 실패: ' + url)
-    if not parts:
-        raise CrawlError('공식 상세에서 사용할 수 있는 상품 이미지가 없습니다.')
-    if not any(kind == 'size' for kind, _ in parts):
-        ctx.log('별도 사이즈 이미지 없음: 상품 상세 이미지 내부 정보는 원본 그대로 유지', 'INFO')
+            ctx.log('상세 이미지 공개 접근/해독 실패: ' + url, 'WARNING')
+    if store_urls and not any(kind == 'photo' for kind, _ in parts):
+        photos = check_photos(ctx, store_urls, cache)
+        ctx.log(f"예외 판매자 상세 상품 사진 {len(photos)}/{len(store_urls)}장 통과", 'INFO')
+        parts = [('photo', '<img src="' + html.escape(url, quote=True) + '">') for url, _ in photos] + parts
     return parts
+
+
+def product_detail(ctx, sources, code, cache):
+    # Search order varies. Check studio listings before a store exception
+    # even when the store was the first result. Never join seller bodies.
+    sources = sorted(sources, key=lambda row: seller_exception(ctx, row[0]['itemMain']))
+    sizes = []
+    for data, url, _ in sources:
+        ctx.checkpoint()
+        parts = detail(ctx, data, code, cache)
+        if any(kind == 'photo' for kind, _ in parts):
+            ctx.log('상세 이미지 출처: ' + url, 'INFO')
+            return parts
+        if parts and not sizes:
+            sizes = parts
+
+    # A size chart on its own is not a product description. Reuse one
+    # accepted listing's photos, never the unfiltered HTML or other sellers.
+    _, url, photos = max(sources, key=lambda row: (
+        not seller_exception(ctx, row[0]['itemMain']), len(row[2])))
+    seen = set()
+    parts = []
+    for photo, digest in photos:
+        if digest not in seen:
+            seen.add(digest)
+            parts.append(('photo', '<img src="' + html.escape(photo, quote=True) + '">'))
+    ctx.log(f'사용 가능한 상세 본문이 없어 검증된 갤러리 {len(parts)}장으로 상세 구성: {url}', 'WARNING')
+    return parts + sizes
 
 
 def crawl(ctx):
@@ -416,17 +548,19 @@ def crawl(ctx):
     if not (ctx.enabled('main_image') or ctx.enabled('additional_images')):
         ctx.fail_item('수동 매핑은 대표 또는 추가이미지 선택이 필요합니다.')
         raise CrawlError('매핑용 이미지 수집 미선택')
-    errors, products, colors, candidates, sizes, prices, categories = [], [], [], [], [], [], []
-    cache, pieces = {}, []
-    def failed(message):
-        errors.append(message)
-        ctx.fail_item(message)
+    products, colors, candidates, sizes, prices, categories = [], [], [], [], [], []
+    cache, detail_sources, errors = {}, [], []
+    matched = 0
+    exception_seen = False
+    vendor = getattr(ctx, 'eland_vendor_no', None)
+    if vendor:
+        ctx.log(f'예외 판매자 {vendor} · 동일 판매자 상품에만 매장 사진 허용', 'INFO')
     try:
         links = search(ctx, code)
         if not links:
             raise CrawlError('이랜드몰 품번 검색 결과가 0건입니다: ' + code + '. 입력 품번을 확인하세요. 대표이미지 배경 판정 전 단계입니다.')
     except CrawlError as e:
-        failed(str(e))
+        ctx.fail_item(str(e))
         raise
     for url in links:
         ctx.checkpoint()
@@ -437,17 +571,22 @@ def crawl(ctx):
                 continue
             d, final = found
             main = d['itemMain']
-            if str(main.get('lowerVendNo')) != getattr(ctx, 'eland_vendor_no', None) and not studio_gate(ctx, main, cache):
+            matched += 1
+            exempt = seller_exception(ctx, main)
+            if exempt:
+                exception_seen = True
+                ctx.log(f"예외 판매자 일치 {vendor} · 상품 {main['itemNo']} · 대표 배경 검사 생략", 'INFO')
+            elif not studio_gate(ctx, main, cache):
                 continue
-            opts = options(ctx, main)
+            rows = options(ctx, main)
+            # Ignore the display-only option alongside real colors. Preserve
+            # the original option for listings with no other color to map.
+            opts = [row for row in rows if not display_color(row)] or rows
             cs = color_rows(opts)
-            products.append((main, final))
-            for c in cs:
-                if c not in colors:
-                    colors.append(c)
-            candidates.extend(gallery(ctx, main, cache))
-            if ctx.enabled('category'):
-                categories.append(str(main.get('depth4StandardCategoryName') or ''))
+            photos = gallery(ctx, main, cache)
+            if not photos:
+                raise CrawlError('갤러리에서 형식·규격·배너 검사를 통과한 상품 사진이 없습니다.')
+            item_sizes, item_prices = [], []
             if ctx.enabled('price') or ctx.enabled('size'):
                 for opt in opts:
                     ctx.checkpoint()
@@ -458,60 +597,78 @@ def crawl(ctx):
                         names = list(dict.fromkeys(str(o.get('itemOptionName') or '').strip() for o in child))
                         if not names or not all(names):
                             raise CrawlError('사이즈 옵션명 누락')
-                        sizes.append(names)
+                        item_sizes.append(names)
                     if ctx.enabled('price'):
                         values = [o.get('sellPrice') for o in child]
                         if any(not isinstance(v, (int, float)) or v < 0 for v in values):
                             raise CrawlError('사이즈별 판매가 누락')
-                        prices.extend(values)
-            if ctx.enabled('detail_page'):
-                pieces.extend(detail(ctx, d, code, cache))
+                        item_prices.extend(values)
         except CrawlError as e:
-            failed(str(e) + ': ' + url)
-    if not products or not colors:
-        failed('정확한 품번과 밝고 균일한 대표 배경 조건을 만족하는 란찌 상품/색상 후보 없음')
+            message = str(e) + ': ' + url
+            errors.append(message)
+            ctx.log('일부 상품 제외: ' + message, 'WARNING')
+            continue
+        products.append((main, final))
+        for c in cs:
+            if c not in colors:
+                colors.append(c)
+        candidates.extend(photos)
+        sizes.extend(item_sizes)
+        prices.extend(item_prices)
+        if ctx.enabled('category'):
+            categories.append(str(main.get('depth4StandardCategoryName') or ''))
+        if exempt:
+            ctx.log(f"예외 판매자 {vendor} · 상품 {main['itemNo']} · 갤러리 {len(photos)}장 수집", 'SUCCESS')
+        if ctx.enabled('detail_page'):
+            source = {'itemMain': main, 'itemDesc': d.get('itemDesc')}
+            detail_sources.append((source, final, photos))
+    if vendor and not exception_seen:
+        ctx.log(f'검색 결과에서 품번 {code}과 예외 판매자 {vendor}가 모두 일치하는 상품을 확인하지 못했습니다.', 'WARNING')
+    if not products:
+        if errors:
+            message = ' / '.join(dict.fromkeys(errors))
+        elif not matched:
+            message = '검색 결과에 브랜드와 품번이 정확히 일치하는 란찌 상품 없음: ' + code
+        else:
+            message = f'품번 일치 {matched}건 중 스튜디오컷 기준 통과 상품 없음: {code}'
+        if vendor and not exception_seen:
+            message += f' / 예외 판매자 {vendor} 일치 상품 미확인'
+        ctx.fail_item(message)
+        raise CrawlError(message)
     unique, hashes = [], set()
     for url, digest in candidates:
         ctx.checkpoint()
         if digest not in hashes:
             hashes.add(digest)
             unique.append(url)
-    if not unique:
-        failed('통과한 매핑용 개별 상품 사진이 0장입니다.')
-    if products and colors and unique:
-        main, final = products[0]
-        record = {'product_code': code, 'product_name': clean_name(main['itemName'], code), 'product_url': final}
-        regular_records = []
-        for product_main, _ in products:
-            value = {}
-            collect_regular_price(ctx, value, product_main, 'eland')
-            regular_records.append(value)
-        merge_regular_prices(ctx, record, regular_records)
-        if ctx.enabled('size'):
-            same = bool(sizes) and all(v == sizes[0] for v in sizes)
-            record['size'] = ','.join(sizes[0]) if same else ''
-            if not same:
-                ctx.log('색상/상품 링크별 사이즈가 달라 공통 사이즈는 빈 값', 'WARNING')
-        if ctx.enabled('price'):
-            record['price'] = prices[0] if prices else None
-            if len(set(prices)) > 1:
-                ctx.log(f'판매가 차이: 첫 지정 상품/옵션 판매가 {prices[0]}원 선택. 확인한 가격={sorted(set(prices))}. 가격 차이는 성공 처리.', 'WARNING')
-        if ctx.enabled('category'):
-            record['category'] = categories[0] if categories and len(set(categories)) == 1 else ''
-        if ctx.enabled('detail_page'):
-            try:
-                body = list(dict.fromkeys(markup for _, markup in pieces))
-                markup = ''.join(body)
-                if not markup:
-                    raise CrawlError('선택한 상세 이미지 수집 미완료')
-                if len(markup.encode('utf-16-le')) // 2 > 32767:
-                    raise CrawlError('상세 HTML이 Excel 셀 32767자 한도 초과')
-                record['detail_page'] = markup
-            except CrawlError as e:
-                failed(str(e))
-        ctx.stage(f'수동 매핑 후보 {len(unique)}장 전달')
-        for url in unique:
-            ctx.checkpoint()
-            ctx.emit_unmapped(dict(record), colors, url, shared_detail_html=record.get('detail_page', ''))
-    if errors:
-        raise CrawlError(' / '.join(dict.fromkeys(errors)))
+    main, final = products[0]
+    record = {'product_code': code, 'product_name': clean_name(main['itemName'], code), 'product_url': final}
+    regular_records = []
+    for product_main, _ in products:
+        value = {}
+        collect_regular_price(ctx, value, product_main, 'eland')
+        regular_records.append(value)
+    merge_regular_prices(ctx, record, regular_records)
+    if ctx.enabled('size'):
+        same = bool(sizes) and all(v == sizes[0] for v in sizes)
+        record['size'] = ','.join(sizes[0]) if same else ''
+        if not same:
+            ctx.log('색상/상품 링크별 사이즈가 달라 공통 사이즈는 빈 값', 'WARNING')
+    if ctx.enabled('price'):
+        record['price'] = prices[0] if prices else None
+        if len(set(prices)) > 1:
+            ctx.log(f'판매가 차이: 첫 지정 상품/옵션 판매가 {prices[0]}원 선택. 확인한 가격={sorted(set(prices))}. 가격 차이는 성공 처리.', 'WARNING')
+    if ctx.enabled('category'):
+        record['category'] = categories[0] if categories and len(set(categories)) == 1 else ''
+    if ctx.enabled('detail_page'):
+        pieces = product_detail(ctx, detail_sources, code, cache)
+        markup = ''.join(dict.fromkeys(markup for _, markup in pieces))
+        if not markup or len(markup.encode('utf-16-le')) // 2 > 32767:
+            message = '상세 HTML이 Excel 셀 32767자 한도 초과' if markup else '선택한 상세 이미지 수집 미완료'
+            ctx.fail_item(message)
+            raise CrawlError(message)
+        record['detail_page'] = markup
+    ctx.stage(f'수동 매핑 후보 {len(unique)}장 전달')
+    for url in unique:
+        ctx.checkpoint()
+        ctx.emit_unmapped(dict(record), colors, url, shared_detail_html=record.get('detail_page', ''))
