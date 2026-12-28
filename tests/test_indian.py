@@ -10,7 +10,18 @@ class Tests(unittest.TestCase):
  def test_identity_brand_and_name(self):
   self.assertEqual(c.identity(self.doc,'INTKA26WA406')[0],'바람막이 착탈형 다운사파리')
   self.assertIsNone(c.identity(self.doc,'INTKA26WA40'))
-  with patch.object(c,'field',side_effect=lambda d,k:'INTKA26WA406' if k=='모델명' else '다른브랜드'):self.assertIsNone(c.identity(self.doc,'INTKA26WA406'))
+ def test_exact_sejung_model_works_with_any_brand_but_title_match_is_insufficient(self):
+  for brand in ['자체브랜드','다른브랜드','']:
+   with self.subTest(brand=brand):
+    doc=c.soup(f'''<div class="infoArea"><table>
+     <tr><th>모델명</th><td>BFCEL26WA201</td></tr>
+     <tr><th>상품명</th><td>클래식 모직코트_BFCEL26WA201</td></tr>
+     <tr><th>브랜드</th><td>{brand}</td></tr>
+    </table></div>''')
+    self.assertEqual(c.identity(doc,'BFCEL26WA201'),('클래식 모직코트','클래식 모직코트_BFCEL26WA201'))
+    for model in ['BFCEL26WA2010','BFCEL26WA20','']:
+     doc.select_one('td').string=model
+     self.assertIsNone(c.identity(doc,'BFCEL26WA201'))
  def test_official_color_sizes_and_soldout(self):
   colors=c.palette(self.source);self.assertEqual(colors[0]['color_code'],'54');self.assertEqual(colors[0]['color_name'],'그레이쉬 블루');self.assertEqual(colors[0]['sizes'],['095','100','105','110'])
   rows=c.stock_rows(self.source)

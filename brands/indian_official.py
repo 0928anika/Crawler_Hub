@@ -13,7 +13,7 @@ from crawler_rules import check_public_image
 
 SITE='https://sejungmall.com'
 HOSTS=('sejungmall.com','www.sejungmall.com')
-REVISION='2026-11-19-indian-v2'
+REVISION='indian-v3'
 IMAGE_HOSTS=('sejungmall.com','www.sejungmall.com','cafe24.poxo.com','cafe24img.poxo.com')
 
 class CrawlError(ValueError):pass
@@ -67,8 +67,8 @@ def search(ctx,code):
 
 def identity(doc,code):
     actual=field(doc,'모델명').strip().upper()
-    if field(doc,'브랜드').strip().upper() not in ('인디안','INDIAN'):return None
-    if actual!=code:return None
+    # Sejung Mall also lists valid models under 자체브랜드 and other labels.
+    if not actual or actual!=code:return None
     raw=field(doc,'상품명')
     if not raw:raise CrawlError('공식 상품명 누락')
     name=re.sub(r'\[[^\]]*\]','',raw)
@@ -188,13 +188,17 @@ def _crawl(ctx):
     if not code:raise CrawlError('품번이 비어 있습니다')
     ctx.allow_automatic_results=True;matched=0
     ctx.stage('인디안 공식 품번 검색: '+code)
-    for link in search(ctx,code):
+    links=search(ctx,code)
+    if not links:raise CrawlError('세정몰 검색 결과에 상품 없음: '+code)
+    for link in links:
         ctx.checkpoint();source=fetch(ctx,link);doc=soup(source);info=identity(doc,code)
         if info is None:continue
         matched+=1;colors=palette(source);cache={}
         record=dict(product_code=code,product_name=info[0],product_url=link,**{'원본 상품명':info[1]})
         if ctx.enabled('regular_price'):record['regular_price']=amount(field(doc,'소비자가'))
-        if ctx.enabled('category'):record['category']=' > '.join(n.get_text(' ',strip=True) for n in doc.select('.xans-product-headcategory li') if n.get_text(' ',strip=True) not in ('홈','현재 위치'))
+        if ctx.enabled('category'):
+            path=(n.get_text(' ',strip=True) for n in doc.select('.xans-product-headcategory li:not(.displaynone)'))
+            record['category']=' > '.join(part for part in path if part and part.casefold() not in ('home','홈','현재 위치'))
         wants=ctx.enabled('main_image') or ctx.enabled('additional_images')
         photos=gallery(ctx,doc,link,cache) if wants or ctx.enabled('detail_page') else []
         if ctx.enabled('detail_page'):record['detail_page']=detail(ctx,doc,link,code,cache,photos)
@@ -214,7 +218,7 @@ def _crawl(ctx):
                 prices={p for c in colors for p in c['prices']};record['price']=next(iter(prices)) if len(prices)==1 else None
             for url in photos:ctx.emit_unmapped(dict(record),choices,url,shared_detail_html=record.get('detail_page',''))
         ctx.log(code+': '+str(len(colors))+'색상, '+str(len(photos))+'사진 수집 완료','SUCCESS')
-    if not matched:raise CrawlError('공홈 검색 후 정확한 상품코드 일치 없음: '+code)
+    if not matched:raise CrawlError('세정몰 검색 결과 중 상세 모델명이 정확히 일치하는 상품 없음: '+code)
 
 def crawl(ctx):
     ctx.log('인디안 공식몰 '+REVISION,'INFO')
