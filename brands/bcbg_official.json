@@ -1,0 +1,179 @@
+{
+  "id": "bcbg_official",
+  "name": "비씨비지",
+  "category": "여성의류",
+  "crawl_source": "공식 홈페이지",
+  "site_url": "https://bcbg.co.kr",
+  "script": "bcbg_official.py",
+  "execution_level": 1,
+  "interface": "portal_v1",
+  "mapping_mode": "automatic",
+  "image_mode": "url",
+  "image_color_mapping": "verified",
+  "official_color_codes": true,
+  "photo_exclusion": true,
+  "additional_image_count": 5,
+  "output_headers": [
+    "품번",
+    "상품명",
+    "색상",
+    "상품 링크",
+    "색상명",
+    "색상코드",
+    "사이즈",
+    "판매가",
+    "정상가",
+    "카테고리",
+    "대표이미지",
+    "추가이미지",
+    "상세페이지 HTML",
+    "원본 상품명"
+  ],
+  "extensions": [],
+  "guide": {
+    "example": "B6D9Y920",
+    "examples": [
+      "B6D9Y920",
+      "B6D9Y92051",
+      "B6D9Y920_54",
+      "B6D9Y920-51",
+      "https://bcbg.co.kr/product/detail.html?product_no=22348"
+    ],
+    "pattern": "(?i)(?:(B[A-Z0-9]{7})(?:[_-]?([0-9]{2}))?|https?://(?:www\\.)?bcbg\\.co\\.kr/product/(?:[^/?#\\s]+/[0-9]+(?:[/?#]\\S*)?|detail\\.html\\?\\S+))",
+    "format": "기본 품번 8자리, 색상 포함 품번 10자리 또는 비씨비지 공식 상품 링크를 입력하세요.",
+    "notes": "기본 품번은 전체 색상, 뒤에 색상코드 2자리를 붙이거나 상품 링크를 입력하면 해당 색상만 수집합니다. BCBG OUTLET도 포함합니다.",
+    "method": "공식몰 검색 결과와 개별 상품의 브랜드, 상품명, 모델번호를 대조합니다. 색상별로 사진과 상세페이지를 자동 연결합니다.",
+    "required_columns": [
+      "품번"
+    ],
+    "invalid_examples": [
+      "B6D9Y92",
+      "B6D9Y920_5",
+      "A6WCH851"
+    ],
+    "validation_note": "품번 형식 검사 후 실제 색상과 상품 존재 여부는 공식몰에서 확인합니다."
+  },
+  "capabilities": {
+    "size": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "사이즈 옵션과 옵션 재고 데이터에서 품절 포함 전체 사이즈를 수집합니다."
+    },
+    "price": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 판매가(#span_product_price_text) 기준으로 수집합니다. 쿠폰 적용가와 최적할인가는 제외하며 사이즈별 가격이 다르면 비웁니다."
+    },
+    "regular_price": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 소비자가(#span_product_price_custom 또는 product_custom)만 사용합니다. 값이 없으면 비웁니다."
+    },
+    "category": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식몰 분류 경로에서 브랜드와 쿠폰, 전체보기 등의 행사·탐색 항목을 제외합니다."
+    },
+    "main_image": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 색상별 대표 원본을 우선합니다. 원단 견본과 공통 로고는 제외하고 공개 접근과 이미지 규격을 검사합니다."
+    },
+    "additional_images": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "같은 색상의 갤러리에서 중복과 규격 미달 컷을 제외합니다. 추가 사진은 5장으로 맞추고 부족하면 마지막 유효 컷을 반복합니다."
+    },
+    "detail_page": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "상품 상세 본문에서 색상 포함 모델번호와 파일명이 일치하는 공식 이미지만 사용합니다. 고시와 사이즈표 등 이미지 속 정보를 그대로 유지합니다."
+    }
+  },
+  "notes": "비씨비지 공식몰의 BCBG와 BCBG OUTLET 상품을 수집합니다. 공식 모델 착용 사진이 포함될 수 있습니다.",
+  "fields": {
+    "product_code": {
+      "label": "품번",
+      "supported": true,
+      "status": "supported",
+      "reason": "비씨비지 상품명과 모델번호를 대조한 기본 품번 8자리입니다."
+    },
+    "product_name": {
+      "label": "상품명",
+      "supported": true,
+      "status": "supported",
+      "reason": "공식 상품명에서 시즌 표기, 브랜드, 색상 및 품번을 정리합니다."
+    },
+    "color": {
+      "label": "색상",
+      "supported": true,
+      "status": "supported",
+      "reason": "색상별 개별 상품명 끝의 색상명과 전체 모델번호 끝 2자리입니다."
+    },
+    "product_url": {
+      "label": "상품 링크",
+      "supported": true,
+      "status": "supported",
+      "reason": "공식몰 상품번호로 직접 확인한 색상별 상세 링크입니다."
+    },
+    "size": {
+      "label": "사이즈",
+      "supported": true,
+      "status": "conditional",
+      "reason": "사이즈 옵션과 옵션 재고 데이터에서 품절 포함 전체 사이즈를 수집합니다."
+    },
+    "price": {
+      "label": "판매가",
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 판매가(#span_product_price_text) 기준으로 수집합니다. 쿠폰 적용가와 최적할인가는 제외하며 사이즈별 가격이 다르면 비웁니다."
+    },
+    "regular_price": {
+      "label": "정상가",
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 소비자가(#span_product_price_custom 또는 product_custom)만 사용합니다. 값이 없으면 비웁니다."
+    },
+    "category": {
+      "label": "카테고리",
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식몰 분류 경로에서 브랜드와 쿠폰, 전체보기 등의 행사·탐색 항목을 제외합니다."
+    },
+    "main_image": {
+      "label": "대표이미지",
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 색상별 대표 원본을 우선합니다. 원단 견본과 공통 로고는 제외하고 공개 접근과 이미지 규격을 검사합니다."
+    },
+    "additional_images": {
+      "label": "추가이미지",
+      "supported": true,
+      "status": "conditional",
+      "reason": "같은 색상의 갤러리에서 중복과 규격 미달 컷을 제외합니다. 추가 사진은 5장으로 맞추고 부족하면 마지막 유효 컷을 반복합니다."
+    },
+    "detail_page": {
+      "label": "상세페이지",
+      "supported": true,
+      "status": "conditional",
+      "reason": "상품 상세 본문에서 색상 포함 모델번호와 파일명이 일치하는 공식 이미지만 사용합니다. 고시와 사이즈표 등 이미지 속 정보를 그대로 유지합니다."
+    }
+  },
+  "column_fields": {
+    "품번": "product_code",
+    "상품명": "product_name",
+    "색상": "color",
+    "상품 링크": "product_url",
+    "색상명": "color",
+    "색상코드": "color",
+    "사이즈": "size",
+    "판매가": "price",
+    "정상가": "regular_price",
+    "카테고리": "category",
+    "대표이미지": "main_image",
+    "추가이미지": "additional_images",
+    "상세페이지 HTML": "detail_page",
+    "원본 상품명": null
+  },
+  "code_hash": "75f7d23b28828a578e2701dae7025ab1e2f4abc52e33d4095360031ec78d9217"
+}
