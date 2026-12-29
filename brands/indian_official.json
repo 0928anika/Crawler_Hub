@@ -31,12 +31,12 @@
     "size": {
       "supported": true,
       "status": "conditional",
-      "reason": "공식 option_stock_data의 색상별 전체 사이즈. 품절 포함, 매핑 후보별 size 보존."
+      "reason": "품절을 포함한 공식 색상별 사이즈를 사용합니다. 재고 데이터가 불완전하면 상품별 옵션 정보와 선택란을 확인하며 색상별 조합을 추측하지 않습니다."
     },
     "price": {
       "supported": true,
       "status": "conditional",
-      "reason": "공식 옵션 조합 option_price. 색상/사이즈별 공통 가격인 경우 출력, 다른 경우 빈칸."
+      "reason": "공식 옵션 조합의 공통 판매가를 사용합니다. 옵션 가격이 없을 때만 공식 상품 판매가로 보완합니다."
     },
     "regular_price": {
       "supported": true,
@@ -51,7 +51,7 @@
     "main_image": {
       "supported": true,
       "status": "conditional",
-      "reason": "공식 갤러리에 명시된 실제 URL만 사용. 공개 바이트·형식·픽셀·비율 검사. 한 색상은 자동, 여러 색상은 수동 연결."
+      "reason": "동일 모델과 상품번호를 확인한 공식 PC·모바일 갤러리의 실제 사진 주소를 검증합니다. 한 색상은 자동, 여러 색상은 수동 연결합니다."
     },
     "additional_images": {
       "supported": true,
@@ -67,13 +67,14 @@
   "guide": {
     "example": "INTKA26WA406",
     "examples": [
+      "REEAL26F8101",
       "MANTL6Y1241",
       "INTKA26WA406",
       "BFCEL26WA201"
     ],
     "format": "기본 모델 품번 전체 입력",
     "notes": "품절 포함 전체 사이즈. 한 색상은 자동 연결, 다색상 사진은 수동 매핑. 사이트가 명시하지 않은 영문 색상코드를 추정하지 않음.",
-    "method": "세정몰 전체에서 품번을 검색하고, 브랜드와 관계없이 기본 정보 또는 상품정보고시의 모델명이 정확히 일치하는 상품을 수집합니다.",
+    "method": "세정몰에서 품번을 검색하고 브랜드와 관계없이 공식 모델명으로 확인합니다. PC 검색이나 상품 페이지 확인이 어려우면 공식 모바일몰에서도 확인합니다.",
     "required_columns": [
       "품번"
     ],
@@ -82,7 +83,7 @@
     ],
     "validation_note": "빈 입력 외에 품번 형식으로 사전 거절하지 않음. 실제 상품코드 일치는 조회 후 확인."
   },
-  "notes": "세정몰 공식 모델명 기준으로 수집합니다. 단일 색상은 자동 연결하고 여러 색상은 색상 매핑에서 직접 연결합니다. 고시나 사이즈표가 누락되면 경고를 남기고 확인된 갤러리와 상세 자료를 유지합니다.",
+  "notes": "공식 모델명과 일치하는 세정몰 상품을 수집합니다. 단일 색상은 자동 연결하고 여러 색상은 색상 매핑에서 직접 연결합니다. 옵션이 누락되면 공식 상품 데이터와 선택란에서 보완하고, 확인되지 않는 항목은 빈칸으로 두고 경고를 남깁니다.",
   "fields": {
     "product_code": {
       "label": "품번",
@@ -112,13 +113,13 @@
       "label": "사이즈",
       "supported": true,
       "status": "conditional",
-      "reason": "공식 option_stock_data의 색상별 전체 사이즈. 품절 포함, 매핑 후보별 size 보존."
+      "reason": "품절을 포함한 공식 색상별 사이즈를 사용합니다. 재고 데이터가 불완전하면 상품별 옵션 정보와 선택란을 확인하며 색상별 조합을 추측하지 않습니다."
     },
     "price": {
       "label": "판매가",
       "supported": true,
       "status": "conditional",
-      "reason": "공식 옵션 조합 option_price. 색상/사이즈별 공통 가격인 경우 출력, 다른 경우 빈칸."
+      "reason": "공식 옵션 조합의 공통 판매가를 사용합니다. 옵션 가격이 없을 때만 공식 상품 판매가로 보완합니다."
     },
     "regular_price": {
       "label": "정상가",
@@ -136,7 +137,7 @@
       "label": "대표이미지",
       "supported": true,
       "status": "conditional",
-      "reason": "공식 갤러리에 명시된 실제 URL만 사용. 공개 바이트·형식·픽셀·비율 검사. 한 색상은 자동, 여러 색상은 수동 연결."
+      "reason": "동일 모델과 상품번호를 확인한 공식 PC·모바일 갤러리의 실제 사진 주소를 검증합니다. 한 색상은 자동, 여러 색상은 수동 연결합니다."
     },
     "additional_images": {
       "label": "추가이미지",
@@ -167,7 +168,7 @@
     "상세페이지 HTML": "detail_page",
     "원본 상품명": null
   },
-  "code_hash": "6b01c66e2aa4c3de35074acd38cbf669af4730402ca8c627f1f9d952c031beb7",
+  "code_hash": "ac2c21322de615a1933f504183f3291f82e64c65569a931e1a9a029775bf11ea",
   "hybrid_mapping": true,
   "additional_image_count": 9
 }
