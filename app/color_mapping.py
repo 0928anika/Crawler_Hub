@@ -510,6 +510,8 @@ def prepare_added_image(job,data):
     local=local_images.enabled(job)
     if url:
         parts=urlsplit(url)
+        if job.brand.get('mapping_detail_mode')=='reviewed_gallery' and not local_images.wing_image_url_allowed(url):
+            raise ValueError('이미지 URL이 200자를 초과하여 추가할 수 없습니다.')
         if parts.scheme not in ('http','https') or not parts.hostname or parts.username or parts.password or len(url)>2000:raise ValueError('http(s)로 시작하는 공개 이미지 URL을 넣어주세요.')
         if not local:
             from crawler_rules import check_public_image
@@ -584,9 +586,10 @@ def shared_detail(job,group,items=None):
 
 
 def detail_preview(job,group_id):
-    """Show only the saved source for color reference, independent of export choices."""
+    """Use the retained gallery for reviewed composites, and the source for other jobs."""
     from detail_information import original_markup
-    group=next((g for g in snapshot(job)['groups'] if g['id']==group_id),None)
+    view=snapshot(job)
+    group=next((g for g in view['groups'] if g['id']==group_id),None)
     if group is None:raise ValueError('매핑할 품번을 찾을 수 없습니다.')
     code=group['code']
     items=[item for item in successful_items(job) if str(item.get('code','')).strip().upper()==code]
@@ -597,6 +600,9 @@ def detail_preview(job,group_id):
     markup=''
     if 'detail_page' not in job.selected:
         notice='이 작업에서는 상세페이지 수집을 선택하지 않았습니다.'
+    elif view.get('photo_review_confirmed') and job.brand.get('mapping_detail_mode')=='reviewed_gallery':
+        markup=sanitized_html(registration_layout(photo_exclusion.rebuild_detail(job,group,items)))
+        notice='사진 제외하기에서 남긴 사진과 상품 정보로 구성한 공통 상세페이지입니다.'
     else:
         entry=local_images.detail_entry(job,code) if local_images.enabled(job) else None
         if entry:
@@ -669,6 +675,11 @@ def final_items(job,view,*,on_group=None,rebuilding=False):
         elif 'detail_page' in job.selected:
             if local_plan is not None:
                 detail=local_images.detail_entry(job,group['code'])
+            elif job.brand.get('mapping_detail_mode')=='reviewed_gallery':
+                # A user can skip exclusion. In that case only their explicit
+                # selections across colors are approved for the shared detail.
+                chosen=dict(group,images=[i for i in group['images'] if i.get('assigned_colors')])
+                compact,overflow=excel_detail(photo_exclusion.rebuild_detail(job,chosen,group_items))
             elif not primary_listing and not automatic_photo_review.enabled(job) and job.brand.get('mapping_detail_mode')!='selected_images_with_tail':
                 compact,overflow=excel_detail(selected_detail(job,group) if manual_detail(job) else shared_detail(job,group,group_items))
         if overflow:raise ValueError(group['code']+': 공통 상세 HTML이 셀 한도를 초과합니다.')
@@ -874,7 +885,8 @@ def pending_items(job,items):
 def grouped_pending_items(job):
     """Optional one-row preview/export per model; keep original photo rows for mapping."""
     headers=result_headers(job);by_id={item['id']:item for item in job.items};result=[]
-    for group in snapshot(job)['groups']:
+    view=snapshot(job)
+    for group in view['groups']:
         if not group['images'] or group.get('automatic_only'):continue
         base=by_id[group['images'][0]['item_id']];raw=dict(base['raw'])
         urls=[image['url'] for image in group['images']]
@@ -883,6 +895,8 @@ def grouped_pending_items(job):
             if field=='color':raw[header]=','.join(c['label'] for c in group['colors'])
             elif field=='main_image':raw[header]=urls[0]
             elif field=='additional_images':raw[header]=','.join(urls[1:6] if 'main_image' in job.selected else urls[:5])
+            elif field=='detail_page' and view.get('photo_review_confirmed') and job.brand.get('mapping_detail_mode')=='reviewed_gallery':
+                raw[header]=photo_exclusion.rebuild_detail(job,group,[base])
             elif field=='product_url':raw[header]=first_product_link(job,group['code'])
         values=[raw.get(h) for h in headers]
         item=preview(headers,values,job.selected,allow_empty_product_name=bool(job.brand.get('allow_empty_product_name',False)))

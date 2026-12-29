@@ -1,14 +1,11 @@
 PORTAL_API_VERSION = 1
-"""뱅뱅 (공식 홈페이지) — Cafe24 혼합 색상 매핑 크롤러
-
-검증 범위: 사용자 단독 크롤러(bangbang_crawler.py)에서 운영 확인된 URL·선택자·응답 키를 Crawler Hub SDK 규약으로 이식. 이 코드를 작성한 환경은 해당 사이트 접속이 차단되어 실사이트 실행은 미검증이며, SDK 계약·선택 항목 생략·표 재구성은 오프라인 fixture 테스트(tests/test_oberon_brands.py)로만 확인함.
-"""
-REVISION = '2026-11-12-oberon-1'
+"""뱅뱅 공식몰. 썸네일과 본문에서 분리한 개별 컷을 품번별로 검수하고 매핑한다."""
+REVISION = 'bangbang-gallery-2'
 CONFIG = {'site': 'https://bangbangmall.com',
  'hosts': ('bangbangmall.com', 'www.bangbangmall.com'),
  'brand': '뱅뱅',
  'aliases': ['뱅뱅', 'BANGBANG', 'BANG BANG'],
- 'detail_skip': 'cs_info',
+ 'detail_skip': r'cs_info|/(?:intro(?:_\w+)?|size_info)\.\w+$',
  'input': '([A-Z0-9][A-Z0-9-]{2,24}?)(?:_([A-Z0-9]{1,4}))?',
  'format': '색상코드를 제외한 기본 품번(영문 대문자·숫자). 자체상품코드에 색상코드가 있는 상품만 품번_색상코드 지정 가능'}
 
@@ -18,13 +15,15 @@ import html
 import io
 import json
 import re
+from concurrent.futures import ThreadPoolExecutor
 from urllib.error import HTTPError, URLError
 from urllib.parse import quote, urlencode, urljoin, urlsplit, parse_qs, unquote
 from urllib.request import Request, build_opener
 
 from bs4 import BeautifulSoup
 from PIL import Image, UnidentifiedImageError
-from crawler_rules import check_public_image, validate_gallery_image, gallery_slots
+from crawler_rules import check_public_image
+from local_images import crop_url, wing_image_url_allowed
 from detail_store import excel_detail
 from regular_price import amount, collect_regular_price, merge_regular_prices
 
@@ -226,58 +225,172 @@ def shot_problem(result, url, context=''):
     return ''
 
 
-def screen_shots(ctx, urls, cache, seen=None, contexts=None):
-    """규칙을 통과한 개별 컷 URL 목록(원래 순서). 같은 바이트는 1장만."""
-    seen = set() if seen is None else seen
-    accepted = []
-    for url in urls:
+def short_source(url):
+    """Keep functional query parameters. Drop only fragments and tracking keys."""
+    parts = urlsplit(url)
+    if parts.scheme not in ('http', 'https') or not parts.hostname or parts.username or parts.password:
+        return ''
+    query = '&'.join(field for field in parts.query.split('&')
+                     if not re.match(r'(?:utm_\w+|gclid|fbclid|icid)=', field, re.I))
+    source = parts._replace(query=query, fragment='').geturl()
+    return quote(source, safe=':/?&=%+~!-_')
+
+
+def crop_address(source, box, fmt):
+    """Use the Hub crop service. Never truncate the source path or coordinates."""
+    url = crop_url(source, box, source_format=fmt)
+    if not wing_image_url_allowed(url):
+        # Zero origins are the default. Quality is optional, the bounds are not.
+        url = re.sub(r'&c[xy]=0(?=&|$)', '', url)
+        if not wing_image_url_allowed(url):
+            url = url.replace('&q=95&', '&')
+    return url if wing_image_url_allowed(url) else ''
+
+
+def photo_regions(image):
+    """Separate full-width poses, flat lays and close-ups at white gutters.
+
+    The small color key above the product information is not a full-size shot.
+    The black labels on the left mark the common product-information crop.
+    """
+    w, h = image.size
+    mask = image.convert('L').resize((150, h), Image.Resampling.BOX).point(lambda p: 255 if p < 244 else 0)
+    pixels = mask.tobytes()
+    bands = []
+    for y in range(h):
+        if pixels.count(255, y * 150, (y + 1) * 150) < 3:
+            continue
+        if bands and y - bands[-1][1] <= max(2, w // 160):
+            bands[-1][1] = y + 1
+        else:
+            bands.append([y, y + 1])
+
+    boxes = []
+    labels = []
+    for index, (top, bottom) in enumerate(bands):
+        height = bottom - top
+        if height < w * .025:
+            continue
+        region = mask.crop((0, top, 150, bottom))
+        left, _, right, _ = region.getbbox()
+        if not boxes and .032 * w <= height <= .10 * w and 7 <= left <= 14:
+            # Bangbang's text fields begin with a black rounded label.
+            if region.crop((11, 0, 32, height)).histogram()[255] > 21 * height * .45:
+                labels.append(index)
+        if height < .40 * w or height > 1.8 * w or right - left < 20:
+            continue
+        if region.histogram()[255] < 150 * height * .07:
+            continue
+        # Give the product breathing room but stop halfway to either
+        # neighbour. Never include the next shot, heading or AI caption.
+        before = bands[index-1][1] if index else 0
+        after = bands[index+1][0] if index + 1 < len(bands) else h
+        full_bleed = left <= 2 and right >= 148
+        margin = 0 if full_bleed else round(.13 * w)
+        y0 = top - min(margin, (top - before) // 2)
+        y1 = bottom + min(margin, (after - bottom) // 2)
+        if y1 - y0 > 1.8 * w:
+            y0, y1 = top, bottom
+        # On the older templates close-ups can be just under 500px tall.
+        # Trim only empty side margins when a wide region needs it.
+        width = min(w, int(1.8 * (y1-y0)))
+        x = (w-width) // 2
+        if left * w / 150 < x or right * w / 150 > w - x:
+            x = 0
+        boxes.append(('pose' if full_bleed else 'product', (x, y0, w-x, y1)))
+
+    if len(labels) >= 3 and boxes:
+        top = bands[labels[0]][0]
+        last = bands[labels[-1]][1]
+        stop = boxes[0][1][1]
+        if last < stop and stop - last < .55 * w:
+            previous = bands[labels[0]-1][1] if labels[0] else 0
+            boxes.append(('notice', (0, max(previous, top-w//24), w, stop)))
+    return boxes
+
+
+def collect_photos(ctx, pages, detail_urls):
+    """One ordered, verified gallery, independent of color/slot count."""
+    cache = {}
+    plan = []
+    groups = []
+    for page in pages:
+        doc, final = page['doc'], page['final']
+        groups.extend(gallery_groups(ctx, doc, final, page['number']))
+        for urls in linked_images(doc, page['text'], final).values():
+            for url in urls:
+                if not any(url in group for group in groups):
+                    groups.append(variants(url))
+    for group in groups:
+        plan.append(('thumbnail', group, None))
+
+    for source in detail_urls:
         ctx.checkpoint()
-        result = inspect(ctx, url, cache)
-        problem = shot_problem(result, url, (contexts or {}).get(url, ''))
-        if problem:
-            ctx.log('사진 후보 제외: ' + problem + ' / ' + url, 'WARNING')
+        url = short_source(source)
+        if not url or not wing_image_url_allowed(url, ctx.log):
             continue
-        if result['digest'] in seen:
+        path = unquote(urlsplit(url).path)
+        if re.search(r'(?:_s|_size|size_?chart|size_?guide)\.\w+$', path, re.I):
+            if ctx.enabled('detail_page'):
+                plan.append(('size', [url], None))
             continue
-        seen.add(result['digest'])
-        accepted.append(url)
-        ctx.log('사진 후보 채택: ' + str(result['format']) + ' ' + str(result['width']) + 'x' + str(result['height']) + ' / ' + url, 'INFO')
-    return accepted
-
-
-def first_open(ctx, variants, cache):
-    """같은 사진의 big→medium→small 등 후보 중 실제 열리는 첫 주소."""
-    for url in variants:
-        if inspect(ctx, url, cache)['status'] == 'accessible':
-            return url
-    return ''
-
-
-def auto_slots(ctx, urls, cache, mapping_evidence):
-    """공식 색상 연결이 확인된 사진만 자동 채택. 대표 1 + 추가 5슬롯."""
-    candidates = []
-    for url in urls:
-        result = inspect(ctx, url, cache)
+        if SHOT_NEGATIVE.search(path):
+            continue
+        result = inspect(ctx, url, cache, DETAIL_MAX_BYTES)
         if result['status'] != 'accessible':
+            ctx.log('상세 이미지 열기 실패 · ' + url, 'WARNING')
             continue
-        validation = validate_gallery_image(result['data'], role='product_shot', mapping_verified=True,
-            single_shot_verified=True, mapping_evidence=mapping_evidence,
-            content_evidence='공식 상품 갤러리 영역; 형식·픽셀·비율·제외 신호 검사 통과 ' + str(result['width']) + 'x' + str(result['height']))
-        candidates.append({'url': url, 'validation': validation})
-    main, extras, warning = gallery_slots(candidates)
-    if warning:
-        ctx.log(warning, 'WARNING')
-    return main or '', extras
+        if result['height'] <= 1.8 * result['width']:
+            cache[(url, POLICY['max_bytes'])] = result
+            plan.append(('product', [url], None))
+            continue
+        with Image.open(io.BytesIO(result['data'])) as sheet:
+            regions = photo_regions(sheet)
+        if not regions:
+            ctx.log('통이미지의 개별 사진 경계 미확인 · 원본은 제외합니다. ' + url, 'WARNING')
+        for role, box in regions:
+            if role == 'notice' and not ctx.enabled('detail_page'):
+                continue
+            address = crop_address(url, box, result['format'])
+            if not address:
+                ctx.log('크롭 URL 단축 후에도 200자 초과 · 해당 사진 제외', 'WARNING')
+                continue
+            plan.append((role, [address], (box[2]-box[0], box[3]-box[1])))
 
+    def check(entry):
+        role, urls, expected = entry
+        for raw in urls:
+            url = short_source(raw)
+            if not url or not wing_image_url_allowed(url, ctx.log):
+                continue
+            result = inspect(ctx, url, cache)
+            if result['status'] != 'accessible':
+                continue
+            if expected and (result['width'], result['height']) != expected:
+                ctx.log('크롭 응답 크기 불일치 · 사진 제외 ' + url, 'WARNING')
+                continue
+            if role not in ('size', 'notice') and shot_problem(result, url):
+                continue
+            return role, url, result['digest']
+        return None
 
-def apply_images(ctx, record, main, extras):
-    if ctx.enabled('main_image'):
-        record['main_image'] = main
-    if ctx.enabled('additional_images'):
-        record['additional_images'] = ','.join(extras)
-
-
-# ── 상세 HTML: 상품 이미지 + 상품정보고시 + 사이즈표(그림→표→주석) ──
+    ctx.stage('썸네일과 상세 크롭 사진 확인')
+    gallery, info, seen = [], [], set()
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        for entry, checked in zip(plan, pool.map(check, plan)):
+            if not checked:
+                ctx.log('접근 또는 규격 확인 실패로 제외 · ' + entry[1][0], 'WARNING')
+                continue
+            role, url, digest = checked
+            if digest in seen:
+                continue
+            seen.add(digest)
+            if role in ('size', 'notice'):
+                info.append((role, url))
+            else:
+                gallery.append((role, url))
+    ctx.log(f'갤러리 {len(gallery)}장 · 모델컷은 사진 제외하기에서 제외한 후 색상을 매핑해주세요.', 'INFO')
+    return gallery, info
 TH = '<th style="border:1px solid #ddd;padding:6px 10px;background:#f6f6f6;text-align:left">'
 TD = '<td style="border:1px solid #ddd;padding:6px 10px">'
 TABLE = '<table style="width:100%;border-collapse:collapse;font-size:13px"><tbody>'
@@ -336,33 +449,29 @@ def size_section(blocks):
     return '<h3>사이즈 정보</h3>' + ''.join(parts) if parts else ''
 
 
-def detail_images(ctx, urls, cache):
-    """상세 이미지: 공개 접근 확인. 거부(403/404/HTML)는 해당 파일만 경고 후 생략, 일시 오류는 실패."""
-    kept = []
-    for url in dict.fromkeys(urls):
-        ctx.checkpoint()
-        result = inspect(ctx, url, cache, DETAIL_MAX_BYTES)
-        if result['status'] == 'accessible':
-            kept.append(url)
-        elif result['status'] == 'inaccessible':
-            ctx.log('상세 이미지 공개 접근 거부/없음 → 해당 파일만 생략: ' + url + ' / ' + ', '.join(result['reasons']), 'WARNING')
-        else:
-            raise CrawlError('선택한 상세 이미지 확인 미완료(일시 오류): ' + url)
-    return kept
-
-
-def build_detail(ctx, images, notice='', sizes=''):
-    markup = ''.join('<p><img src="' + html.escape(u, quote=True) + '" alt="상품 상세"></p>' for u in images)
-    markup = '<div>' + markup + notice + sizes + '</div>'
-    if not images and not notice and not sizes:
-        ctx.log('공식 상세 이미지·고시·사이즈표를 찾지 못했습니다. 없는 자료는 만들지 않습니다.', 'WARNING')
+def build_detail(ctx, gallery, info, notice='', sizes=''):
+    # Keep the uncut source out of previews and exports. Size/notice images
+    # are separate so the Hub can retain them when it rebuilds a reviewed SKU.
+    tags = []
+    heading = ''
+    for role, url in gallery + sorted(info, key=lambda pair: pair[0] != 'size'):
+        if not wing_image_url_allowed(url, ctx.log):
+            continue
+        if role in ('size', 'notice') and heading != role:
+            tags.append('<h3>사이즈 정보</h3>' if role == 'size' else '<h3>상품정보고시</h3>')
+            heading = role
+        label = {'size': '사이즈표', 'notice': '상품정보고시'}.get(role, '상품 사진')
+        tags.append(f'<img src="{html.escape(url, quote=True)}" alt="{label}">')
+    if not tags and not notice and not sizes:
+        ctx.log('구성할 수 있는 상품 사진과 정보가 없습니다.', 'WARNING')
         return ''
-    if not notice:
-        ctx.log('HTML 상품정보고시 표 없음(상세 이미지 안에 포함됐을 수 있음): 생략', 'INFO')
-    compact, overflow = excel_detail(markup)
+    markup = '<div>' + ''.join(tags) + notice + sizes + '</div>'
+    _, overflow = excel_detail(markup)
     if overflow:
         raise CrawlError('상세 HTML을 정리해도 Excel 셀 한도(32,767자) 초과')
-    return compact
+    # The review engine reads the headings and alt labels from the raw event.
+    # Leave Excel formatting to the SDK when exporting.
+    return markup
 
 
 def finish_failures(ctx, failures, emitted, raw):
@@ -371,9 +480,7 @@ def finish_failures(ctx, failures, emitted, raw):
     if not emitted:
         raise CrawlError('정확히 일치하는 공식 상품을 찾지 못했습니다: ' + raw)
 
-# ───────────────────────── Cafe24 공통 엔진 (혼합 매핑) ─────────────────────────
-# 1) 색상 옵션이 1개인 상품 페이지 또는 공식 옵션 연결 사진(link_image·색상 슬라이드)은 자동 결과(emit_result)
-# 2) 색상 연결이 없는 갤러리 사진은 수동 매핑 후보(emit_unmapped) — 사진 색감으로 추측하지 않음
+# Cafe24 상품 정보와 공식 갤러리
 SIZE_DIR = re.compile(r'/web/product/(extra/)?(big|medium|small|tiny)/')
 NOT_DETAIL = re.compile(r'xans-product-image|xans-product-addimage|listImg|keyImg|xans-layout|header|footer|sns|'
                         r'xans-product-relation|recent|review|board', re.I)
@@ -693,9 +800,9 @@ def crawl(ctx):
     base, requested = match[1], (match.group(2) if match.re.groups >= 2 else None)
     ctx.log(CONFIG['brand'] + ' 코드 버전: ' + REVISION, 'INFO')
     ctx.allow_automatic_results = True
-    wants = ctx.enabled('main_image') or ctx.enabled('additional_images')
-    cache, failures, emitted = {}, [], set()
-    pages, manual, palette, details = [], [], [], ([], [], [])
+    wants = not ctx.metadata_only
+    failures, emitted = [], set()
+    pages, details = [], ([], [], [])
     try:
         ctx.stage(CONFIG['brand'] + ' 공식 품번 검색: ' + base)
         for number in find_products(ctx, base):
@@ -744,7 +851,7 @@ def crawl(ctx):
                 page = dict(doc=doc, text=text, final=final, number=number, style=style, colors=colors,
                             name=clean_name(name_raw, CONFIG['aliases'], [base, style + ('_' + page_code if page_code else '')]),
                             raw_name=name_raw, site_brand=tags[0].strip() if tags and CONFIG.get('title_brand') else '')
-                if ctx.enabled('detail_page'):
+                if wants or ctx.enabled('detail_page'):
                     images, pairs, blocks = detail_parts(ctx, doc, final, style)
                     details[0].extend(u for u in images if u not in details[0])
                     if pairs and not details[1]:
@@ -761,10 +868,12 @@ def crawl(ctx):
             if failures:
                 raise RuntimeError('상품 링크 수집 미완료: ' + ' / '.join(failures))
             raise CrawlError('정확히 일치하는 공식 상품을 찾지 못했습니다: ' + raw)
-        shared = ''
-        if ctx.enabled('detail_page'):
-            ctx.stage('공통 상세 HTML 구성')
-            shared = build_detail(ctx, detail_images(ctx, details[0], cache), notice_table(details[1]), size_section(details[2]))
+        gallery, shared = [], ''
+        if wants or ctx.enabled('detail_page'):
+            ctx.stage('상세페이지 개별 상품 사진 분리')
+            gallery, information = collect_photos(ctx, pages, details[0])
+            if ctx.enabled('detail_page'):
+                shared = build_detail(ctx, gallery, information, notice_table(details[1]), size_section(details[2]))
 
         def base_record(page):
             record = dict(product_code=base, product_name=page['name'], product_url=page['final'], **{'원본 상품명': page['raw_name']})
@@ -797,80 +906,44 @@ def crawl(ctx):
                 ctx.log('공식 판매가 확인 불가: 빈칸', 'WARNING')
             return value
 
-        def emit_auto(page, color, urls, evidence):
-            key = color['color_code'] or 'name:' + color['color_name']
-            if key in emitted:
-                ctx.log('이미 수집한 색상의 추가 링크 생략(첫 링크 기준): ' + page['final'], 'INFO')
-                return
-            record = base_record(page)
-            record.update(color=color['label'], color_name=color['color_name'], color_code=color['color_code'])
-            if ctx.enabled('size'):
-                record['size'] = joined(color['sizes'])
-            if ctx.enabled('price'):
-                record['price'] = page_price(page, color)
-            if wants:
-                ctx.stage(CONFIG['brand'] + ' 색상 ' + color['label'])
-                accepted = screen_shots(ctx, urls, cache)
-                main, extras = auto_slots(ctx, accepted, cache, evidence) if accepted else ('', [])
-                if not accepted:
-                    ctx.log(color['label'] + ': 공식 연결 사진이 검사를 통과하지 못해 이미지 빈칸', 'WARNING')
-                apply_images(ctx, record, main, extras)
-            ctx.emit_result(record)
-            emitted.add(key)
-
-        for page in pages:
-            ctx.checkpoint()
-            try:
-                photos = [first_open(ctx, g, cache) for g in gallery_groups(ctx, page['doc'], page['final'], page['number'])] if wants else []
-                photos = [u for u in photos if u]
-                if len(page['colors']) == 1 or not wants:
-                    evidence = '공식 상품 페이지의 색상 옵션이 1개' + (' (자체코드 ' + page['style'] + '_' + page['colors'][0]['color_code'] + ')' if page['colors'][0]['color_code'] else '')
-                    for color in page['colors']:
-                        emit_auto(page, color, photos if len(page['colors']) == 1 else [], evidence)
-                    continue
-                links = linked_images(page['doc'], page['text'], page['final'])
-                linked_digests = set()
+        if not wants:
+            # A price-only job doesn't request photos or open color mapping.
+            for page in pages:
                 for color in page['colors']:
-                    urls = links.get(color['original']) or links.get(color['color_name']) or []
-                    if not urls:
+                    key = color['color_code'] or 'name:' + color['color_name']
+                    if key in emitted:
                         continue
-                    for url in urls:
-                        result = inspect(ctx, url, cache)
-                        if result['status'] == 'accessible':
-                            linked_digests.add(result['digest'])
-                    if requested and color['color_code'] != requested:
-                        continue
-                    emit_auto(page, color, urls, '공식 색상 옵션 연결 이미지(link_image/색상 슬라이드): ' + color['original'])
-                for color in page['colors']:
-                    if color not in palette:
-                        palette.append(color)
-                if requested:
-                    ctx.log('지정 색상과 공식 연결이 없는 공통 사진은 수동 후보에서 제외합니다.', 'INFO')
-                    continue
-                for url in screen_shots(ctx, photos, cache, set(linked_digests)):
-                    manual.append((url, page))
-            except CrawlError as exc:
-                message = page['final'] + ': ' + str(exc)
-                failures.append(message)
-                ctx.fail_item(message)
-        if manual:
-            ctx.stage('수동 색상 매핑 후보 전송')
-            first = pages[0]
-            common = base_record(first)
-            records = [base_record(p) for p in pages] if ctx.enabled('regular_price') else []
+                    record = dict(base_record(page), color=color['label'],
+                                  color_name=color['color_name'], color_code=color['color_code'])
+                    if ctx.enabled('size'):
+                        record['size'] = joined(color['sizes'])
+                    if ctx.enabled('price'):
+                        record['price'] = page_price(page, color)
+                    ctx.emit_result(record)
+                    emitted.add(key)
+        else:
+            if not gallery:
+                raise CrawlError('뱅뱅 상품 조회 성공 · 사용 가능한 썸네일 또는 상세 크롭 사진 없음')
+            # A linked thumbnail can itself be a model shot. Pre-assigning
+            # it would delete the color when its only linked shot is excluded.
+            palette = [color for page in pages for color in page['colors']]
+            colors = palette_of(palette)
+            common = base_record(pages[0])
             if ctx.enabled('regular_price'):
-                merge_regular_prices(ctx, common, records)
+                merge_regular_prices(ctx, common, [base_record(p) for p in pages])
             if ctx.enabled('size'):
                 common['size'] = common_value(ctx, [joined(c['sizes']) for c in palette], '사이즈')
+                for entry in colors:
+                    entry['size'] = joined(size for color in palette
+                                           if color['color_name'] == entry['color_name']
+                                           and color['color_code'] == entry['color_code']
+                                           for size in color['sizes'])
             if ctx.enabled('price'):
-                common['price'] = common_value(ctx, [page_price(p, c) for p in pages for c in p['colors'] if c in palette], '판매가')
-            colors = palette_of(palette)
-            for url, page in manual:
-                record = dict(common)
-                record['product_url'] = first['final']
-                ctx.emit_unmapped(record, colors, url, shared_detail_html=shared)
+                common['price'] = common_value(ctx, [page_price(p, c) for p in pages for c in p['colors']], '판매가')
+            ctx.stage('썸네일과 상세 크롭 사진을 수동 매핑 후보로 전송')
+            for _, url in gallery:
+                ctx.emit_unmapped(common, colors, url, shared_detail_html=shared)
             emitted.add('manual')
-            ctx.log('공식 연결 없는 사진 ' + str(len(manual)) + '장을 색상 매핑 후보로 전송했습니다.', 'SUCCESS')
         finish_failures(ctx, failures, emitted, raw)
     except Exception as exc:
         if not failures:

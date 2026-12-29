@@ -232,6 +232,12 @@ def rebuild_detail(job,group,items,*,lookups=None):
     import html
     import detail_information
     chosen=list(dict.fromkeys(image['url'] for image in group['images']))
+    if job.brand.get('mapping_detail_mode')=='reviewed_gallery':
+        # The adapter emits one verified gallery plus an explicit common
+        # information section. Never refetch the composite or OCR the photos.
+        source=next(filter(None, map(automatic_photo_review.original_detail,items)), '')
+        tail=automatic_photo_review.notice_and_sizes(source)
+        return ''.join('<img src="'+html.escape(url,quote=True)+'" alt="상품 사진">' for url in chosen)+tail
     # Do not append a removed option's color-specific notice or diagram.
     active=[]
     for item in items:

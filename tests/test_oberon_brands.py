@@ -153,7 +153,7 @@ class Contract(unittest.TestCase):
 
 class Cafe24Hybrid(unittest.TestCase):
     def test_every_cafe24_brand_splits_linked_and_unlinked_photos(self):
-        for key in ['adhoc_official', 'bangbang_official', 'decoand_official', 'crocodile_official', 'disneygolf_official', 'renomakids_official', 'minimum_official']:
+        for key in ['adhoc_official', 'decoand_official', 'crocodile_official', 'disneygolf_official', 'renomakids_official', 'minimum_official']:
             with self.subTest(key=key):
                 module = load(key)
                 rows, failures, error, net = run(module, key, 'TS1001', ALL, cafe24_routes(module))
@@ -182,12 +182,39 @@ class Cafe24Hybrid(unittest.TestCase):
                 self.assertEqual(manual[0]['_unmapped']['shared_detail_html'], detail)
 
     def test_single_color_page_is_fully_automatic(self):
-        module = load('bangbang_official')
-        rows, failures, error, net = run(module, 'bangbang_official', 'TS1001', ALL, cafe24_routes(module, single=True))
+        module = load('adhoc_official')
+        rows, failures, error, net = run(module, 'adhoc_official', 'TS1001', ALL, cafe24_routes(module, single=True))
         self.assertIsNone(error, failures)
         self.assertEqual(len(rows), 1)
         self.assertIsNone(rows[0]['_unmapped'])
         self.assertEqual(rows[0]['색상'], '블랙 (BK)')
+
+    def test_bangbang_keeps_linked_thumbnails_and_detail_for_review(self):
+        for single in (True, False):
+            module = load('bangbang_official')
+            rows, failures, error, net = run(module, 'bangbang_official', 'TS1001', ALL, cafe24_routes(module, single=single))
+            self.assertIsNone(error, failures)
+            self.assertEqual([r['대표이미지'].split('/')[-1] for r in rows],
+                             ['main.jpg', 'extra1.jpg', 'extra2.jpg', 'black.jpg', 'd1.jpg'])
+            for row in rows:
+                self.assertNotIn('preassigned_color_id', row['_unmapped'])
+                self.assertEqual(len(row['_unmapped']['colors']), 1 if single else 2)
+                self.assertEqual(row['_unmapped']['colors'][0]['size'], '090,095')
+                self.assertEqual((row['판매가'], row['정상가'], row['상품명']), (39000, 59000, '데일리 반팔티'))
+                self.assertNotIn('d404', row['상세페이지 HTML'])
+                self.assertNotIn('bn_pay', row['상세페이지 HTML'])
+                self.assertNotIn('/common/', row['상세페이지 HTML'])
+
+    def test_bangbang_image_and_metadata_selections_are_independent(self):
+        module = load('bangbang_official')
+        rows, failures, error, net = run(module, 'bangbang_official', 'TS1001', ['additional_images'], cafe24_routes(module))
+        self.assertIsNone(error, failures)
+        self.assertTrue(any(r['추가이미지'].endswith('/d1.jpg') for r in rows))
+        self.assertFalse(any(r['상세페이지 HTML'] for r in rows))
+        rows, failures, error, net = run(module, 'bangbang_official', 'TS1001', ['price'], cafe24_routes(module))
+        self.assertIsNone(error, failures)
+        self.assertEqual(net.images, [])
+        self.assertEqual([r['판매가'] for r in rows], [39000, 39000])
 
     def test_unselected_optional_items_make_no_dedicated_requests(self):
         module = load('renomakids_official')
