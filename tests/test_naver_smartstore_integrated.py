@@ -474,4 +474,129 @@ class Tests(unittest.TestCase):
   with patch.object(c,'broker_collect',return_value=[{'product':{'id':'13885830324','channel':{'url':'other'}}}]):
    with self.assertRaisesRegex(ValueError,'스토어'):c.crawl(ctx)
 
+class ShoppingWindowTests(unittest.TestCase):
+ home='https://shopping.naver.com/window/outlet/store/102352219'
+ number='13740806595'
+ sku='SHBAX24200'
+ link='https://shopping.naver.com/window-products/outlet/13740806595'
+
+ def setUp(self):
+  store=patch.object(c,'STORE',c.store_slug(self.home))
+  store.start();self.addCleanup(store.stop)
+  self.channel={'channelNo':'102352219','channelUid':'si-test','channelName':'SI'}
+  name='씨 긴팔 블라우스 '+self.sku
+  self.product=dict(id=self.number,name=name,channel=self.channel,
+   naverShoppingSearchInfo={'modelName':name},salePrice=239000,discountedSalePrice=19000,
+   options=[{'groupName':'색상'},{'groupName':'사이즈'}],
+   optionCombinations=[dict(optionName1=color,optionName2=size,price=0)
+    for color in ('카키 프린트','네이비 프린트') for size in ('55','66','77')])
+  self.page=Mock(url=self.home)
+  def navigate(url,**kwargs):
+   self.page.url=url
+   return Mock(status=200)
+  self.page.goto.side_effect=navigate
+  self.page.is_closed.return_value=False
+
+ def markup(self):
+  state={'channel':{'id':'102352219'},'product':self.product}
+  return '<title>SI</title><script>window.__PRELOADED_STATE__='+json.dumps(state)+'</script>'
+
+ def test_entry_and_store_round_trip(self):
+  for link in [self.home+'/?tr=swhl#home',self.home.removeprefix('https://')]:
+   heads,rows=parse_input({'codes':self.number+'\n'+self.sku,'store_url':link},{'store_input':True})
+   self.assertEqual(heads,['품번','스토어 주소'])
+   self.assertEqual(rows,[[self.number,self.home],[self.sku,self.home]])
+   self.assertEqual(c.store_slug(rows[0][1]),self.home)
+  self.assertEqual(c.product_url(self.number),self.link)
+  self.assertEqual(c.resolve_numbers(Mock(),Mock(),self.number,page=self.page),[self.number])
+  self.page.goto.assert_not_called()
+
+ def test_invalid_hosts_and_product_instead_of_store(self):
+  for invalid in (self.link,self.home+'/search',self.home+'x',self.home.replace('shopping.','shopping.naver.com.evil.'),
+                  self.home.replace('https://','https://user@'),self.home.replace('outlet','..')):
+   with self.subTest(invalid=invalid):
+    with self.assertRaises(ValueError):parse_input({'codes':self.sku,'store_url':invalid},{'store_input':True})
+    with self.assertRaises(ValueError):c.store_slug(invalid)
+
+ def test_window_results_ignore_other_channel_and_duplicates(self):
+  self.page.locator.return_value.inner_text.return_value='상품 검색 중'
+  row=[self.link+'?tr=swhl',json.dumps(dict(content_source_origin='chnl_no',content_source='102352219',
+   slot_dtl_chnl_prod_nm=self.product['name']))]
+  self.page.locator.return_value.evaluate_all.side_effect=[[],[
+   row,row,[self.link+'1','{"content_source_origin":"chnl_no","content_source":"555"}'],
+   [self.link+'2','{"slot_dtl_chnl_prod_nm":"SHBAX242001"}'],
+   [self.link.replace('/outlet/','/department/'),'{}']]]
+  self.assertEqual(c.resolve_numbers(Mock(),Mock(),self.sku,page=self.page),[self.number])
+  self.assertEqual(self.page.goto.call_args.args[0],self.home+'/search?q='+self.sku)
+
+ def test_no_result_and_access_failure_are_distinct(self):
+  self.page.locator.return_value.evaluate_all.return_value=[]
+  self.page.locator.return_value.inner_text.return_value='검색된 상품이 없습니다.'
+  with self.assertRaisesRegex(ValueError,'0건'):c.window_search(Mock(),self.page,self.sku)
+  self.page.goto.side_effect=lambda *a,**k:Mock(status=429)
+  with self.assertRaisesRegex(ValueError,'HTTP 429'):c.window_search(Mock(),self.page,self.sku)
+
+ def test_read_window_product_and_contents(self):
+  self.page.content.return_value=self.markup()
+  source='<div class="se-main-container"><p>블라우스</p></div>'
+  request=Mock(url='https://shopping.naver.com/product-detail/v2/channels/si-test/products/'+self.number+'/contents/13680177161/PC')
+  request.response.return_value.status=200
+  request.response.return_value.body.return_value=json.dumps({'renderContent':source}).encode()
+  def goto(url,**kwargs):
+   self.page.url=url
+   self.page.on.call_args.args[1](request)
+   return Mock(status=200)
+  self.page.goto.side_effect=goto
+  with patch.object(c,'enrich_notice'):
+   product,body,link=c.read_product_page(Mock(),Mock(),self.number,page=self.page)
+   self.assertEqual((product,body,link),(self.product,source,self.link))
+   self.page.url=self.home
+   request.url=request.url.replace('/si-test/','/other/')
+   with self.assertRaisesRegex(ValueError,'채널 불일치'):
+    c.read_product_page(Mock(),Mock(),self.number,page=self.page)
+
+ def test_only_reuse_a_tab_from_this_store(self):
+  self.page.url=self.link
+  self.page.content.return_value=self.markup()
+  wrong=Mock(url=self.link+'8')
+  wrong.content.return_value=self.markup().replace('102352219','102352218')
+  smart=Mock(url='https://smartstore.naver.com/si')
+  self.assertIs(c.existing_product_tab(Mock(pages=[wrong,smart,self.page])),self.page)
+  with self.assertRaisesRegex(ValueError,'매장 탭 필요'):c.existing_product_tab(Mock(pages=[smart,wrong]))
+
+ def test_browser_results_must_match_store_and_number(self):
+  for product in (dict(self.product,channel={}),dict(self.product,channel=dict(channelNo='102352218')),
+                  dict(self.product,id='13740806594')):
+   with self.subTest(product=product['id']),patch.object(c,'broker_collect',return_value=[{'product':product}]):
+    ctx=Mock(product_code=self.number,item={'스토어 주소':self.home})
+    with self.assertRaisesRegex(ValueError,'불일치'):c.crawl(ctx)
+    ctx.emit_result.assert_not_called()
+
+ def test_code_and_number_export_same_model_options_and_price(self):
+  for identifier in [self.sku,self.number]:
+   ctx=Mock(product_code=identifier,item={'스토어 주소':self.home})
+   ctx.enabled.side_effect=lambda key:key in {'size','price','regular_price'}
+   with patch.object(c,'broker_collect',return_value=[{'product':self.product,'source':''}]):
+    c.crawl(ctx)
+   rows=[call.args[0] for call in ctx.emit_result.call_args_list]
+   self.assertEqual([(r['color_name'],r['size']) for r in rows],[('카키 프린트','55,66,77'),('네이비 프린트','55,66,77')])
+   for row in rows:
+    self.assertEqual((row['스토어 주소'],row['상품번호'],row['product_url']),(self.home,self.number,self.link))
+    self.assertEqual((row['product_code'],row['price'],row['regular_price']),(self.sku,19000,239000))
+    self.assertEqual(row['원본 품번'],self.product['name'])
+  self.assertFalse(c.window_model({'name':'AB100 CD200'},self.number,''))
+
+ def test_portal_price_only_never_requires_photo_candidates(self):
+  import tempfile
+  from crawler_sdk import CrawlContext
+  with tempfile.TemporaryDirectory() as tmp:
+   headers=['품번','상품명','색상','상품 링크','판매가','정상가','사이즈']
+   ctx=CrawlContext('unused',Path(tmp)/'out.xlsx',0,['price','regular_price','size'],headers,
+                    lambda:None,lambda *a,**k:None,input_item={'품번':self.number,'스토어 주소':self.home},mapping_mode='manual')
+   ctx.configure_collection(c.__file__)
+   with patch.object(c,'broker_collect',return_value=[{'product':self.product}]),patch.object(c,'photo_candidates') as photos:
+    c.crawl(ctx);ctx.finish()
+    photos.assert_not_called()
+
+
 if __name__=='__main__':unittest.main()
