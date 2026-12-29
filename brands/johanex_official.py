@@ -49,7 +49,7 @@ def search_terms(value):
         terms.append(code[:split] + '-' + code[split:])
         # Keep the entire number. The last digit can be a separately
         # indexed revision, e.g. J4D1C-21-1, even when entered as J4D1C211.
-        if re.fullmatch(r'\d{3,4}', suffix[0]):
+        if re.fullmatch(r'\d{3,}', suffix[0]):
             stem, tail = code[:split], code[split:]
             terms.extend((stem + '-' + tail[:-1] + '-' + tail[-1], code[:-1] + '-' + tail[-1]))
     return list(dict.fromkeys(q for q in terms if q))
@@ -166,9 +166,8 @@ def model_number(doc, body, variant_term=''):
     if len(found) != 1:
         return ''
     model = next(iter(found.values()))
-    # The full search J4D1C-21-1 uniquely identifies a product whose
-    # shared detail images say J4D1C-21. Never shorten the search itself
-    # or override an explicit model number from the product page.
+    # Shared images may omit the revision and place the hyphen differently
+    # (Z6D1U303-1 -> Z6D1U-303). An explicit model above always takes priority.
     if variant_term and compact(model) == compact(variant_term.rsplit('-', 1)[0]):
         return variant_term
     return model
@@ -176,11 +175,14 @@ def model_number(doc, body, variant_term=''):
 
 def find_product(ctx, value, direct):
     expected = compact(value)
-    seen, errors = set(), []
+    typed = SEPARATORS.sub('-', unicodedata.normalize('NFKC', value).strip())
+    seen, errors, mismatches = set(), [], []
     for term in ([''] if direct else search_terms(value)):
         candidates = [direct] if direct else search(ctx, term)
         variant_term = ''
-        if re.fullmatch(r'.*[A-Z]-?\d{2}-\d', term):
+        # Require a unique full-code search hit. Don't reinterpret a padded
+        # model like Z6D1V1000 as Z6D1V100-0 unless the user supplied "-0".
+        if re.search(r'\d{2,}-\d$', term) and (not term.endswith('-0') or typed.endswith('-0')):
             candidates = list(dict.fromkeys(candidates))
             if len(candidates) == 1:
                 variant_term = term
@@ -204,12 +206,14 @@ def find_product(ctx, value, direct):
                     # a 1+1 bundle with unrelated 선택1/선택2 option pairs.
                     colors = palette(doc, ctx.enabled('size'))
                     return doc, url, model, body, colors
+                if model not in mismatches:
+                    mismatches.append(model)
             except ProductError as exc:
                 errors.append(str(exc))
     if errors:
         raise ProductError(' / '.join(errors[:3]))
-    if seen:
-        raise ProductError('요하넥스 검색 결과 중 품번 전체가 일치하는 상품 없음 · ' + value)
+    if mismatches:
+        raise ProductError(f'요하넥스 검색 결과 있음 · 품번 전체 불일치 · 입력 {value} · 상세 {", ".join(mismatches[:3])}')
     raise ProductError('요하넥스 공식몰 검색 결과 0건 · ' + value)
 
 

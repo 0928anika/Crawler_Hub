@@ -124,6 +124,41 @@ class JohanexTests(unittest.TestCase):
                 self.assertEqual(record['색상코드'], '049')
                 self.assertIn('J4D1C-21_02.jpg', record['상세페이지 HTML'])
 
+    def test_three_digit_shared_body_with_revision(self):
+        doc = product('Z6D1U-303', pid=1038, options=[('블랙(BK)', '55'), ('아이보리(IV)', '66')])
+        doc.select_one('#prdDetail').replace_with(soup(
+            '<div id="prdDetail"><img ec-data-src="/2026-Z/Z6D1U-303/Z6D1U-303.jpg"></div>'))
+
+        def respond(ctx, url):
+            query = parse_qs(urlsplit(url).query)
+            if 'product_no' in query:
+                self.assertEqual(query['product_no'], ['1038'])
+                return doc
+            keyword = query['keyword'][0]
+            self.assertEqual(jo.compact(keyword), 'Z6D1U3031')
+            return results(1038) if keyword == 'Z6D1U303-1' else results()
+
+        for code in ('Z6D1U303-1', 'Z6D1U-303-1', 'Z6D1U3031', 'z6d1u 303_1'):
+            with self.subTest(code=code):
+                self.events.clear()
+                rows = self.collect(code, FIELDS, respond)
+                self.assertEqual(len(rows), 2)
+                self.assertEqual([c['color_code'] for c in rows[0]['unmapped']['colors']], ['BK', 'IV'])
+                self.assertIn('Z6D1U-303.jpg', rows[0]['unmapped']['shared_detail_html'])
+
+    def test_revision_is_never_dropped_or_assigned_to_another_style(self):
+        def respond(ctx, url):
+            query = parse_qs(urlsplit(url).query)
+            if 'product_no' in query:
+                return product('Z6D1U-304')
+            keyword = query['keyword'][0]
+            self.assertEqual(jo.compact(keyword), 'Z6D1U3032')
+            return results(1062) if keyword == 'Z6D1U303-2' else results()
+
+        with patch.object(jo, 'page', side_effect=respond):
+            with self.assertRaisesRegex(jo.ProductError, '품번 전체 불일치.*Z6D1U303-2.*Z6D1U304'):
+                jo.find_product(Mock(), 'Z6D1U303-2', '')
+
     def test_variant_match_requires_unique_result_and_no_explicit_conflict(self):
         for ambiguous in (True, False):
             def respond(ctx, url):

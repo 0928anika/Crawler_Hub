@@ -74,6 +74,8 @@
       "I5D1J-100",
       "J4D1C211",
       "J4D1C-21-1",
+      "Z6D1U303-1",
+      "Z6D1U3031",
       "https://johanex.co.kr/product/detail.html?product_no=1062"
     ],
     "pattern": "(?i)\\S(?:.*\\S)?",
@@ -179,5 +181,5 @@
     "추가이미지": "additional_images",
     "상세페이지 HTML": "detail_page"
   },
-  "code_hash": "e12e96e49ee67d91f5098927916ae003e9d8490f34daac0b11195f589a00fda7"
+  "code_hash": "b6d62d6609c069c1d06a400561d380220bccb2f533001208f50c405e6f2218c8"
 }
