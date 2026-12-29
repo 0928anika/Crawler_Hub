@@ -171,12 +171,16 @@ def category(doc, name):
     return kind[1] if kind else ''
 
 
+def gif_path(path):
+    return unquote(path).lower().endswith('.gif')
+
+
 def image_url(raw):
     if not raw:
         return ''
     parts = urlsplit(urljoin(SITE, raw.strip()))
     if (parts.scheme not in ('https', 'http') or parts.netloc.lower() not in IMAGE_HOSTS
-            or BANNER.search(unquote(parts.path))):
+            or BANNER.search(unquote(parts.path)) or gif_path(parts.path)):
         return ''
     path = quote(parts.path, safe='/%._~-')
     url = parts._replace(scheme='https', path=path, fragment='').geturl()
@@ -224,6 +228,9 @@ def pictures(ctx, doc, full, row):
                                     tls_compatibility=True)
         if result['status'] != 'accessible':
             return None, '', ' / '.join(result['reasons'])
+        # A CDN can return a GIF through an extensionless URL or a redirect.
+        if result.get('format') == 'GIF' or gif_path(urlsplit(result.get('final_url') or url).path):
+            return None, '', 'GIF 이미지'
         validation = None
         if url in gallery:
             validation = validate_gallery_image(

@@ -151,6 +151,49 @@ class EleganceTests(unittest.TestCase):
         self.assertNotIn('onerror', row['detail_page'])
         self.assertEqual(check.call_count, 7)
 
+    def test_gif_urls_skipped_before_download_and_static_body_order_preserved(self):
+        doc = product()
+        doc.select_one('.xans-product-addimage').insert(0, soup('<img src="/cover.GIF?v=3">'))
+        doc.select_one('[src="/info.jpg"]').insert_before(soup('''
+            <img data-src="/motion.gIf?ver=1#preview" src="/lazy.jpg">
+            <img ec-data-src="/motion%2EGIF" src="/lazy2.jpg">
+            <img src="/flat.jpg?label=gift">
+        '''))
+        ctx = context('JTFH020_J', 'main_image', 'additional_images', 'detail_page')
+        row = {}
+        with patch.object(ep, 'check_public_image', side_effect=photo) as check:
+            ep.pictures(ctx, doc, 'JTFH020J', row)
+        ctx.fail_item.assert_not_called()
+        self.assertFalse(any(re.search(r'cover|motion|lazy', call.args[0]) for call in check.call_args_list))
+        self.assertEqual(row['main_image'], ep.SITE + '/main.jpg')
+        self.assertEqual([img['src'] for img in soup(row['detail_page']).select('img')],
+                         [ep.SITE + path for path in ('/JTFH020J_800_SS1.jpg', '/flat.jpg?label=gift', '/info.jpg')])
+
+    def test_detail_rejects_gif_bytes_and_redirects_even_without_gif_extension(self):
+        doc = product()
+        doc.select_one('[src="/info.jpg"]').insert_before(soup(
+            '<img src="/image"><img src="/disguised.jpg"><img src="/redirect">'))
+
+        gif = BytesIO()
+        Image.new('P', (20, 20)).save(gif, 'GIF')
+
+        def fetch(request, **kwargs):
+            url = request.full_url
+            data = gif.getvalue() if url.endswith(('/image', '/disguised.jpg')) else photo(url)['data']
+            response = BytesIO(data)
+            response.headers = {'Content-Type': 'image/jpeg'}
+            response.geturl = lambda: ep.SITE + '/animation.GIF?v=1' if url.endswith('/redirect') else url
+            return response
+
+        ctx = context('JTFH020_J', 'detail_page')
+        row = {}
+        with patch('crawler_rules.public_opener') as opener:
+            opener.return_value.open.side_effect = fetch
+            ep.pictures(ctx, doc, 'JTFH020J', row)
+        ctx.fail_item.assert_not_called()
+        self.assertEqual([img['src'] for img in soup(row['detail_page']).select('img')],
+                         [ep.SITE + '/JTFH020J_800_SS1.jpg', ep.SITE + '/info.jpg'])
+
     def test_single_image_reuse_without_detail_requests(self):
         doc = product()
         doc.select_one('.xans-product-addimage').clear()

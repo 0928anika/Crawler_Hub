@@ -54,7 +54,7 @@
     "detail_page": {
       "supported": true,
       "status": "conditional",
-      "reason": "색상별 상세 이미지와 실측·소재가 담긴 상품정보 이미지를 유지합니다. 공통 포장·배송 안내와 빈 이미지는 제외합니다."
+      "reason": "색상별 상세 이미지와 실측·소재가 담긴 상품정보 이미지를 유지합니다. GIF, 공통 포장·배송 안내와 빈 이미지는 제외합니다."
     },
     "size": {
       "supported": false,
@@ -158,7 +158,7 @@
       "label": "상세페이지",
       "supported": true,
       "status": "conditional",
-      "reason": "색상별 상세 이미지와 실측·소재가 담긴 상품정보 이미지를 유지합니다. 공통 포장·배송 안내와 빈 이미지는 제외합니다."
+      "reason": "색상별 상세 이미지와 실측·소재가 담긴 상품정보 이미지를 유지합니다. GIF, 공통 포장·배송 안내와 빈 이미지는 제외합니다."
     }
   },
   "column_fields": {
@@ -175,5 +175,5 @@
     "추가이미지": "additional_images",
     "상세페이지 HTML": "detail_page"
   },
-  "code_hash": "b5d6b89dc9953f2172fdea7cd5fbd173bf089d413d684458499accbe57d0c9dd"
+  "code_hash": "7207760ba14722d22dc081256d1d4bb08cc5110b07f8491fb5214a04d100d8b4"
 }
