@@ -1,0 +1,187 @@
+{
+  "id": "abcmart_official",
+  "name": "ABC마트",
+  "category": "신발·멀티브랜드",
+  "crawl_source": "공식 홈페이지",
+  "script": "abcmart_official.py",
+  "execution_level": 1,
+  "interface": "portal_v1",
+  "mapping_mode": "manual",
+  "image_mode": "url",
+  "hybrid_mapping": true,
+  "image_color_mapping": "hybrid",
+  "official_color_codes": true,
+  "output_headers": [
+    "품번",
+    "상품명",
+    "색상",
+    "상품 링크",
+    "색상명",
+    "색상코드",
+    "사이즈",
+    "판매가",
+    "정상가",
+    "카테고리",
+    "대표이미지",
+    "추가이미지",
+    "상세페이지 HTML",
+    "원본 상품명",
+    "브랜드",
+    "상품코드"
+  ],
+  "extensions": [],
+  "capabilities": {
+    "size": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "상품 옵션 전체(품절 포함). 입점 상품은 색상별 사이즈."
+    },
+    "price": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "화면 판매가 displayProductPrice. 쿠폰 적용가 아님."
+    },
+    "regular_price": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "정가 normalAmt. 없으면 빈칸, 판매가로 대체하지 않음."
+    },
+    "category": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "상품 화면 분류(신발 > 스니커즈 > 캔버스/단화)."
+    },
+    "main_image": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 상품 사진 첫 컷 원본(1000~1200px)."
+    },
+    "additional_images": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 상품 사진 나머지. 5칸 미만이면 마지막 사진 반복."
+    },
+    "detail_page": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "판매자 상세 이미지·글 + 브랜드 사이즈 변환표 + 상품정보제공 고시. 입점사 공통 안내 이미지는 제외."
+    }
+  },
+  "guide": {
+    "example": "A10349C",
+    "examples": [
+      "A10349C",
+      "DR6091",
+      "DR6091-104",
+      "1010107968",
+      "https://abcmart.a-rt.com/product/new?prdtNo=1010107968"
+    ],
+    "pattern": "^(?:https?://\\S+|[0-9A-Za-z가-힣][0-9A-Za-z가-힣 _./+()-]{3,})$",
+    "format": "스타일코드(상품 화면 표시), 스타일코드-색상코드, 상품코드 10자리 또는 상품 링크",
+    "notes": "스타일코드가 같은 색상은 모두 수집합니다(나이키 DR6091 → 4색). 그랜드스테이지 전용 상품은 수집하지 않습니다.",
+    "method": "공식 검색 후 스타일코드가 정확히 같은 상품만 수집.",
+    "required_columns": [
+      "품번"
+    ],
+    "invalid_examples": [
+      "",
+      "A1"
+    ],
+    "validation_note": "입력 형식 검사이며 실제 상품 존재 확인은 실행 시 수행"
+  },
+  "notes": "ABC마트 온라인몰(abcmart.a-rt.com). 자사 상품은 색상별 자동 완료, 한 페이지에 색상이 여러 개인 입점 상품은 색상 매핑. 2026-12-30 실사이트 확인.",
+  "photo_exclusion": true,
+  "fields": {
+    "product_code": {
+      "label": "품번",
+      "supported": true,
+      "status": "conditional",
+      "reason": "출력 컬럼 지원 · 상품별 누락 가능"
+    },
+    "product_name": {
+      "label": "상품명",
+      "supported": true,
+      "status": "conditional",
+      "reason": "출력 컬럼 지원 · 상품별 누락 가능"
+    },
+    "color": {
+      "label": "색상",
+      "supported": true,
+      "status": "conditional",
+      "reason": "출력 컬럼 지원 · 상품별 누락 가능"
+    },
+    "product_url": {
+      "label": "상품 링크",
+      "supported": true,
+      "status": "conditional",
+      "reason": "출력 컬럼 지원 · 상품별 누락 가능"
+    },
+    "size": {
+      "label": "사이즈",
+      "supported": true,
+      "status": "conditional",
+      "reason": "상품 옵션 전체(품절 포함). 입점 상품은 색상별 사이즈."
+    },
+    "barcode": {
+      "label": "바코드",
+      "supported": false,
+      "status": "unsupported",
+      "reason": "독립 결과 컬럼 없음"
+    },
+    "price": {
+      "label": "판매가",
+      "supported": true,
+      "status": "conditional",
+      "reason": "화면 판매가 displayProductPrice. 쿠폰 적용가 아님."
+    },
+    "regular_price": {
+      "label": "정상가",
+      "supported": true,
+      "status": "conditional",
+      "reason": "정가 normalAmt. 없으면 빈칸, 판매가로 대체하지 않음."
+    },
+    "category": {
+      "label": "카테고리",
+      "supported": true,
+      "status": "conditional",
+      "reason": "상품 화면 분류(신발 > 스니커즈 > 캔버스/단화)."
+    },
+    "main_image": {
+      "label": "대표이미지",
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 상품 사진 첫 컷 원본(1000~1200px)."
+    },
+    "additional_images": {
+      "label": "추가이미지",
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 상품 사진 나머지. 5칸 미만이면 마지막 사진 반복."
+    },
+    "detail_page": {
+      "label": "상세페이지",
+      "supported": true,
+      "status": "conditional",
+      "reason": "판매자 상세 이미지·글 + 브랜드 사이즈 변환표 + 상품정보제공 고시. 입점사 공통 안내 이미지는 제외."
+    }
+  },
+  "column_fields": {
+    "품번": "product_code",
+    "상품명": "product_name",
+    "색상": "color",
+    "상품 링크": "product_url",
+    "색상명": "color",
+    "색상코드": "color",
+    "사이즈": "size",
+    "판매가": "price",
+    "정상가": "regular_price",
+    "카테고리": "category",
+    "대표이미지": "main_image",
+    "추가이미지": "additional_images",
+    "상세페이지 HTML": "detail_page",
+    "원본 상품명": null,
+    "브랜드": null,
+    "상품코드": null
+  },
+  "code_hash": "3bad4cef110d232c0bc00511ab74e8fdfe5ef4e9bce03547bc873b98ed3113e4"
+}
