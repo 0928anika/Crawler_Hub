@@ -155,7 +155,7 @@ class HeaderProbe(unittest.TestCase):
                     self.send_response(206); self.send_header('Content-Range', 'bytes 0-%d/%d' % (len(part) - 1, len(body)))
                 else:
                     part = body; self.send_response(200)
-                self.send_header('Content-Length', str(len(part))); self.end_headers(); self.wfile.write(part); sent.append(len(part))
+                self.send_header('Content-Length', str(len(part))); sent.append(len(part)); self.end_headers(); self.wfile.write(part)
 
             def log_message(self, *a):
                 pass
