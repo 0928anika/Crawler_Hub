@@ -20,7 +20,7 @@ from PIL import Image
 NEW = ['adhoc_official', 'bangbang_official', 'decoand_official', 'crocodile_official', 'disneygolf_official',
        'renomakids_official', 'minimum_official', 'adidas_official', 'brentwood_official', 'ping_official', 'ecolier_official',
        'jdx_official', 'sfit_official', 'elcanto_official', 'riverclassy_favlook', 'zensai_official', 'mountia_official',
-       'lenic_official', 'lecoqgolf_official', 'underarmour_official', 'millet_official', 'fila_official',
+       'lenic_official', 'lecoqgolf_official', 'underarmour_official', 'millet_official',
        'redface_official']
 
 
@@ -511,36 +511,9 @@ class ThirdBatch(unittest.TestCase):
                                    ('BLACK D/NAVY', '16', 'BLACK'), ('BLACK PURPLE', '77', 'PURPLE'), ('LIGHT BLUE PURPLE', '77', ''), ('', '16', '')]:
             self.assertEqual(module.notice_name(notice, code), name, (notice, code))
 
-    def test_fila_direct_handle_one_color_with_notice(self):
-        module = load('fila_official')
-        site = 'https://www.fila.co.kr'
-        ld = {'@type': 'Product', 'name': '휠라 로고 반팔 티셔츠', 'size': ['090', '095', '100'],
-              'offers': [{'name': '095', 'price': '39000', 'availability': 'InStock'}, {'name': '090', 'price': '39000', 'availability': 'OutOfStock'}]}
-        page = ('<script type="application/ld+json">' + json.dumps(ld, ensure_ascii=False) + '</script>'
-                '<script data-selected-variant>{"compare_at_price": 5900000}</script>'
-                '<div id="x__main"><p>상품코드 : FS263PO01X001001</p><p>색상 : 001 (BLACK)</p>'
-                '<div class="product__media-gallery"><img src="//www.fila.co.kr/cdn/shop/files/1100FS263PO01X001001_01.jpg?v=1"><img src="/cdn/shop/files/1100FS263PO01X001001_02.jpg"></div></div>'
-                '<div id="model_slider_1"><img src="/cdn/shop/files/1100FS263PO01X001001_M1.jpg"><img src="/cdn/shop/files/1100FS263PO01X001071_M1.jpg"></div>'
-                '<div class="accordion"><h2>상품정보고시</h2><div class="sub__content"><div class="sub__content-heading">소재</div><div class="sub__content-text">면 100%</div></div></div>')
-        routes = {site + '/products/1100fs263po01x001001': page}
-        rows, failures, error, net = run(module, 'fila_official', 'FS263PO01X001001', ALL, routes)
-        self.assertIsNone(error, failures)
-        r = rows[0]
-        self.assertEqual((r['품번'], r['색상명'], r['색상코드'], r['사이즈'], r['판매가'], r['정상가']), ('FS263PO01X001', 'BLACK', '001', '090,095', 39000, 59000))
-        self.assertTrue(r['대표이미지'].endswith('_01.jpg'))
-        self.assertIn('001001_M1', r['상세페이지 HTML'])
-        self.assertNotIn('001071', r['상세페이지 HTML'])
-        self.assertIn('<th>소재</th><td>면 100%</td>', r['상세페이지 HTML'])
-        routes = {site + '/products/1100fs263po01x001': module.CrawlError('HTTP 404: x'),
-                  site + '/search/suggest.json?q=FS263PO01X001&resources%5Btype%5D=product&resources%5Blimit%5D=10':
-                      {'resources': {'results': {'products': [{'handle': '1100fs263po01x001001'}, {'handle': '1100fs263po01x0010019'}]}}},
-                  site + '/products/1100fs263po01x001001': page}
-        rows, failures, error, net = run(module, 'fila_official', 'FS263PO01X001', ['price'], routes)
-        self.assertIsNone(error, failures)
-        self.assertEqual([r['색상코드'] for r in rows], ['001'])
-
 
 # 레드페이스·엘칸토·언더아머는 develop 크롤러로 교체(2026-11-27): tests/test_redface*.py, test_elcanto.py, test_underarmour.py
+# 휠라도 develop 크롤러로 교체(2026-12-30): tests/test_fila_official.py
 
 if __name__ == '__main__':
     unittest.main()

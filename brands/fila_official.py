@@ -1,534 +1,357 @@
 PORTAL_API_VERSION = 1
-"""휠라 (공식 홈페이지) — 자동 색상 매핑 크롤러
-
-검증 범위: 사용자 단독 크롤러(fila_crawler.py)에서 운영 확인된 URL·선택자·응답 키를 Crawler Hub SDK 규약으로 이식. 이 코드를 작성한 환경은 해당 사이트 접속이 차단되어 실사이트 실행은 미검증이며, SDK 계약·선택 항목 생략·표 재구성은 오프라인 fixture 테스트(tests/test_oberon_brands.py)로만 확인함.
-"""
-REVISION = '2026-11-18-oberon-2'
-
-# ───────────────────────── 공통 도우미 (브랜드 파일마다 동일하게 포함) ─────────────────────────
-import hashlib
+"""FILA official Shopify pages: exact style/color, public originals and notices."""
 import html
-import io
 import json
 import re
-from urllib.error import HTTPError, URLError
-from urllib.parse import quote, urlencode, urljoin, urlsplit, parse_qs, unquote
-from urllib.request import Request, build_opener
+import time
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
+from urllib.parse import parse_qsl,quote,urlencode,urljoin,urlsplit,urlunsplit
 
 from bs4 import BeautifulSoup
-from PIL import Image, UnidentifiedImageError
-from crawler_rules import check_public_image, validate_gallery_image, gallery_slots
+from crawler_rules import validate_gallery_image,gallery_slots
+from fila_images import check_fila_photo
 from detail_store import excel_detail
-from regular_price import amount, collect_regular_price, merge_regular_prices
 
-POLICY = {'checked_on': '2026-11-12', 'source': 'https://marketplace.coupang.com/mba/listing',
-          'route': 'WING 웹/엑셀', 'min_side': 500, 'max_bytes': 10000000,
-          'formats': ('JPEG', 'PNG', 'WEBP'), 'max_aspect': 1.8,
-          'note': '정지 WebP·비율 1.8은 프로젝트 보수적 정책이며 WING 공식 비율 제한이 아님. 등록 승인 전체는 보장하지 않음.'}
-DETAIL_MAX_BYTES = 30000000
-UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36'
-# 대표·추가 후보에서 빼는 구체적 신호(파일 경로·alt). 일반 순번 _01/_02는 신호가 아님.
-SHOT_NEGATIVE = re.compile(r'size[_-]?(?:guide|chart|info)|sizechart|measure|사이즈|실측|측정|고시|notice|banner|'
-                           r'collage|swatch|colorchip|color_chip|logo|icon|cs_info|delivery|shipping|배송|교환|반품|'
-                           r'event|coupon|review', re.I)
-
-
-class CrawlError(Exception):
-    """현재 입력 행의 수집 실패."""
+SITE='https://www.fila.co.kr'
+HOSTS={'www.fila.co.kr','fila.co.kr'}
+REVISION='2026-12-30-fila-all-lines-1'
+PAGE_GAP=1.0  # 색상 페이지 사이 간격(초): 몰아서 요청하면 공홈이 429로 막음
+STYLE=r'[A-Z]{2}[0-9]{3}[A-Z]{2}[0-9]{2}[A-Z][0-9]{3}'
+# 상품 주소 = 앞번호 4자리 + 품번 + 색상코드 3자리 (2026-12-30 공홈 목록에서 확인)
+#   1100 성인 fs264dj01u003·041 / 예전 신발 1xm02348h·063   1200 키즈 fk271jk07x001·260
+#   1170 언더웨어 fi254wb13f001·001 / fi263dr07f006-31·639 / fi4bah1447f·lbe   1260 fv4drh1201f·chk
+HANDLE=re.compile(r'(1[0-9]{3})([A-Z0-9]{6,17}?)(?:-([0-9]{2}))?([A-Z0-9]{3})',re.I)
+LINES={'FI':'1170','FK':'1200','FV':'1260'}
+FULL=re.compile('(?:'+STYLE+r'(?:-[0-9]{2})?[0-9]{3}|[A-Z]{2}[0-9][A-Z]{3}[0-9]{4}[A-Z]{4}|[0-9][A-Z]{2}[0-9]{5}[A-Z][0-9]{3})')
+BASE=re.compile('(?:'+STYLE+r'|[A-Z]{2}[0-9][A-Z]{3}[0-9]{4}[A-Z]?|[0-9][A-Z]{2}[0-9]{5}[A-Z])')
+SKIP=re.compile(r'logo|icon|banner|swatch|size.?chart|notice|delivery|shipping|coupon|gift|event|placeholder',re.I)
 
 
-def fetch(ctx, url, hosts, *, data=None, headers=None, limit=8000000, timeout=20, method=None):
-    """제한된 시간·용량·재시도로 공식 출처만 조회. 4xx는 재시도하지 않는다."""
-    url = quote(url, safe=':/?&=%+#,;@!$*()~[]')
-    parts = urlsplit(url)
-    if parts.scheme not in ('http', 'https') or (hosts and parts.hostname not in hosts):
-        raise CrawlError('허용되지 않은 조회 주소: ' + url)
-    head = {'User-Agent': UA, 'Accept-Language': 'ko-KR,ko;q=0.9', 'Accept': '*/*'}
-    head.update(headers or {})
-    failure = ''
-    for attempt in range(3):
-        ctx.checkpoint()
-        try:
-            req = Request(url, data=data, headers=head, method=method)
-            with build_opener().open(req, timeout=timeout) as response:
-                final = response.geturl()
-                if hosts and urlsplit(final).hostname not in hosts:
-                    raise CrawlError('공식 출처 밖으로 이동: ' + final)
-                body = response.read(limit + 1)
-                if len(body) > limit:
-                    raise CrawlError('응답 최대 용량 초과: ' + url)
-                return body, final, response.headers.get('Content-Type', '')
-        except HTTPError as exc:
-            code = exc.code
-            exc.close()
-            failure = 'HTTP ' + str(code) + ': ' + url
-            if code in (400, 401, 403, 404, 410):
-                raise CrawlError(failure) from None
-        except (URLError, TimeoutError, OSError) as exc:
-            failure = '통신 오류: ' + url + ': ' + str(exc)
-        finally:
-            ctx.checkpoint()
-        if attempt < 2:
-            ctx.log(str(attempt + 1) + '/2 재시도: ' + failure, 'WARNING')
-    raise CrawlError(failure or ('요청 실패: ' + url))
+class CrawlError(ValueError):pass
 
 
-def decode(body, content_type=''):
-    match = re.search(r'charset=([\w-]+)', content_type or '', re.I)
-    for encoding in ([match[1]] if match else []) + ['utf-8-sig', 'cp949']:
-        try:
-            return body.decode(encoding)
-        except (UnicodeDecodeError, LookupError):
-            continue
-    return body.decode('utf-8', errors='replace')
+def unique(values):return list(dict.fromkeys(value for value in values if value))
 
 
-def soup(text):
-    return BeautifulSoup(text, 'html.parser')
+def split_handle(handle):
+    """상품 주소 → (전체 품번, 기본 품번, 색상코드)."""
+    match=HANDLE.fullmatch(str(handle or ''))
+    return (match[0][4:].upper(),match[2].upper(),match[4].upper()) if match else None
 
 
-def get_html(ctx, url, hosts, **kw):
-    body, final, ctype = fetch(ctx, url, hosts, **kw)
-    return decode(body, ctype), final
+def same_style(found,wanted):
+    """언더웨어 예전 품번은 FI4BAH1447F인데 끝 글자를 빼고 FI4BAH1447로 쓰기도 한다."""
+    return found==wanted or bool(re.fullmatch(re.escape(wanted)+'[A-Z]',found)) and not re.fullmatch(STYLE,wanted)
 
 
-def get_json(ctx, url, hosts, **kw):
-    headers = dict({'Accept': 'application/json, text/plain, */*'}, **kw.pop('headers', {}))
-    body, final, ctype = fetch(ctx, url, hosts, headers=headers, **kw)
-    try:
-        return json.loads(decode(body, ctype))
-    except ValueError as exc:
-        raise CrawlError('JSON 응답 해석 실패: ' + url) from exc
+def input_code(value):
+    value=str(value or '').strip()
+    if value.lower().startswith(('http://','https://')):
+        parsed=urlsplit(value)
+        if parsed.scheme!='https' or parsed.hostname not in HOSTS or parsed.username or parsed.password or parsed.port not in (None,443):raise CrawlError('휠라 공식 상품 링크를 입력하세요.')
+        match=re.fullmatch('/products/([^/]+)/?',parsed.path,re.I);parts=split_handle(match[1]) if match else None
+        if not parts:raise CrawlError('휠라 공식 상품 링크 형식 오류')
+        return parts[1],parts[0]
+    value=re.sub(r'\s+','',value).upper()
+    if value[:4] in ('1100',*LINES.values()) and (FULL.fullmatch(value[4:]) or BASE.fullmatch(value[4:])):value=value[4:]
+    if FULL.fullmatch(value):return split_handle('1100'+value)[1],value
+    if BASE.fullmatch(value):return value,None
+    raise CrawlError('휠라 품번 형식이 아닙니다. 기본 품번(FS264DJ01U003, FK271JK07X001, FI4BAH1447F), 색상 포함 품번(FS264DJ01U003041, FI263DR07F006-31639) 또는 상품 링크를 입력하세요.')
 
 
-def absolute(base, src):
-    src = (src or '').strip()
-    if not src or src.startswith('data:') or src.startswith('javascript'):
+def direct_handle(value,full):
+    """입력에 적힌 앞번호를 우선하고, 없으면 품번 첫 두 글자로 정한다."""
+    text=str(value or '').strip().upper().split('?')[0].rstrip('/').rsplit('/',1)[-1]
+    prefix=text[:4] if text[4:]==full else LINES.get(full[:2],'1100')
+    return (prefix+full).lower()
+
+
+def official_url(raw):
+    parsed=urlsplit(urljoin(SITE,str(raw or '')))
+    if parsed.scheme!='https' or parsed.hostname not in HOSTS or parsed.username or parsed.password or parsed.port not in (None,443):raise CrawlError('휠라 공식몰 외부 주소')
+    return parsed
+
+
+def product_handle(raw,base):
+    try:parsed=official_url(raw)
+    except ValueError:return None
+    match=re.fullmatch('/products/([^/]+)/?',parsed.path,re.I);parts=split_handle(match[1]) if match else None
+    return match[1].lower() if parts and same_style(parts[1],base) else None
+
+
+def search_handles(markup,base):
+    doc=BeautifulSoup(markup,'html.parser');title=doc.title.get_text(' ',strip=True) if doc.title else ''
+    if re.search(r'검색\s*결과\s*0\s*개',title):return []
+    # Shopify's declared search-product handles include colors whose cards
+    # are not yet inserted by the site's client-side search controller.
+    found=[product_handle('/products/'+m[1],base) for m in re.finditer(r'"handle"\s*:\s*"(1[0-9]{3}[A-Z0-9-]+)"',markup,re.I)]
+    found += [product_handle(node.get('href'),base) for node in doc.select('a[href*="/products/"]')]
+    return sorted(unique(found))
+
+
+def json_script(doc,selector):
+    node=doc.select_one(selector)
+    try:return json.loads(node.get_text()) if node else {}
+    except ValueError:raise CrawlError('공식 JSON 해석 실패: '+selector)
+
+
+def ld_products(doc):
+    data=[]
+    for node in doc.select('script[type="application/ld+json"]'):
+        try:value=json.loads(node.get_text())
+        except ValueError:continue
+        data.extend(value if isinstance(value,list) else [value])
+    return [item for item in data if isinstance(item,dict)]
+
+
+def image_url(raw,ctx=None):
+    if not raw or str(raw).startswith('data:'):return ''
+    try:parsed=official_url(raw)
+    except ValueError:return ''
+    if not parsed.path.startswith('/cdn/shop/files/') or '..' in parsed.path.split('/') or SKIP.search(parsed.path):return ''
+    # Display thumbnails use crop=center plus width/height. Keep the declared
+    # original file and its version; never carry thumbnail clipping into WING.
+    params=[(key,value) for key,value in parse_qsl(parsed.query,keep_blank_values=True) if key not in ('crop','width','height')]
+    url=urlunsplit(('https','www.fila.co.kr',quote(parsed.path,safe='/%:@!~*()-._'),urlencode(params),''))
+    if len(url)>200:
+        if ctx:ctx.log('200자 초과 이미지 URL 제외: '+str(len(url))+'자 / '+url,'WARNING')
         return ''
-    if src.startswith('//'):
-        src = 'https:' + src
-    url = urljoin(base, src)
-    if url.startswith('http://'):
-        url = 'https://' + url[7:]
-    return url.split('#')[0]
+    return url
 
 
-def img_src(tag):
-    for key in ('ec-data-src', 'data-src', 'data-original', 'data-lazy', 'src'):
-        value = (tag.get(key) or '').strip()
-        if value and not value.startswith('data:'):
-            return value
-    return ''
+def images(node,ctx=None):
+    if node is None:return []
+    return unique(image_url(img.get('data-src') or img.get('data-original') or img.get('src'),ctx) for img in node.select('img'))
 
 
-def esc(value):
-    return html.escape(re.sub(r'\s+', ' ', str(value or '')).strip(), quote=True)
+def parse_product(markup,handle,base,ctx=None):
+    doc=BeautifulSoup(markup,'html.parser');parts=split_handle(handle)
+    if not parts or not same_style(parts[1],base):raise CrawlError('요청 품번과 상품 주소 불일치')
+    full,style,color_code=parts;sku=handle.upper();main=doc.select_one('[data-crema-product-code][data-url]')
+    if main is None or str(main.get('data-crema-product-code','')).upper()!=sku:raise CrawlError('공식 상품코드 확인 실패')
+    if product_handle(main.get('data-url'),base)!=handle:raise CrawlError('공식 상품 영역 주소 불일치')
+    lds=ld_products(doc);product=next((row for row in lds if row.get('@type')=='Product' and product_handle(row.get('url'),base)==handle),{})
+    group=next((row for row in lds if row.get('@type')=='ProductGroup' and product_handle(str(row.get('@id') or '').split('#')[0],base)==handle),{})
+    if not product or (product.get('brand') or {}).get('name')!='FILA':raise CrawlError('휠라 공식 상품 데이터 확인 실패')
+    shown=re.search(r'색상\s*:\s*([A-Z0-9]{3})\s*\(([^)]+)\)',main.get_text(' ',strip=True))
+    if not shown or shown[1]!=color_code:raise CrawlError('공식 상품과 색상코드 불일치')
+    color=shown[2].strip()
+    if product.get('color') and str(product['color']).strip()!=color:raise CrawlError('상품 JSON과 색상명 불일치')
+    offers=product.get('offers') or [];offers=[offers] if isinstance(offers,dict) else offers
+    if not offers or any(not isinstance(row,dict) or not str(row.get('sku') or '').upper().startswith(sku) for row in offers):raise CrawlError('색상별 공식 사이즈 옵션 확인 실패')
+    variant=json_script(main,'script[data-selected-variant]')
+    if variant and not str(variant.get('sku') or '').upper().startswith(sku):raise CrawlError('선택 옵션 품번 불일치')
+    gallery=images(main.select_one('.product__media-gallery'),ctx);models=[]
+    for section in doc.select('[id*="model_slider"]'):
+        for url in images(section,ctx):
+            filename=urlsplit(url).path.rsplit('/',1)[-1]
+            if re.match(re.escape(sku)+r'[-_]',filename,re.I):models.append(url)
+    siblings=unique(product_handle(node.get('data-product-url'),base) for node in main.select('input[data-product-url]'))
+    return dict(doc=doc,main=main,product=product,group=group,variant=variant,full=full,code=style,color=color,color_code=color_code,offers=offers,gallery=gallery,models=unique(models),siblings=siblings)
 
 
-def bounded(pattern, text):
-    return re.search(r'(?<![A-Za-z0-9])' + re.escape(pattern) + r'(?![A-Za-z0-9])', text or '', re.I) is not None
-
-
-def clean_name(raw, aliases, codes, drop_tags=True):
-    """브랜드명·공식 품번이 실제로 들어 있을 때만 제거. 앞쪽 [행사/브랜드] 태그는 출력 정리로 제거."""
-    name = str(raw or '')
-    if drop_tags:
-        name = re.sub(r'^\s*(?:\[[^\]]*\]\s*)+', '', name)
-    for token in sorted({t for t in list(aliases) + list(codes) if t}, key=len, reverse=True):
-        name = re.sub(r'[\(\[]\s*' + re.escape(token) + r'(?:[_\-][A-Za-z0-9]{1,4})?\s*[\)\]]', ' ', name, flags=re.I)
-        name = re.sub(r'(?<![A-Za-z0-9가-힣])' + re.escape(token) + r'(?:_[A-Za-z0-9]{1,4})?(?![A-Za-z0-9가-힣])', ' ', name, flags=re.I)
-    name = re.sub(r'\(\s*\)|\[\s*\]', ' ', name)
-    name = re.sub(r'\s+', ' ', name).strip(' -_/|·')
-    if not name:
-        raise CrawlError('정리 후 실제 상품명이 비었습니다: ' + str(raw))
-    return name
-
-
-def split_color(text):
-    """'블랙(BK)'·'(39)Ivory'·'39 Ivory'·'BK_블랙' → (이름, 코드). 근거 없는 숫자는 코드로 보지 않는다."""
-    value = re.sub(r'\s+', ' ', str(text or '')).strip()
-    for pattern, ni, ci in ((r'^(.+?)\s*\(\s*([A-Za-z0-9]{1,4})\s*\)$', 1, 2),
-                            (r'^\(\s*([A-Za-z0-9]{1,4})\s*\)\s*(.+)$', 2, 1),
-                            (r'^(\d{2,3})\s+([A-Za-z가-힣].*)$', 2, 1),
-                            (r'^([A-Z0-9]{1,4})_(.+)$', 2, 1)):
-        match = re.match(pattern, value)
-        if match:
-            return match[ni].strip(), match[ci].strip().upper()
-    return value, ''
-
-
-def color_entry(name, code=''):
-    name, code = str(name or '').strip(), str(code or '').strip()
-    if not name and not code:
-        raise CrawlError('실제 색상명 또는 색상코드가 없습니다.')
-    label = name + ' (' + code + ')' if name and code else name or code
-    return {'color_name': name, 'color_code': code, 'label': label}
-
-
-def palette_of(colors):
-    result = []
-    for color in colors:
-        entry = {'color_name': color['color_name'], 'color_code': color['color_code']}
-        if entry not in result:
-            result.append(entry)
-    if not result:
-        raise CrawlError('공식 색상 후보가 없어 수집할 수 없습니다.')
-    return result
-
-
-def joined(values):
-    return ','.join(dict.fromkeys(str(v).strip() for v in values if str(v).strip()))
-
-
-# ── 이미지 검사 ──
-def inspect(ctx, url, cache, max_bytes=None):
-    """공개 GET(쿠키·Referer 없음) + 실제 바이트 해독. 결과는 URL별 캐시."""
-    key = (url, max_bytes or POLICY['max_bytes'])
-    if key not in cache:
-        ctx.checkpoint()
-        result = check_public_image(url, timeout=12, max_bytes=max_bytes or POLICY['max_bytes'], retries=1, checkpoint=ctx.checkpoint)
-        if result['status'] == 'accessible':
-            try:
-                with Image.open(io.BytesIO(result['data'])) as im:
-                    result['animated'] = bool(getattr(im, 'is_animated', False))
-            except (UnidentifiedImageError, OSError, ValueError):
-                result['animated'] = False
-            result['digest'] = hashlib.sha256(result['data']).hexdigest()
-        cache[key] = result
-        ctx.checkpoint()
-    return cache[key]
-
-
-def shot_problem(result, url, context=''):
-    """대표·추가 후보 규칙. 빈 문자열이면 통과."""
-    if result['status'] != 'accessible':
-        return '공개 접근/해독 불가(' + result['status'] + '): ' + ', '.join(result.get('reasons') or [])
-    width, height, fmt = result.get('width') or 0, result.get('height') or 0, result.get('format')
-    if fmt not in POLICY['formats']:
-        return '정책 외 형식 ' + str(fmt)
-    if result.get('animated'):
-        return '애니메이션 이미지'
-    if len(result['data']) > POLICY['max_bytes']:
-        return '10,000,000바이트 초과'
-    if min(width, height) < POLICY['min_side']:
-        return '짧은 변 500px 미만 ' + str(width) + 'x' + str(height)
-    if max(width, height) / min(width, height) > POLICY['max_aspect']:
-        return '통짜·배너 의심 비율 ' + str(width) + 'x' + str(height)
-    if SHOT_NEGATIVE.search(unquote(urlsplit(url).path) + ' ' + str(context or '')):
-        return '사이즈표·고시·배너 등 제외 신호'
-    return ''
-
-
-def screen_shots(ctx, urls, cache, seen=None, contexts=None):
-    """규칙을 통과한 개별 컷 URL 목록(원래 순서). 같은 바이트는 1장만."""
-    seen = set() if seen is None else seen
-    accepted = []
-    for url in urls:
-        ctx.checkpoint()
-        result = inspect(ctx, url, cache)
-        problem = shot_problem(result, url, (contexts or {}).get(url, ''))
-        if problem:
-            ctx.log('사진 후보 제외: ' + problem + ' / ' + url, 'WARNING')
-            continue
-        if result['digest'] in seen:
-            continue
-        seen.add(result['digest'])
-        accepted.append(url)
-        ctx.log('사진 후보 채택: ' + str(result['format']) + ' ' + str(result['width']) + 'x' + str(result['height']) + ' / ' + url, 'INFO')
-    return accepted
-
-
-def first_open(ctx, variants, cache):
-    """같은 사진의 big→medium→small 등 후보 중 실제 열리는 첫 주소."""
-    for url in variants:
-        if inspect(ctx, url, cache)['status'] == 'accessible':
-            return url
-    return ''
-
-
-def auto_slots(ctx, urls, cache, mapping_evidence):
-    """공식 색상 연결이 확인된 사진만 자동 채택. 대표 1 + 추가 5슬롯."""
-    candidates = []
-    for url in urls:
-        result = inspect(ctx, url, cache)
-        if result['status'] != 'accessible':
-            continue
-        validation = validate_gallery_image(result['data'], role='product_shot', mapping_verified=True,
-            single_shot_verified=True, mapping_evidence=mapping_evidence,
-            content_evidence='공식 상품 갤러리 영역; 형식·픽셀·비율·제외 신호 검사 통과 ' + str(result['width']) + 'x' + str(result['height']))
-        candidates.append({'url': url, 'validation': validation})
-    main, extras, warning = gallery_slots(candidates)
-    if warning:
-        ctx.log(warning, 'WARNING')
-    return main or '', extras
-
-
-def apply_images(ctx, record, main, extras):
-    if ctx.enabled('main_image'):
-        record['main_image'] = main
-    if ctx.enabled('additional_images'):
-        record['additional_images'] = ','.join(extras)
-
-
-# ── 상세 HTML: 상품 이미지 + 상품정보고시 + 사이즈표(그림→표→주석) ──
-TH = '<th style="border:1px solid #ddd;padding:6px 10px;background:#f6f6f6;text-align:left">'
-TD = '<td style="border:1px solid #ddd;padding:6px 10px">'
-TABLE = '<table style="width:100%;border-collapse:collapse;font-size:13px"><tbody>'
-
-
-def notice_table(pairs):
-    rows = [(k, v) for k, v in pairs if str(k or '').strip() and str(v or '').strip()]
-    if not rows:
-        return ''
-    body = ''.join('<tr>' + TH + esc(k) + '</th>' + TD + esc(v) + '</td></tr>' for k, v in rows)
-    return '<h3>상품정보고시</h3>' + TABLE + body + '</tbody></table>'
-
-
-def grid_table(rows, header_rows=1):
-    """[[셀,...]] 또는 [[(텍스트,colspan,rowspan),...]] → 실제 표."""
-    out = []
-    for index, row in enumerate(rows):
-        cells = []
-        for cell in row:
-            text, colspan, rowspan = cell if isinstance(cell, tuple) else (cell, 1, 1)
-            tag = 'th' if index < header_rows else 'td'
-            attrs = (' colspan="' + str(colspan) + '"' if colspan > 1 else '') + (' rowspan="' + str(rowspan) + '"' if rowspan > 1 else '')
-            style = TH if tag == 'th' else TD
-            cells.append(style.replace('<' + tag, '<' + tag + attrs, 1) + esc(text) + '</' + tag + '>')
-        out.append('<tr>' + ''.join(cells) + '</tr>')
-    return TABLE + ''.join(out) + '</tbody></table>' if out else ''
-
-
-def copy_table(node):
-    """원본 table의 머리글·단위·rowspan/colspan을 보존해 깨끗한 표로 재구성."""
-    rows = []
-    header_rows = 0
-    for tr in node.select('tr'):
-        cells = []
-        for cell in tr.find_all(['th', 'td'], recursive=False):
-            span = lambda k: int(cell.get(k)) if str(cell.get(k, '')).isdigit() and 1 < int(cell.get(k)) <= 100 else 1
-            cells.append((cell.get_text(' ', strip=True), span('colspan'), span('rowspan')))
-        if cells and any(c[0] for c in cells):
-            if all(c.name == 'th' for c in tr.find_all(['th', 'td'], recursive=False)) and header_rows == len(rows):
-                header_rows += 1
-            rows.append(cells)
-    if len(rows) < 2:
-        return ''
-    return grid_table(rows, header_rows or 1)
-
-
-def size_section(blocks):
-    """blocks: [(그림URL 목록, 표HTML, 주석 목록)] — 각 묶음에서 그림 먼저, 표, 주석 순."""
-    parts = []
-    for figures, table, notes in blocks:
-        chunk = ''.join('<p><img src="' + html.escape(u, quote=True) + '" alt="사이즈 측정 안내"></p>' for u in figures)
-        chunk += table or ''
-        chunk += ''.join('<p style="font-size:12px;color:#666">' + esc(n) + '</p>' for n in notes if str(n).strip())
-        if chunk:
-            parts.append(chunk)
-    return '<h3>사이즈 정보</h3>' + ''.join(parts) if parts else ''
-
-
-def detail_images(ctx, urls, cache):
-    """상세 이미지: 공개 접근 확인. 거부(403/404/HTML)는 해당 파일만 경고 후 생략, 일시 오류는 실패."""
-    kept = []
-    for url in dict.fromkeys(urls):
-        ctx.checkpoint()
-        result = inspect(ctx, url, cache, DETAIL_MAX_BYTES)
-        if result['status'] == 'accessible':
-            kept.append(url)
-        elif result['status'] == 'inaccessible':
-            ctx.log('상세 이미지 공개 접근 거부/없음 → 해당 파일만 생략: ' + url + ' / ' + ', '.join(result['reasons']), 'WARNING')
-        else:
-            raise CrawlError('선택한 상세 이미지 확인 미완료(일시 오류): ' + url)
-    return kept
-
-
-def build_detail(ctx, images, notice='', sizes=''):
-    markup = ''.join('<p><img src="' + html.escape(u, quote=True) + '" alt="상품 상세"></p>' for u in images)
-    markup = '<div>' + markup + notice + sizes + '</div>'
-    if not images and not notice and not sizes:
-        ctx.log('공식 상세 이미지·고시·사이즈표를 찾지 못했습니다. 없는 자료는 만들지 않습니다.', 'WARNING')
-        return ''
-    if not notice:
-        ctx.log('HTML 상품정보고시 표 없음(상세 이미지 안에 포함됐을 수 있음): 생략', 'INFO')
-    compact, overflow = excel_detail(markup)
-    if overflow:
-        raise CrawlError('상세 HTML을 정리해도 Excel 셀 한도(32,767자) 초과')
-    return compact
-
-
-def finish_failures(ctx, failures, emitted, raw):
-    if failures:
-        raise RuntimeError('일부 상품/색상 수집 미완료: ' + ' / '.join(failures))
-    if not emitted:
-        raise CrawlError('정확히 일치하는 공식 상품을 찾지 못했습니다: ' + raw)
-# ───────────────────────── 휠라 공식몰 (Shopify, 자동 매핑) ─────────────────────────
-# 품번 끝 3자리가 색상코드이고 색상마다 상품(주소 /products/1100{품번 소문자})이 따로 있다
-# → 색상 1개 = 상품 1개, 그 상품의 공식 갤러리 = 그 색상.
-SITE = 'https://www.fila.co.kr'
-HOSTS = ('www.fila.co.kr', 'fila.co.kr')
-ALIASES = ['휠라', 'FILA']
-PREFIX = '1100'  # 휠라 브랜드코드(사용자 단독 크롤러에서 운영 확인한 주소 규칙)
-SKIP = re.compile(r'logo|icon|banner|swatch|/t/4/assets/|placeholder', re.I)
-
-
-def files_in(node):
-    out = []
-    for name in re.findall(r'/cdn/shop/files/([^"\'\s?&<>),]+?\.(?:jpe?g|png|webp))', str(node or ''), re.I):
-        url = SITE + '/cdn/shop/files/' + name
-        if url not in out and not SKIP.search(url):
-            out.append(url)
-    return out
-
-
-def ld_items(text):
-    out = []
-    for m in re.finditer(r'<script[^>]*application/ld\+json[^>]*>(.*?)</script>', text, re.S):
-        try:
-            data = json.loads(m.group(1))
-        except ValueError:
-            continue
-        out += data if isinstance(data, list) else [data]
-    return [d for d in out if isinstance(d, dict)]
-
-
-def handles(ctx, code):
-    """정확한 주소(1100+품번) 우선. 없으면(색상코드 없는 기본 품번) Shopify 공개 추천검색에서 1100+품번으로 시작하는 상품."""
-    direct = PREFIX + code.lower()
-    try:
-        text, final = get_html(ctx, SITE + '/products/' + direct, HOSTS)
-        return [(direct, text, final)]
-    except CrawlError as exc:
-        if not str(exc).startswith('HTTP 404:'):
-            raise
-    ctx.log('정확한 상품 주소 없음(404) → 공식 검색으로 같은 품번의 색상 상품 확인: ' + code, 'INFO')
-    data = get_json(ctx, SITE + '/search/suggest.json?' + urlencode({'q': code, 'resources[type]': 'product', 'resources[limit]': '10'}), HOSTS)
-    found = []
-    for item in ((data.get('resources') or {}).get('results') or {}).get('products') or []:
-        handle = str(item.get('handle') or '').lower()
-        if handle.startswith(direct) and re.fullmatch(r'\d{3}', handle[len(direct):]) and handle not in found:
-            found.append(handle)
-    out = []
-    for handle in found:
-        text, final = get_html(ctx, SITE + '/products/' + handle, HOSTS)
-        out.append((handle, text, final))
-    return out
+def table(rows,title):
+    rows=[(str(k).strip(),str(v).strip()) for k,v in rows if k and v]
+    return '<h3>'+html.escape(title)+'</h3><table><tbody>'+''.join('<tr><th>'+html.escape(k)+'</th><td>'+html.escape(v)+'</td></tr>' for k,v in rows)+'</tbody></table>' if rows else ''
 
 
 def notice_rows(doc):
-    for head in doc.find_all(['h2', 'h3', 'summary']):
-        if head.get_text(strip=True) != '상품정보고시':
-            continue
-        box = head.find_parent(class_=re.compile(r'accordion')) or head.parent
-        rows = []
-        for sub in box.select('.sub__content'):
-            k, v = sub.select_one('.sub__content-heading'), sub.select_one('.sub__content-text')
-            if k and v:
-                rows.append((k.get_text(' ', strip=True), v.get_text(' ', strip=True)))
-        if rows:
-            return rows
+    for heading in doc.find_all(['h2','h3','summary']):
+        if heading.get_text(strip=True)!='상품정보고시':continue
+        area=heading.find_parent(class_=re.compile('accordion')) or heading.parent;rows=[]
+        for row in area.select('.sub__content'):
+            key=row.select_one('.sub__content-heading');value=row.select_one('.sub__content-text')
+            if key and value:rows.append((key.get_text(' ',strip=True),value.get_text(' ',strip=True)))
+        if rows:return rows
     return []
 
 
-FIT = [('fit_unit_cd', '핏'), ('strch_cntn', '신축성'), ('thk_cntn', '두께'), ('fnct_yn', '기능성'), ('clth_wt_val', '무게')]
-
-
 def fit_rows(doc):
-    node = doc.select_one('script[data-product-filters]')
-    try:
-        data = json.loads(node.string or '') if node else {}
-    except ValueError:
-        data = {}
-    return [(label, str(data[k]).strip()) for k, label in FIT if str(data.get(k, '')).strip() not in ('', '0', 'None')]
+    data=json_script(doc,'script[data-product-filters]');rows=[]
+    for key,label in [('fit_unit_cd','핏'),('strch_cntn','신축성'),('thk_cntn','두께'),('fnct_yn','기능성'),('clth_wt_val','무게')]:
+        value=str(data.get(key) or '').strip()
+        if value and value not in ('0','없음','None') and not re.search('상세.*(?:참고|참조|확인)',value):rows.append((label,value))
+    return rows
+
+
+def clean_size_tables(markup):
+    doc=BeautifulSoup(markup or '','html.parser');out=[]
+    for node in doc.select('table.js-global-size-table'):
+        rows=node.select('tr')
+        if len(rows)<2 or not re.search('사이즈|SIZE|총장|가슴|어깨|허리|기장',node.get_text(' ',strip=True),re.I):continue
+        content=[]
+        for row in rows:
+            cells=[]
+            for cell in row.find_all(['th','td'],recursive=False):
+                span=''.join(' '+key+'="'+str(cell[key])+'"' for key in ('rowspan','colspan') if str(cell.get(key,'')).isdigit() and 1<int(cell[key])<100)
+                tag='th' if row.find_parent('thead') else cell.name
+                cells.append('<'+tag+span+'>'+html.escape(cell.get_text(' ',strip=True))+'</'+tag+'>')
+            content.append('<tr>'+''.join(cells)+'</tr>')
+        out.append('<table>'+''.join(content)+'</table>')
+    if not out:return ''
+    unit=doc.select_one('.fit_product_combined_fit_product__size_unit')
+    note=doc.select_one('.fit_product_combined_fit_product__size_description')
+    return '<h3>실측 사이즈</h3>'+('<p>'+html.escape(unit.get_text(' ',strip=True))+'</p>' if unit else '')+''.join(out)+('<p>'+html.escape(note.get_text(' ',strip=True))+'</p>' if note else '')
+
+
+class BrowserClient:
+    def __init__(self,ctx,page):self.ctx=ctx;self.page=page;self.reads=0
+    def read(self,url,detail=False):
+        parsed=official_url(url)
+        if parsed.path!='/search' and not (parsed.path.startswith('/products/') and split_handle(parsed.path[10:].rstrip('/'))):raise CrawlError('공식 검색·상품 주소만 조회합니다.')
+        for _ in range(int(PAGE_GAP*10) if self.reads else 0):self.ctx.checkpoint();time.sleep(.1)
+        self.reads+=1
+        self.ctx.checkpoint();response=self.page.goto(url,wait_until='domcontentloaded',timeout=30000);status=response.status if response else None
+        if status!=200:
+            retry=response.headers.get('retry-after') if response else ''
+            reason='[공식 상품 페이지 없음]' if status in (404,410) else '[공식몰 접근 제한]' if status in (401,403,429) else '[공식몰 응답 오류]'
+            raise CrawlError(reason+' HTTP '+str(status)+((' · '+retry+'초 후 재시도') if retry else '')+' / '+url)
+        current=official_url(self.page.url)
+        if current.path.rstrip('/')!=parsed.path.rstrip('/'):raise CrawlError('공식 상품·검색 주소가 다른 페이지로 이동했습니다.')
+        if parsed.path.startswith('/products/'):
+            self.page.locator('script[data-selected-variant]').wait_for(state='attached',timeout=10000)
+        self.ctx.checkpoint();markup=self.page.content();sizes=''
+        if detail and parsed.path.startswith('/products/'):
+            try:
+                for _ in range(6):
+                    close=self.page.locator('.notice-popup__dialog.is-open [data-notice-close]')
+                    if not close.count():break
+                    close.last.click(timeout=1500)
+                button=self.page.locator('[data-crema-fit-guide-button] button:visible')
+                if button.count():
+                    button.first.click(timeout=2000)
+                    container=self.page.locator('#CremaReviewDetailModal [data-product-code]').first
+                    if not container.count() or container.get_attribute('data-product-code').upper()!=parsed.path.split('/')[-1].upper():raise CrawlError('실측 모달의 상품코드 불일치')
+                    iframe=container.locator('iframe').first
+                    iframe.wait_for(state='attached',timeout=3000)
+                    frame=iframe.element_handle().content_frame()
+                    if frame:
+                        frame.locator('table.js-global-size-table').first.wait_for(state='attached',timeout=5000)
+                        origin=urlsplit(frame.url)
+                        if origin.scheme!='https' or not re.fullmatch(r'fit[0-9]*\.cre\.ma',origin.hostname or '') or ('/FIT/PRODUCTS/'+parsed.path.split('/')[-1].upper()+'/') not in origin.path.upper():raise CrawlError('실측 표의 공식 상품 연결 불일치')
+                        sizes=clean_size_tables(frame.content())
+                if not sizes:self.ctx.log('공식 실측 사이즈 표 미확인: 상품고시의 사이즈와 옵션 원문은 수집합니다.','WARNING')
+            except Exception as exc:
+                self.ctx.log('공식 실측 사이즈 모달 미로딩: '+str(exc).splitlines()[0],'WARNING')
+        return dict(html=markup,url=url,sizes=sizes)
+
+
+@contextmanager
+def browser_client(ctx):
+    from playwright.sync_api import sync_playwright,Error
+    with sync_playwright() as runtime:
+        browser=None;failures=[]
+        for options in (dict(channel='msedge'),dict(channel='chrome'),{}):
+            try:browser=runtime.chromium.launch(headless=True,**options);break
+            except Error as exc:failures.append(str(exc).splitlines()[0])
+        if browser is None:raise CrawlError('휠라 수집용 브라우저 실행 실패: '+' / '.join(failures))
+        try:
+            context=browser.new_context(locale='ko-KR')
+            # DOM/JSON and Crema tables remain loaded; gallery media are
+            # fetched once by the bounded parallel public-image checker.
+            context.route('**/*',lambda route:route.abort() if route.request.resource_type in ('image','media','font') else route.continue_())
+            page=context.new_page();page.set_default_timeout(8000)
+            yield BrowserClient(ctx,page)
+        finally:browser.close()
+
+
+def checked_images(ctx,urls,cache):
+    pending=[url for url in unique(urls) if url not in cache]
+    def read(url):
+        return url,check_fila_photo(url,checkpoint=ctx.checkpoint)
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        for url,result in pool.map(read,pending):ctx.checkpoint();cache[url]=result
+    for url in pending:
+        if cache[url]['status']!='accessible':ctx.log('공식 이미지 제외: '+url+' / '+', '.join(cache[url].get('reasons',[])),'WARNING')
+        elif cache[url].get('attempts',1)>1:ctx.log('이미지 연결 재시도 후 복구: '+str(cache[url]['attempts'])+'회 / '+url,'INFO')
+        for warning in cache[url].get('warnings',[]):
+            if 'BasicConstraints' in warning:ctx.log(warning,'INFO')
+
+
+def record_for(ctx,data,page_data,cache):
+    product=data['product'];name=str(product.get('name') or '').strip()
+    name=re.sub(r'^\s*(?:\[[^\]]*\]\s*)+','',name)
+    for token in ('FILA','휠라',data['full'],data['code']):name=re.sub(r'(?<![A-Z0-9가-힣])'+re.escape(token)+r'(?![A-Z0-9가-힣])',' ',name,flags=re.I)
+    name=re.sub(r'\s+',' ',name).strip(' _-/')
+    if not name:raise CrawlError('공식 상품명 누락')
+    record=dict(product_code=data['code'],product_name=name,product_url=page_data['url'],color=data['color'],color_name=data['color'],color_code=data['color_code'],**{'원본 상품명':product['name']})
+    if ctx.enabled('size'):
+        order=product.get('size') if isinstance(product.get('size'),list) else []
+        # 순서는 Product.size, 값은 실제 옵션명. 가방은 size에 '000(Free) (25*30*11)'처럼 치수가 덧붙어 옵션명과 다르다.
+        order=[str(size).strip() for size in order];names=unique([str(row.get('name') or '').strip() for row in data['offers']])
+        place=lambda name:next((i for i,size in enumerate(order) if size==name),next((i for i,size in enumerate(order) if size.startswith(name+' ')),len(order)))
+        extra=[size for size in order if not any(size==name or size.startswith(name+' ') for name in names)]
+        record['size']=','.join(sorted(names+extra,key=place))
+    if ctx.enabled('price'):
+        prices=[row.get('price') for row in data['offers']]
+        valid=[int(float(value)) for value in prices if re.fullmatch(r'[0-9]+(?:\.0+)?',str(value)) and float(value)>0]
+        record['price']=valid[0] if len(valid)==len(prices) and len(set(valid))==1 else None
+        if record['price'] is None:ctx.log('사이즈별 판매가가 다르거나 불명확해 공통 판매가는 빈칸입니다.','WARNING')
+    if ctx.enabled('regular_price'):
+        cents=data['variant'].get('compare_at_price');record['regular_price']=cents//100 if type(cents) is int and cents>0 and cents%100==0 else None
+        if record['regular_price'] is None:ctx.log('독립 정상가 compare_at_price 없음: 빈칸으로 저장합니다.','WARNING')
+    if ctx.enabled('category'):
+        tags=[node.get_text(' ',strip=True) for node in data['main'].select('.product__title-tags a')]
+        record['category']=' > '.join(unique(tags+[data['group'].get('category','')]))
+    want_gallery=ctx.enabled('main_image') or ctx.enabled('additional_images');want_detail=ctx.enabled('detail_page')
+    urls=unique((data['gallery'] if want_gallery or want_detail else [])+(data['models'] if want_detail else []))
+    if urls:checked_images(ctx,urls,cache)
+    if want_gallery:
+        candidates=[];seen=set()
+        for url in data['gallery']:
+            result=cache[url]
+            if result['status']!='accessible' or result['digest'] in seen:continue
+            validation=validate_gallery_image(result['data'],role='product_shot',mapping_verified=True,single_shot_verified=True,
+                mapping_evidence='공식 색상별 상품 '+data['full']+'의 product__media-gallery',content_evidence='공식 상품 갤러리 원본')
+            if validation['passed']:candidates.append(dict(url=result.get('image_url',url),validation=validation));seen.add(result['digest'])
+            else:ctx.log('대표·추가 이미지 규격 제외: '+url+' / '+', '.join(validation['reasons']),'WARNING')
+        main,extras,warning=gallery_slots(candidates)
+        if not main:raise CrawlError('해당 색상의 규격 통과 갤러리 사진이 없습니다: '+data['full'])
+        if ctx.enabled('main_image'):record['main_image']=main
+        if ctx.enabled('additional_images'):record['additional_images']=','.join(extras)
+        if warning:ctx.log(warning,'WARNING')
+    if want_detail:
+        kept=[];seen=set()
+        for url in urls:
+            result=cache[url]
+            if result['status']=='accessible' and result['digest'] not in seen:kept.append(result.get('image_url',url));seen.add(result['digest'])
+        if not kept:raise CrawlError('실제 상품 상세 이미지를 확인하지 못했습니다: '+data['full'])
+        body='<div>'+''.join('<p><img src="'+html.escape(url,quote=True)+'" style="display:block;max-width:100%;height:auto;margin:auto"></p>' for url in kept)
+        body+=table(notice_rows(data['doc']),'상품정보고시')+table(fit_rows(data['main']),'핏 & 스펙')+page_data.get('sizes','')+'</div>'
+        compact,overflow=excel_detail(body)
+        if overflow:raise CrawlError('상세 HTML이 엑셀 셀 한도를 초과합니다.')
+        record['detail_page']=compact
+    return record
 
 
 def crawl(ctx):
-    raw_input = re.sub(r'\s+', '', str(ctx.product_code)).upper()
-    if raw_input.startswith(PREFIX) and len(raw_input) > len(PREFIX) + 8:
-        raw_input = raw_input[len(PREFIX):]
-    if not re.fullmatch(r'[A-Z0-9]{8,24}', raw_input):
-        ctx.fail_item('품번 형식 오류: 색상코드 3자리까지 포함한 품번(예: FS263PO01X001001) 또는 기본 품번')
-        raise CrawlError('품번 형식 오류')
-    ctx.log('휠라 코드 버전: ' + REVISION, 'INFO')
-    cache, failures, emitted = {}, [], set()
+    cache={};seen=set();errors=[]
     try:
-        ctx.stage('휠라 공식 상품 주소 확인: ' + raw_input)
-        pages = handles(ctx, raw_input)
-        if not pages:
-            raise CrawlError('공식 상품 주소·검색에서 같은 품번의 상품을 찾지 못했습니다: ' + raw_input)
-        for handle, text, final in pages:
-            ctx.checkpoint()
-            try:
-                doc = soup(text)
-                lds = ld_items(text)
-                prod = next((d for d in lds if d.get('@type') == 'Product'), {})
-                group = next((d for d in lds if d.get('@type') == 'ProductGroup'), {})
-                if not prod:
-                    raise CrawlError('공식 상품 데이터(ld+json Product) 없음')
-                main_box = doc.select_one('[id$="__main"]') or doc
-                plain_text = re.sub(r'\s+', ' ', main_box.get_text(' ', strip=True))
-                code_hit = re.search(r'상품코드\s*:\s*([A-Z0-9\-]+)', plain_text)
-                full_code = (code_hit[1] if code_hit else handle[len(PREFIX):]).upper().replace('-', '')
-                if not full_code.startswith(raw_input):
-                    ctx.log('품번 불일치 제외: ' + full_code, 'INFO')
-                    continue
-                style, cc = (full_code[:-3], full_code[-3:]) if re.search(r'\d{3}$', full_code) and len(full_code) > 11 else (full_code, '')
-                shown = re.search(r'색상\s*:\s*(\d{2,4})\s*\(([^)]+)\)', plain_text)
-                if shown:
-                    color = color_entry(shown[2].strip(), shown[1])
-                else:
-                    color = color_entry(str(prod.get('color') or '').strip(), cc)
-                if color['label'] in emitted:
-                    continue
-                full = str(prod.get('name') or '').strip()
-                record = dict(product_code=style, product_name=clean_name(full, ALIASES, [style, full_code]), product_url=final.split('?')[0],
-                              color=color['label'], color_name=color['color_name'], color_code=color['color_code'], **{'원본 상품명': full})
-                offers = prod.get('offers') or []
-                offers = [offers] if isinstance(offers, dict) else [o for o in offers if isinstance(o, dict)]
-                if ctx.enabled('size'):
-                    order = prod.get('size') if isinstance(prod.get('size'), list) else []
-                    names = [str(o.get('name') or '').strip() for o in offers]
-                    record['size'] = joined(sorted(names, key=lambda s: order.index(s) if s in order else 99))  # 품절 포함
-                if ctx.enabled('price'):
-                    prices = [amount(o.get('price')) for o in offers]
-                    prices = [p for p in prices if p]
-                    record['price'] = prices[0] if prices and len(set(prices)) == 1 else None
-                    if prices and len(set(prices)) > 1:
-                        ctx.log('사이즈별 판매가가 달라 판매가 빈칸', 'WARNING')
-                if ctx.enabled('regular_price'):
-                    ctx.checkpoint()
-                    node = doc.select_one('script[data-selected-variant]')
-                    try:
-                        variant = json.loads(node.string or '') if node else {}
-                    except ValueError:
-                        variant = {}
-                    cents = variant.get('compare_at_price')
-                    record['regular_price'] = amount(int(round(cents / 100))) if isinstance(cents, (int, float)) and cents > 0 else None
-                    if record['regular_price'] is None:
-                        ctx.log('독립 정상가(compare_at_price) 없음/0/형식 오류: 빈칸, 나머지 수집 계속', 'WARNING')
-                if ctx.enabled('category'):
-                    tags = list(dict.fromkeys(a.get_text(strip=True) for a in main_box.select('.product__title-tags a') if a.get_text(strip=True)))
-                    record['category'] = ' > '.join(tags + ([group['category']] if group.get('category') else []))
-                photos = files_in(main_box.select_one('.product__media-gallery'))
-                models = []
-                for sec in doc.select('[id*="model_slider"]'):
-                    models += [u for u in files_in(sec) if (PREFIX + full_code) in u.upper() and u not in models]  # 다른 색상 모델컷 제외
-                main = ''
-                if ctx.enabled('main_image') or ctx.enabled('additional_images'):
-                    accepted = screen_shots(ctx, photos, cache)
-                    main, extras = auto_slots(ctx, accepted, cache, '색상별 상품(' + full_code + ')의 공식 .product__media-gallery') if accepted else ('', [])
-                    apply_images(ctx, record, main, extras)
-                if ctx.enabled('detail_page'):
-                    body = [u for u in photos if u != main] + models
-                    record['detail_page'] = build_detail(ctx, detail_images(ctx, body, cache), notice_table(notice_rows(doc) + fit_rows(doc)))
-                ctx.emit_result(record)
-                emitted.add(color['label'])
-            except CrawlError as exc:
-                failures.append(final + ': ' + str(exc))
-                ctx.fail_item(final + ': ' + str(exc))
-        finish_failures(ctx, failures, emitted, raw_input)
+        base,full=input_code(ctx.product_code);ctx.log('휠라 공홈 '+REVISION,'INFO')
+        with browser_client(ctx) as client:
+            def find(word):
+                ctx.stage('휠라 공식 품번 검색: '+word)
+                return search_handles(client.read(SITE+'/search?'+urlencode(dict(q=word,type='product')))['html'],base)
+            pending=[direct_handle(ctx.product_code,full)] if full else find(base);searched=not full
+            if not pending:raise CrawlError('[공식 검색 결과 없음] 정확한 품번을 찾지 못했습니다: '+base)
+            while pending:
+                handle=pending.pop(0)
+                if handle in seen:continue
+                seen.add(handle);ctx.stage('휠라 색상 상품 수집: '+handle[4:].upper())
+                try:
+                    page=client.read(SITE+'/products/'+handle,detail=ctx.enabled('detail_page'))
+                    data=parse_product(page['html'],handle,base,ctx)
+                    if not full:pending.extend(sibling for sibling in data['siblings'] if sibling not in seen and sibling not in pending)
+                    row=record_for(ctx,data,page,cache);ctx.emit_result(row)
+                    ctx.log(data['full']+' · '+data['color']+' 자동 연결 완료','SUCCESS')
+                except Exception as exc:
+                    if not searched and '[공식 상품 페이지 없음]' in str(exc):
+                        searched=True;pending=[found for found in find(full) if split_handle(found)[0]==full and found not in seen]
+                        if pending:ctx.log('품번 앞번호가 달라 공식 검색에서 찾은 주소로 수집합니다: '+pending[0],'INFO');continue
+                    errors.append(str(exc));ctx.fail_item(handle+' / '+str(exc))
+                    if '[공식몰 접근 제한]' in str(exc):break
+        if errors:raise CrawlError('휠라 일부 색상 수집 미완료: '+' / '.join(errors))
     except Exception as exc:
-        if not failures:
-            ctx.fail_item(str(exc))
+        if not errors:ctx.fail_item(str(exc))
         raise
