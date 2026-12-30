@@ -1,0 +1,178 @@
+{
+  "id": "dewl_official",
+  "name": "듀엘",
+  "category": "여성",
+  "crawl_source": "공식 홈페이지",
+  "script": "dewl_official.py",
+  "execution_level": 1,
+  "output_headers": [
+    "품번",
+    "상품명",
+    "색상",
+    "상품 링크",
+    "색상명",
+    "색상코드",
+    "사이즈",
+    "판매가",
+    "정상가",
+    "카테고리",
+    "대표이미지",
+    "추가이미지",
+    "상세페이지 HTML"
+  ],
+  "extensions": [],
+  "official_color_codes": true,
+  "image_color_mapping": "verified",
+  "capabilities": {
+    "size": {
+      "supported": true,
+      "status": "supported",
+      "reason": "공식 상세페이지 사이즈 옵션 optChipSet2 또는 option2. 품절 포함, 실측 표와 별개"
+    },
+    "price": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 .info_price .dis_price의 일반 KRW 판매가. 회원/쿠폰 혜택가는 제외"
+    },
+    "category": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 prdFrm의 category2/category3/category4 분류"
+    },
+    "main_image": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 품번_색상과 pno별 #product_add_image2_list 갤러리의 연결. 공개 파일/규격/내용 신호 검사 통과 컷"
+    },
+    "additional_images": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "같은 색상의 통과 개별컷을 내용 해시로 중복 제거 후 추가 5슬롯 구성"
+    },
+    "detail_page": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "실측사이즈 section의 size_img → tbl_col → 단위/측정 주석 순서. 상품정보고시 .prd_info h3/값을 실제 2열 표로 생성. 없는 자료 생략"
+    },
+    "regular_price": {
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 상세 .info_price .prc.consumer 소비자가. dis_price는 판매가이며 정상가 대체값으로 사용하지 않음. 품번별 누락은 빈칸으로 성공 처리."
+    }
+  },
+  "guide": {
+    "example": "D264MSG038",
+    "examples": [
+      "D264MSG038",
+      "D264MSG038_GN1",
+      "D264MSG038-GN",
+      "D271PSG814"
+    ],
+    "pattern": "^[A-Za-z0-9]{7,}(?:[-_][A-Za-z0-9]+)*$",
+    "format": "기본 품번은 전체 색상. 기본품번_색상코드 또는 기본품번-색상코드는 해당 색상만",
+    "notes": "공식 컬러 옵션의 전체 색상코드(GN1/BK1 등)를 그대로 출력합니다. 상품 상단 축약 코드(GN/BK)도 입력할 수 있습니다. 품절 상품/사이즈 포함. 사이트가 과다 접속을 차단하므로 천천히 수집합니다. 다른 PC에서 같은 인터넷으로 동시에 돌리지 마세요.",
+    "method": "듀엘 공식 품번 검색 후 상품 영역의 detail_brand=DEWL(아울렛은 outlet_brand=DEWL)로 소속 확인. 공식 품번과 색상별 pno 갤러리를 대조.",
+    "required_columns": [
+      "품번"
+    ],
+    "invalid_examples": [
+      "D264MSG038/GN",
+      "D264MSG038__GN"
+    ],
+    "validation_note": "문법만 사전 검사. 상품 존재와 공식 색상 일치는 실행 시 확인"
+  },
+  "notes": "2026-12-30 듀엘 공식몰(대현인사이드) 확인. 주크와 같은 페이지 구조이며 상품 사진 + 실측 그림·표 + 상품정보고시로 상세를 구성합니다. 짧은 시간에 요청이 몰리면 사이트가 IP를 차단(deny.wisa.co.kr)하므로 페이지마다 1초 쉬고, 차단되면 재시도 없이 멈춥니다.",
+  "mapping_mode": "automatic",
+  "image_mode": "url",
+  "interface": "portal_v1",
+  "fields": {
+    "product_code": {
+      "label": "품번",
+      "supported": true,
+      "status": "conditional",
+      "reason": "출력 컬럼 지원 · 상품별 누락 가능"
+    },
+    "product_name": {
+      "label": "상품명",
+      "supported": true,
+      "status": "conditional",
+      "reason": "출력 컬럼 지원 · 상품별 누락 가능"
+    },
+    "color": {
+      "label": "색상",
+      "supported": true,
+      "status": "conditional",
+      "reason": "출력 컬럼 지원 · 상품별 누락 가능"
+    },
+    "product_url": {
+      "label": "상품 링크",
+      "supported": true,
+      "status": "conditional",
+      "reason": "출력 컬럼 지원 · 상품별 누락 가능"
+    },
+    "size": {
+      "label": "사이즈",
+      "supported": true,
+      "status": "supported",
+      "reason": "공식 상세페이지 사이즈 옵션 optChipSet2 또는 option2. 품절 포함, 실측 표와 별개"
+    },
+    "barcode": {
+      "label": "바코드",
+      "supported": false,
+      "status": "unsupported",
+      "reason": "독립 결과 컬럼 없음"
+    },
+    "price": {
+      "label": "판매가",
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 .info_price .dis_price의 일반 KRW 판매가. 회원/쿠폰 혜택가는 제외"
+    },
+    "regular_price": {
+      "label": "정상가",
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 상세 .info_price .prc.consumer 소비자가. dis_price는 판매가이며 정상가 대체값으로 사용하지 않음. 품번별 누락은 빈칸으로 성공 처리."
+    },
+    "category": {
+      "label": "카테고리",
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 prdFrm의 category2/category3/category4 분류"
+    },
+    "main_image": {
+      "label": "대표이미지",
+      "supported": true,
+      "status": "conditional",
+      "reason": "공식 품번_색상과 pno별 #product_add_image2_list 갤러리의 연결. 공개 파일/규격/내용 신호 검사 통과 컷"
+    },
+    "additional_images": {
+      "label": "추가이미지",
+      "supported": true,
+      "status": "conditional",
+      "reason": "같은 색상의 통과 개별컷을 내용 해시로 중복 제거 후 추가 5슬롯 구성"
+    },
+    "detail_page": {
+      "label": "상세페이지",
+      "supported": true,
+      "status": "conditional",
+      "reason": "실측사이즈 section의 size_img → tbl_col → 단위/측정 주석 순서. 상품정보고시 .prd_info h3/값을 실제 2열 표로 생성. 없는 자료 생략"
+    }
+  },
+  "column_fields": {
+    "품번": "product_code",
+    "상품명": "product_name",
+    "색상": "color",
+    "상품 링크": "product_url",
+    "색상명": "color",
+    "색상코드": "color",
+    "사이즈": "size",
+    "판매가": "price",
+    "정상가": "regular_price",
+    "카테고리": "category",
+    "대표이미지": "main_image",
+    "추가이미지": "additional_images",
+    "상세페이지 HTML": "detail_page"
+  },
+  "code_hash": "1e0493252a00111f9e469ba6b38d7edb6fa1f9994185fd8c88d19f6bcd18516e"
+}
