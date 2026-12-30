@@ -58,3 +58,9 @@ gallery fallback or fabricated tables. This also supplies the previously
 missing live normal-body validation. New actual public fixture and regression
 test verify host allowance, original source order and no gallery fallback.
 12 tests passed; 63-brand registry check passed.
+
+Accessory follow-up — 2026-12-30:
+Hats/socks/bags publish JSON-LD @type Product with a top-level brand instead of
+ProductGroup.hasVariant[].brand, so every accessory failed brand verification.
+Accept both forms. Bag ITY5AD33ABK (product 89) does not start with ANA.
+Live page layouts checked: 753 749 744 738 734 703 (clothes), 601 560 89.

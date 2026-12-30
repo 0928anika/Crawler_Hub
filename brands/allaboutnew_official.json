@@ -66,7 +66,8 @@
     "examples": [
       "ANA3DC01A",
       "ANA3DC01ACC",
-      "ANA3DC01A_CC"
+      "ANA3DC01A_CC",
+      "ITY5AD33A"
     ],
     "pattern": "^[\\s\\S]+$",
     "format": "기본 품번 또는 색상코드 포함 전체 품번. 기본품번_색상코드도 허용.",
@@ -83,7 +84,7 @@
   "notes": "인터크루와 독립된 올어바웃뉴 공식몰 크롤러. 본문 이미지가 있으면 그대로 보존하고, 비어 있는 경우에만 검증된 동일색상 상품컷 전체로 상세 구성. 판매가는 명시 판매가, 최대할인가/쿠폰가 사용 안 함.",
   "image_mode": "url",
   "interface": "portal_v1",
-  "code_hash": "741a0cf908f044ca472ec3a728794bcd5a766faf4b440a0b6d3e7cf0af7370ae",
+  "code_hash": "9baa49a2900a869959ec8c1a81135366796dac1eb665fe8b6cc868c401464d5f",
   "fields": {
     "product_code": {
       "label": "품번",
@@ -114,6 +115,12 @@
       "supported": true,
       "status": "conditional",
       "reason": "주상품 [option_title=사이즈]의 li[option_value] 또는 option. 품절 옵션 유지."
+    },
+    "barcode": {
+      "label": "바코드",
+      "supported": false,
+      "status": "unsupported",
+      "reason": "독립 결과 컬럼 없음"
     },
     "price": {
       "label": "판매가",

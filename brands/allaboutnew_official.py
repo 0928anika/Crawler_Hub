@@ -10,6 +10,7 @@ import socket
 import time
 import urllib.error
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 from urllib.parse import urljoin,urlsplit,urlencode,parse_qs,quote,unquote
 from bs4 import BeautifulSoup
 from PIL import Image,UnidentifiedImageError
@@ -22,6 +23,7 @@ MAX_BYTES=30000000
 REQUEST_SECONDS=45
 SOCKET_SECONDS=15
 REQUEST_ATTEMPTS=3
+GALLERY='.imgArea img.BigImage,.imgArea .listImg img'
 class CrawlError(RuntimeError):
     """Official collection could not be completed."""
 class MissingResource(CrawlError):
@@ -139,7 +141,7 @@ def amount(value):
 
 def identity(doc,query):
     heading=text(doc.select_one('.headingArea h1'))
-    match=re.fullmatch(r'(.+)\s+(\S+)\s+((ANA[A-Z0-9]{6})([A-Z0-9]{2}))',heading)
+    match=re.fullmatch(r'(.+)\s+(\S+)\s+(([A-Z]{3}[A-Z0-9]{6})([A-Z0-9]{2}))',heading)  # 의류 ANA…, 일부 가방 ITY…
     if not match:raise CrawlError('공식 상품명/품번/색상 구조 확인 실패: '+heading)
     name,color,sku,base,code=match.groups()
     if query not in (base,sku):raise CrawlError('요청 품번과 공식 전체 품번 불일치: '+sku)
@@ -148,8 +150,10 @@ def identity(doc,query):
         try:data=json.loads(node.string or node.get_text())
         except (ValueError,TypeError):continue
         if not isinstance(data,dict) or data.get('name')!=heading:continue
-        variants=data.get('hasVariant',[])
-        if any(v.get('brand',{}).get('name','').upper()=='ALLABOUTNEW' for v in variants if isinstance(v,dict)):verified=True
+        # 의류는 ProductGroup.hasVariant[].brand, 모자·양말·가방은 Product.brand (2026-12-30 확인)
+        for owner in [data]+list(data.get('hasVariant') or []):
+            brand=owner.get('brand') if isinstance(owner,dict) else None
+            if isinstance(brand,dict) and str(brand.get('name','')).upper()=='ALLABOUTNEW':verified=True
     if not verified:raise CrawlError('주상품 공식 ALLABOUTNEW 구조화 데이터 확인 실패')
     return dict(product_name=name,color=color,color_name=color,color_code=code),sku
 
@@ -181,6 +185,7 @@ def search(ctx,query):
         for a in doc.select('.xans-search-paging a[href]'):
             if a['href'].startswith('#'):continue
             link=urljoin(url,a['href']);p=urlsplit(link);params=parse_qs(p.query)
+            if params.get('page',['1'])==['1']:continue  # 첫 페이지는 이미 읽음
             if p.hostname in HOSTS and p.path=='/product/search.html' and params.get('keyword')==[query] and link not in seen and link not in queue:queue.append(link)
     return list(found.values())
 
@@ -195,9 +200,20 @@ def image(ctx,url,cache):
         except (OSError,UnidentifiedImageError) as exc:raise CrawlError('이미지 해독 실패: '+url) from exc
     return cache[url]
 
+def prefetch(ctx,doc,link,cache):
+    """사진을 4장씩 동시에 받아 cache에 채움. 실패한 사진은 비워 두고, 원래 순서의 검사에서 다시 받아 사유를 남긴다."""
+    urls=[]
+    if ctx.enabled('main_image') or ctx.enabled('additional_images'):
+        urls+=[urljoin(link,src) for n in doc.select(GALLERY) if (src:=n.get('ec-data-src') or n.get('data-src') or n.get('src'))]
+    if ctx.enabled('detail_page') and doc.select_one('#prdDetail'):urls+=detail_urls(doc,link)
+    def load(url):
+        try:image(ctx,url,cache)
+        except CrawlError:pass
+    with ThreadPoolExecutor(max_workers=4) as pool:list(pool.map(load,dict.fromkeys(urls)))
+
 def gallery_candidates(ctx,doc,link,cache,for_detail=False):
     shots=[];seen=set()
-    for node in doc.select('.imgArea img.BigImage,.imgArea .listImg img'):
+    for node in doc.select(GALLERY):
         src=node.get('ec-data-src') or node.get('data-src') or node.get('src')
         if not src:continue
         url=urljoin(link,src);im=image(ctx,url,cache)
@@ -268,7 +284,7 @@ def crawl(ctx):
             if ctx.enabled('regular_price'):record['regular_price']=regular_price(ctx,doc)
             if ctx.enabled('category'):
                 record['category']=' > '.join(text(n) for n in doc.select('.path ol li')[1:] if text(n) and 'displaynone' not in n.get('class',[]))
-            cache={}
+            cache={};prefetch(ctx,doc,link,cache)
             if ctx.enabled('main_image') or ctx.enabled('additional_images'):
                 main,extras=gallery(ctx,doc,link,cache)
                 if ctx.enabled('main_image'):record['main_image']=main

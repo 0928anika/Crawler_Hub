@@ -40,6 +40,41 @@ class AllaboutnewTests(unittest.TestCase):
         self.assertEqual((other['color_name'],other['color_code']),('D베이지','DE'))
         with self.assertRaises(c.CrawlError):c.identity(source(),'ANA3DC01ADE')
 
+    def test_accessories_declare_the_brand_on_the_product_itself(self):
+        # 2026-12-30 실사이트: 89 가방, 560 모자, 601 양말은 ProductGroup이 아니라 Product
+        def page(heading,brand='ALLABOUTNEW'):
+            data=c.json.dumps({'@type':'Product','name':heading,'brand':{'@type':'Brand','name':brand}},ensure_ascii=False)
+            return c.parse('<div class="headingArea"><h1>'+heading+'</h1></div><script type="application/ld+json">'+data+'</script>')
+        for heading,base,expected in (('호보 반달백 블랙 ITY5AD33ABK','ITY5AD33A',('호보 반달백','블랙','BK')),
+                                      ('자수 포인트 워싱 볼캡 모자 카키 ANA5AC31AKH','ANA5AC31A',('자수 포인트 워싱 볼캡 모자','카키','KH')),
+                                      ('중목 2팩 양말 화이트/화이트 ANA5AS44AWW','ANA5AS44A',('중목 2팩 양말','화이트/화이트','WW'))):
+            for query in (base,base+expected[2]):
+                record,_=c.identity(page(heading),query)
+                self.assertEqual((record['product_name'],record['color_name'],record['color_code']),expected)
+            with self.assertRaises(c.CrawlError):c.identity(page(heading,'INTERCREW'),base)
+
+    def test_first_search_page_is_read_once_and_later_pages_followed(self):
+        seen=[]
+        def fetch(ctx,url,limit=0):
+            seen.append(url)
+            n='2' if 'page=2' in url else '1'
+            return ('<ul class="prdList"><li><a href="/product/x/70'+n+'/">x</a></li></ul><div class="xans-search-paging">'
+                    '<a href="?keyword=ANA3DC01A&page=1">1</a><a href="?keyword=ANA3DC01A&page=2">2</a></div>').encode()
+        with patch.object(c,'fetch',fetch):links=c.search(Context(),'ANA3DC01A')
+        self.assertEqual((len(links),len(seen)),(2,2))
+
+    def test_photos_are_loaded_once_and_only_when_selected(self):
+        doc=source('ANA4UP02ABR');loaded=[]
+        def image(ctx,url,cache):
+            loaded.append(url)
+            if url.endswith('_04.jpg'):raise c.CrawlError('x')
+            cache[url]=1
+        with patch.object(c,'image',image):
+            c.prefetch(Context(('price',)),doc,c.SITE,{});self.assertEqual(loaded,[])
+            cache={};c.prefetch(Context(('main_image','detail_page')),doc,c.SITE,cache)
+        self.assertEqual(len(loaded),len(set(loaded)))
+        self.assertEqual(set(c.detail_urls(doc,c.SITE))-set(cache),{u for u in loaded if u.endswith('_04.jpg')})
+
     def test_brand_is_verified_against_primary_schema(self):
         doc=source()
         for n in doc.select('script'):n.decompose()
